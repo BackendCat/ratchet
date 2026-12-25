@@ -1,0 +1,309 @@
+-- No chain takes a message twice, in whatever order messages come.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.olm.specs.Chains use after, last, missing, next_chain, waiting
+from Rattle.olm.specs.Format use Letter
+from Rattle.olm.specs.Lemmas.Chains use after-index
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, Takes, fresh, skipped_index, without
+from Rattle.olm.specs.Sessions use Reads, ReadsKnown, ReadsNew, chain_key
+from Rattle.olm.types use
+    chain-Chain as Chain, received-Received as Received, received-Skipped as Skipped, session-Session as Session
+from RattleGenerated.Prelude use ⊤
+from native.List use drop, get_elem?, length, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Something holds of each item
+
+abbrev pub All : {A : Type 0} (P : A → Type 0) (items : List A) → Type 0
+All P [] = ⊤
+All P (item ∷ rest) = P item × All P rest
+
+all-append : {A : Type 0} (P : A → Type 0) (front back : List A) → All P front → All P back → All P (front ++ back)
+all-append P [] back _ all = all
+all-append P (item ∷ front) back (here, rest) all = (here, all-append P front back rest all)
+
+all-drop : {A : Type 0} (P : A → Type 0) (count : ℕ) (items : List A) → All P items → All P (drop count items)
+all-drop P zero items all = all
+all-drop P (suc count) [] all = all
+all-drop P (suc count) (_ ∷ rest) (_, all) = all-drop P count rest all
+
+all-at : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → get_elem? items at ≡ some item → P item
+all-at P [] at item all is = absurd (grind only is)
+all-at P (first ∷ rest) zero item (here, _) is = subst P (grind only is) here
+all-at P (first ∷ rest) (suc at) item (_, all) is = all-at P rest at item all is
+
+all-set : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → P item → All P (set items at item)
+all-set P [] at item all new = all
+all-set P (_ ∷ rest) zero item (_, all) new = (new, all)
+all-set P (first ∷ rest) (suc at) item (here, all) new = (here, all-set P rest at item all new)
+
+all-of : {A : Type 0} (P Q : A → Type 0) (items : List A) → ((item : A) → P item → Q item) → All P items → All Q items
+all-of P Q [] each all = all
+all-of P Q (item ∷ rest) each (here, all) = (each item here, all-of P Q rest each all)
+
+without-none : {A : Type 0} (at : ℕ) → Path (List A) (without (suc at) []) []
+without-none at = let place : suc at + 1 ≡ suc (at + 1) = omega in ap (λ n. drop n []) place
+
+without-later : {A : Type 0} (at : ℕ) (first : A) (rest : List A) → without (suc at) (first ∷ rest) ≡ first ∷ without at rest
+without-later at first rest =
+    let place : suc at + 1 ≡ suc (at + 1) = omega in ap (λ n. first ∷ (take at rest ++ drop n (first ∷ rest))) place
+
+all-without : {A : Type 0} (P : A → Type 0) (at : ℕ) (items : List A) → All P items → All P (without at items)
+all-without P zero [] all = all
+all-without P zero (_ ∷ rest) (_, all) = all
+all-without P (suc at) [] all = subst (All P) (sym (without-none at)) all
+all-without P (suc at) (first ∷ rest) (here, all) =
+    subst (All P) (sym (without-later at first rest)) (here, all-without P at rest all)
+
+abbrev Absent : {A Key : Type 0} (key_of : A → Key) (key : Key) (items : List A) → Type 0
+Absent key_of key = All (λ item. key_of item ≢ key)
+
+absent : {A Key : Type 0} (key_of : A → Key) (key : Key) (items : List A) → HasNone key_of key items → Absent key_of key items
+absent key_of key [] none = _
+absent key_of key (item ∷ rest) none = (none 0 item refl, absent key_of key rest (λ at. none (suc at)))
+
+-- ---- One chain
+
+-- The secrets that are kept stand in the order of their messages, from this index on and before that one.
+abbrev Ordered : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Type 0
+Ordered from [] to = from ≤ to
+Ordered from (item ∷ rest) to = (from ≤ item.index) × Ordered (item.index + 1) rest to
+
+ordered-from : (from later : ℕ) (skipped : List Skipped) (to : ℕ) → from ≤ later → Ordered later skipped to → Ordered from skipped to
+ordered-from from later [] to low order = omega only (low, order)
+ordered-from from later (item ∷ rest) to low (first, order) = (omega only (low, first), order)
+
+ordered-ends : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → from ≤ to
+ordered-ends from [] to order = order
+ordered-ends from (item ∷ rest) to (first, order) =
+    let behind = ordered-ends (item.index + 1) rest to order in omega only (first, behind)
+
+ordered-drop : (count from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → Ordered from (drop count skipped) to
+ordered-drop zero from skipped to order = order
+ordered-drop (suc count) from [] to order = order
+ordered-drop (suc count) from (item ∷ rest) to (first, order) =
+    ordered-from from (item.index + 1) (drop count rest) to (omega only first) (ordered-drop count (item.index + 1) rest to order)
+
+ordered-without : (at from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → Ordered from (without at skipped) to
+ordered-without zero from [] to order = order
+ordered-without zero from (item ∷ rest) to (first, order) = ordered-from from (item.index + 1) rest to (omega only first) order
+ordered-without (suc at) from [] to order = subst (λ l. Ordered from l to) (sym (without-none at)) order
+ordered-without (suc at) from (item ∷ rest) to (first, order) =
+    subst (λ l. Ordered from l to) (sym (without-later at item rest)) (first, ordered-without at (item.index + 1) rest to order)
+
+ordered-more : (from : ℕ) (skipped : List Skipped) (chain : Chain) (count : ℕ) → Ordered from skipped chain.index
+    → Ordered from (skipped ++ missing chain count) (chain.index + count)
+unfolding missing
+ordered-more from [] chain zero order = omega only order
+ordered-more from [] chain (suc count) order =
+    let next : chain.index + 1 ≤ chain.index + 1 = omega in
+    let rest = ordered-more (chain.index + 1) [] (next_chain chain) count next in
+    let place : chain.index + 1 + count ≡ chain.index + suc count = omega in
+    (order, subst (Ordered (chain.index + 1) (missing (next_chain chain) count)) place rest)
+ordered-more from (item ∷ rest) chain count (first, order) = (first, ordered-more (item.index + 1) rest chain count order)
+
+ordered-absent : (index from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → index < from
+    → Absent skipped_index index skipped
+ordered-absent index from [] to order low = _
+ordered-absent index from (item ∷ rest) to (first, order) low =
+    ( (λ same. absurd (omega only (first, low, same)))
+    , ordered-absent index (item.index + 1) rest to order (omega only (first, low)) )
+
+ordered-gone : (index at from : ℕ) (skipped : List Skipped) (to : ℕ) (kept : Skipped) → Ordered from skipped to
+    → IsFirst skipped_index index skipped at kept → Absent skipped_index index (without at skipped)
+ordered-gone index at from [] to kept order (is, _, _) = absurd (grind only is)
+ordered-gone index zero from (item ∷ rest) to kept (first, order) (is, has, _) =
+    let same : item ≡ kept = grind only is in
+    let place : item.index ≡ index = ap skipped_index same ∙ has in
+    ordered-absent index (item.index + 1) rest to order (omega only place)
+ordered-gone index (suc at) from (item ∷ rest) to kept (first, order) (is, has, before) =
+    subst (Absent skipped_index index) (sym (without-later at item rest))
+      ( before 0 item omega refl
+      , ordered-gone index at (item.index + 1) rest to kept order
+          (is, has, λ place other low there. before (suc place) other (omega only low) there) )
+
+absent-missing : (index : ℕ) (chain : Chain) (count : ℕ) → index < chain.index → Absent skipped_index index (missing chain count)
+unfolding missing
+absent-missing index chain zero low = _
+absent-missing index chain (suc count) low =
+    ((λ same. absurd (omega only (low, same))), absent-missing index (next_chain chain) count (omega only low))
+
+ordered-to : (from : ℕ) (skipped : List Skipped) (to later : ℕ) → to ≤ later → Ordered from skipped to → Ordered from skipped later
+ordered-to from [] to later low order = omega only (low, order)
+ordered-to from (item ∷ rest) to later low (first, order) = (first, ordered-to (item.index + 1) rest to later low order)
+
+-- An index that lies behind all of them.
+absent-before : (index from : ℕ) (skipped : List Skipped) (to : ℕ) → to ≤ index → Ordered from skipped to
+    → Absent skipped_index index skipped
+absent-before index from [] to low order = _
+absent-before index from (item ∷ rest) to low (first, order) =
+    let behind = ordered-ends (item.index + 1) rest to order in
+    ((λ same. absurd (omega only (behind, low, same))), absent-before index (item.index + 1) rest to low order)
+
+missing-before : (index : ℕ) (chain : Chain) (count : ℕ) → chain.index + count ≤ index
+    → Absent skipped_index index (missing chain count)
+unfolding missing
+missing-before index chain zero low = _
+missing-before index chain (suc count) low =
+    ((λ same. absurd (omega only (low, same))), missing-before index (next_chain chain) count (omega only low))
+
+-- What holds of every chain of a session.
+abbrev pub IsOrdered : Received → Type 0
+IsOrdered it = Ordered 0 it.skipped it.chain.index
+
+-- There is no secret for the message at this index any more.
+abbrev pub Spent : (index : ℕ) (it : Received) → Type 0
+Spent index it = (index < it.chain.index) × All (λ (kept : Skipped). kept.index ≢ index) it.skipped
+
+pub takes-ordered : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → IsOrdered old
+    → Takes old letter plain new → IsOrdered new
+takes-ordered old letter plain new order (inl (_, at, _, _, _, is)) =
+    subst IsOrdered (sym is) (ordered-without at 0 old.skipped old.chain.index order)
+takes-ordered old letter plain new order (inr (from, _, _, _, is)) =
+    let gap = letter.index - old.chain.index in
+    let all = old.skipped ++ missing old.chain gap in
+    let there = after-index old.chain gap in
+    let step : old.chain.index + gap ≤ (after old.chain gap).index + 1 = omega only there in
+    let kept = ordered-drop (length all - 40) 0 all (old.chain.index + gap) (ordered-more 0 old.skipped old.chain gap order) in
+    subst IsOrdered (sym is) (ordered-to 0 (last 40 all) _ _ step kept)
+
+pub takes-spends : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → IsOrdered old
+    → Takes old letter plain new → Spent letter.index new
+takes-spends old letter plain new order (inl (low, at, kept, first, _, is)) =
+    subst (Spent letter.index) (sym is) (low, ordered-gone letter.index at 0 old.skipped old.chain.index kept order first)
+takes-spends old letter plain new order (inr (from, _, _, _, is)) =
+    let gap = letter.index - old.chain.index in
+    let there = after-index old.chain gap in
+    subst (Spent letter.index) (sym is)
+      ( omega only (from, there)
+      , all-drop _ _ _
+          (all-append _ old.skipped (missing old.chain gap) (absent-before letter.index 0 old.skipped old.chain.index from order)
+            (missing-before letter.index old.chain gap (omega only from))) )
+
+pub takes-keeps : (index : ℕ) (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Spent index old
+    → Takes old letter plain new → Spent index new
+takes-keeps index old letter plain new (low, none) (inl (_, at, _, _, _, is)) =
+    subst (Spent index) (sym is) (low, all-without _ at old.skipped none)
+takes-keeps index old letter plain new (low, none) (inr (_, _, _, _, is)) =
+    let gap = letter.index - old.chain.index in
+    let there = after-index old.chain gap in
+    subst (Spent index) (sym is)
+      ( omega only (low, there)
+      , all-drop _ _ _ (all-append _ old.skipped (missing old.chain gap) none (absent-missing index old.chain gap low)) )
+
+pub spent-refused : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Spent letter.index old
+    → Takes old letter plain new → ⊥
+spent-refused old letter plain new (_, none) (inl (_, at, kept, (is, has, _), _, _)) = all-at _ old.skipped at kept none is has
+spent-refused old letter plain new (low, _) (inr (from, _, _, _, _)) = absurd (omega only (low, from))
+
+-- ---- A session
+
+abbrev pub Distinct : List Received → Type 0
+Distinct [] = ⊤
+Distinct (item ∷ rest) = All (λ (other : Received). other.ratchet_key ≢ item.ratchet_key) rest × Distinct rest
+
+-- What holds of every session: its chains have keys of their own, and each is in order.
+abbrev pub IsSession : Session → Type 0
+IsSession session = Distinct session.received × All IsOrdered session.received
+
+-- The session has no secret for the message at this index of this chain, if it knows the chain at all.
+abbrev pub Refuses : (ratchet_key : List ℕ) (index : ℕ) (session : Session) → Type 0
+Refuses ratchet_key index session = All (λ (it : Received). it.ratchet_key ≡ ratchet_key → Spent index it) session.received
+
+distinct-drop : (count : ℕ) (items : List Received) → Distinct items → Distinct (drop count items)
+distinct-drop zero items all = all
+distinct-drop (suc count) [] all = all
+distinct-drop (suc count) (_ ∷ rest) (_, all) = distinct-drop count rest all
+
+distinct-added : (items : List Received) (item : Received) → Distinct items → Absent chain_key item.ratchet_key items
+    → Distinct (items ++ [ item ])
+distinct-added [] item all none = (_, _)
+distinct-added (first ∷ rest) item (here, all) (differs, none) =
+    ( all-append _ rest [ item ] here ((λ same. differs (sym same)), _)
+    , distinct-added rest item all none )
+
+distinct-set : (items : List Received) (at : ℕ) (old new : Received) → get_elem? items at ≡ some old
+    → new.ratchet_key ≡ old.ratchet_key → Distinct items → Distinct (set items at new)
+distinct-set [] at old new is same all = all
+distinct-set (first ∷ rest) zero old new is same (here, all) =
+    let there : old ≡ first = grind only is in
+    let key : new.ratchet_key ≡ first.ratchet_key = same ∙ ap chain_key there in
+    (all-of _ _ rest (λ other differs is_same. differs (is_same ∙ key)) here, all)
+distinct-set (first ∷ rest) (suc at) old new is same (here, all) =
+    let differs = all-at _ rest at old here is in
+    (all-set _ rest at new here (λ is_same. differs (sym same ∙ is_same)), distinct-set rest at old new is same all)
+
+takes-key : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Takes old letter plain new
+    → new.ratchet_key ≡ old.ratchet_key
+takes-key old letter plain new (inl (_, _, _, _, _, is)) = ap chain_key is
+takes-key old letter plain new (inr (_, _, _, _, is)) = ap chain_key is
+
+only-one : (key : List ℕ) (index : ℕ) (items : List Received) (at : ℕ) (old new : Received) → Distinct items
+    → get_elem? items at ≡ some old → old.ratchet_key ≡ key → Spent index new
+    → All (λ (it : Received). it.ratchet_key ≡ key → Spent index it) (set items at new)
+only-one key index [] at old new all is has spent = _
+only-one key index (first ∷ rest) zero old new (here, all) is has spent =
+    let there : first ≡ old = grind only is in
+    let same : first.ratchet_key ≡ key = ap chain_key there ∙ has in
+    ((λ _. spent), all-of _ _ rest (λ other differs is_key. absurd (differs (is_key ∙ sym same))) here)
+only-one key index (first ∷ rest) (suc at) old new (here, all) is has spent =
+    let differs = all-at _ rest at old here is in
+    ((λ is_key. absurd (differs (has ∙ sym is_key))), only-one key index rest at old new all is has spent)
+
+-- Reading keeps a session in order, and afterwards the session has no secret for that message.
+pub read-once : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → IsSession old → Reads old letter plain new
+    → IsSession new × Refuses letter.ratchet_key letter.index new
+read-once old letter plain new (distinct, ordered) (inl (at, chain, now, (is, has, _), takes, there)) =
+    let order = all-at _ old.received at chain ordered is in
+    let received = ap (λ (s : Session). s.received) there in
+    ( ( subst Distinct (sym received) (distinct-set old.received at chain now is (takes-key chain letter plain now takes) distinct)
+      , subst (All IsOrdered) (sym received)
+          (all-set _ old.received at now ordered (takes-ordered chain letter plain now order takes)) )
+    , subst (All _) (sym received)
+        (only-one letter.ratchet_key letter.index old.received at chain now distinct is has
+          (takes-spends chain letter plain now order takes)) )
+read-once old letter plain new (distinct, ordered) (inr (none, _, _, _, now, _, _, (takes, there))) =
+    let empty : 0 ≤ 0 = omega in
+    let key = takes-key _ letter plain now takes in
+    let differ = absent chain_key letter.ratchet_key old.received none in
+    let received = ap (λ (s : Session). s.received) there in
+    ( ( subst Distinct (sym received)
+          (distinct-drop _ _ (distinct-added old.received now distinct
+            (all-of _ _ old.received (λ other differs same. differs (same ∙ key)) differ)))
+      , subst (All IsOrdered) (sym received)
+          (all-drop _ _ _ (all-append _ old.received [ now ] ordered (takes-ordered _ letter plain now empty takes, _))) )
+    , subst (All _) (sym received)
+        (all-drop _ _ _ (all-append _ old.received [ now ]
+          (all-of _ _ old.received (λ other differs same. absurd (differs same)) differ)
+          ((λ _. takes-spends _ letter plain now empty takes), _))) )
+
+-- Such a message is not read again by the chain that it belongs to.
+pub not-again : (session : Session) (letter : Letter) (plain : List ℕ) (new : Session)
+    → Refuses letter.ratchet_key letter.index session → ReadsKnown session letter plain new → ⊥
+not-again session letter plain new refuses (at, chain, now, (is, has, _), takes, _) =
+    spent-refused chain letter plain now (all-at _ session.received at chain refuses is has) takes
+
+-- It stays so while other messages are read. Only a message that begins a chain with the same ratchet key ends it: the session
+-- has to forget the chain first, and then the message has to open with secrets out of a later root.
+pub stays-refused : (key : List ℕ) (index : ℕ) (old : Session) (letter : Letter) (plain : List ℕ) (new : Session)
+    → Refuses key index old
+    → (letter.ratchet_key ≡ key → HasNone chain_key key old.received → ⊥)
+    → Reads old letter plain new → Refuses key index new
+stays-refused key index old letter plain new refuses _ (inl (at, chain, now, (is, has, _), takes, there)) =
+    let received = ap (λ (s : Session). s.received) there in
+    let before = all-at _ old.received at chain refuses is in
+    subst (All _) (sym received)
+      (all-set _ old.received at now refuses
+        (λ same. takes-keeps index chain letter plain now (before (sym (takes-key chain letter plain now takes) ∙ same)) takes))
+stays-refused key index old letter plain new refuses known (inr (none, _, _, _, now, _, _, (takes, there))) =
+    let received = ap (λ (s : Session). s.received) there in
+    let is_key = takes-key _ letter plain now takes in
+    subst (All _) (sym received)
+      (all-drop _ _ _ (all-append _ old.received [ now ] refuses
+        ( (λ same.
+            let key_is : letter.ratchet_key ≡ key = sym is_key ∙ same in
+            absurd (known key_is (subst (λ k. HasNone chain_key k old.received) key_is none)))
+        , _ )))

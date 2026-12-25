@@ -1,0 +1,50 @@
+# Contributing
+
+## Before a change
+
+- Open an issue first for a change of a promise: a clause in a `src/` folder, or a definition in a `specs/` folder. A weaker clause, or a
+  precondition, breaks callers' proofs. A stronger clause breaks none.
+- What Matrix clients send is read. Anything else is refused, and the session is as before.
+- The README's list of what is proved is the list. Do not add a sentence that no clause, theorem or test backs, and none that suggests
+  that secrecy is proved.
+
+## Setting up
+
+You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, a C compiler, and Python 3.14. Rattle has to be in
+`.cache/upstream`, at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` and with its compiler in `rattle/build/rattle`.
+[rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt#on-your-computer) says how to unpack one that is already built.
+
+## Checks
+
+```sh
+bazel build //...                 # with all proofs. The first time: minutes, up to 14 GiB of memory
+tests/refused/code.sh             # plants bugs, which the proved build has to refuse
+python3 tests/readme.py           # the README shows its example as the file has it
+```
+
+The tests run a build without proofs. They need Rattle's library, compiled once, and the sources of passhash:
+
+```sh
+(cd .cache/upstream/rattle && bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std})
+git clone --branch v0.1.0 https://github.com/BackendCat/passhash.git .cache/passhash
+python3 -m venv .scratch/python
+. .scratch/python/bin/activate
+python3 -m pip install --require-hashes -r tests/requirements.txt
+tests/run.sh
+```
+
+- `tests/vectors.py` has published results of RFC 7748, RFC 8032 and libolm, and damages a few messages, keys and saves at every bit.
+- `tests/compare.py` writes to and reads from vodozemac 0.10.0, the newest version that its Python package has: long random conversations,
+  crossed starts, fallback keys, and each limit on both of its sides. `tests/run.sh SEED` repeats the course of a run, but not its keys.
+
+Never put a key or a message of a real account into a test or an issue.
+
+## Rules
+
+- A new function gets its `requires` and `ensures`. Everything that draws no random bytes is `#[total]`: no `partial`, no `unproved`.
+- A proof has no hole (`?`) and no `axiom`.
+- A new planted bug is a patch in `tests/refused/code/PACKAGE/`, with a text that the refusal has to say.
+- A definition follows its description, and names the section. Code that is ported names its source, which has to be under MIT or
+  Apache-2.0. Never port from Element, Synapse or Signal's libraries, which are under AGPL or GPL.
+- Comments say why, not what. Text in code and documents is plain ASCII, except for AnTT's own symbols and real output.
+- One change in one commit, with a one-line message that says what it does.

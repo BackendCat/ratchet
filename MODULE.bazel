@@ -1,6 +1,9 @@
 """The end-to-end encryption of Matrix, Olm and Megolm, in Rattle."""
 
-module(name = "ratchet")
+module(
+    name = "ratchet",
+    version = "0.1.0",
+)
 
 bazel_dep(name = "rattle")
 local_path_override(
@@ -10,7 +13,8 @@ local_path_override(
 
 # SHA-256 and HMAC.
 bazel_dep(name = "passhash")
-local_path_override(
+git_override(
     module_name = "passhash",
-    path = ".cache/passhash",
+    remote = "https://github.com/BackendCat/passhash.git",
+    tag = "v0.1.0",
 )

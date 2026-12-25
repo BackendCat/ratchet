@@ -51,7 +51,7 @@ jobs:
         run: bazel build --jobs=4 --local_resources=memory=12288 --output_groups=code //library/{core,os,access,heap,global,alloc,std}
 
       - name: Sources of passhash, for the tests
-        run: git clone --depth 1 --branch v0.1.0 https://github.com/BackendCat/passhash.git .cache/passhash
+        run: git clone --depth 1 --branch v0.2.0 https://github.com/BackendCat/passhash.git .cache/passhash
 
       - name: Tests
         run: tests/run.sh

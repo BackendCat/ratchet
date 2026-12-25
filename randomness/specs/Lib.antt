@@ -1,0 +1,27 @@
+-- What a random key is. A reader has to trust this file and `Allows`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.randomness.types use NoRandomness
+from Rattle.std.specs.System.Linux use Made, request
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use pos, ℤ
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing.
+pub mod Allows
+
+-- One call of `getrandom` for thirty-two bytes, without flags. The system answered `count`, and `key` is what the buffer
+-- held after it.
+abbrev pub Drawn : (key : List ℕ) (count : ℤ) → Type 0
+Drawn key count =
+    (before : List ℕ) × (length before ≡ 32)
+    × Made (request "getrandom" [ 32, 0 ] []) [ (before, key) ] count
+
+-- The key that was drawn, or an error exactly if the system did not answer that it gave thirty-two bytes. That these bytes
+-- are random is the system's promise.
+abbrev pub IsNewKey : Result (List ℕ) NoRandomness → Type 0
+IsNewKey (Ok key) = Drawn key (pos 32)
+IsNewKey (Err _) = (key : List ℕ) × (count : ℤ) × Drawn key count × (count ≢ pos 32)

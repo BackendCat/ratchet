@@ -1,0 +1,25 @@
+//! Random bytes from the kernel, and nothing else.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use std::os::linux;
+
+/// The system gave no random bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoRandomness;
+
+/// Thirty-two new random bytes, such as a secret key.
+#[partial]
+#[unconfined]
+#[never_panics]
+pub fn random_key() -> Result<[u8; 32], NoRandomness>
+    ensures { specs.IsNewKey result }
+{
+    let mut bytes = [0; 32];
+    // Linux gives up to 256 bytes at once, without interruption.
+    if linux::getrandom(&mut bytes, 0) != 32 {
+        return Err(NoRandomness);
+    }
+    Ok(bytes)
+}

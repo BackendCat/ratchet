@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-25
 
 What a client needs to verify itself, and what was missing in the promises of 0.1.0. States that 0.1.0 saved are read.
 

@@ -1,0 +1,62 @@
+-- Counter mode undoes itself: under the same key and the same first counter, the encryption of an encryption is the text.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes_cbc.specs.Counter use counter_block, ctr, xor
+from Rattle.aes_cbc.specs.Lemmas.Chained use xor-cancels
+from Rattle.aes_cbc.specs.Lemmas.Masked use IsStream, masked-by-stream
+from Rattle.aes_cbc.specs.State use part
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.fips197_aes.specs.Aes use cipher, cipher_expanded
+from native.List use drop, drop-drop, drop_left, length, length-append, length-zip_with, take, take_left
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+stream : (key : List ℕ) (n count : ℕ) → List ℕ
+stream key n zero = []
+stream key n (suc more) = cipher key (counter_block n) ++ stream key (n + 1) more
+
+pub encrypted-length : (key input : List ℕ) → length (cipher key input) ≡ 16
+unfolding cipher cipher_expanded
+encrypted-length key input = refl
+
+stream-length : (key : List ℕ) (n count : ℕ) → length (stream key n count) ≡ 16 * count
+unfolding stream
+stream-length key n zero = refl
+stream-length key n (suc more) =
+    let behind = stream-length key (n + 1) more in
+    let block = encrypted-length key (counter_block n) in
+    length-append (cipher key (counter_block n)) (stream key (n + 1) more) ∙ omega only (behind, block)
+
+is-stream : (key : List ℕ) (n count : ℕ) → IsStream key n count (stream key n count)
+unfolding stream
+is-stream key n zero l inside = absurd omega
+is-stream key n (suc more) zero inside =
+    let block = cipher key (counter_block n) in
+    let start : n ≡ n + 0 = omega in
+    ap (λ m. take m (block ++ stream key (n + 1) more)) (sym (encrypted-length key (counter_block n)))
+    ∙ take_left block (stream key (n + 1) more)
+    ∙ ap (λ m. cipher key (counter_block m)) start
+is-stream key n (suc more) (suc l) inside =
+    let block = cipher key (counter_block n) in
+    let rest = stream key (n + 1) more in
+    let place : 16 * suc l ≡ length block + 16 * l =
+      let size = encrypted-length key (counter_block n) in omega only size in
+    let number : n + 1 + l ≡ n + suc l = omega in
+    ap (λ m. take 16 (drop m (block ++ rest))) place
+    ∙ ap (take 16) (sym (drop-drop (16 * l) (length block) (block ++ rest)) ∙ ap (drop (16 * l)) (drop_left block rest))
+    ∙ is-stream key (n + 1) more l omega
+    ∙ ap (λ m. cipher key (counter_block m)) number
+
+pub ctr-twice : (key iv text : List ℕ) → ctr key iv (ctr key iv text) ≡ text
+unfolding ctr
+ctr-twice key iv text =
+    let n = of_big_endian iv in
+    let count = (length text + 15) / 16 in
+    let mask = stream key n count in
+    let size = stream-length key n count in
+    let fits : length text ≤ 16 * count = omega in
+    let once : ctr key iv text ≡ xor text mask = masked-by-stream key n count text mask (is-stream key n count) fits in
+    let same_size : length (xor text mask) ≡ length text = length-zip_with bit_xor text mask ∙ grind only (size, fits) in
+    ap (ctr key iv) once
+    ∙ masked-by-stream key n count (xor text mask) mask (is-stream key n count) (omega only (same_size, fits))
+    ∙ xor-cancels text mask (omega only (size, fits))

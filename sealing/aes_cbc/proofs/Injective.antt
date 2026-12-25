@@ -9,6 +9,7 @@ from Rattle.aes_cbc.specs.Counter use xor
 from Rattle.aes_cbc.specs.Lemmas.Chained use xor-cancels
 from Rattle.aes_cbc.specs.Lemmas.Flipped use sbox-byte
 from Rattle.aes_cbc.specs.Lemmas.Schedule use cipher-is, rounds-next, rounds-zero
+from Rattle.aes_cbc.specs.Lemmas.Twice use encrypted-length
 from Rattle.aes_cbc.specs.Rounds use AreStandardKeys
 from Rattle.aes_cbc.specs.State use block_of, byte_at
 from Rattle.fips197_aes.specs.Aes use
@@ -208,10 +209,6 @@ pub are-bytes : (l : List ℕ) → ((i byte : ℕ) → get_elem? l i ≡ some by
 are-bytes l items i =
     let cases : (i < length l) ⊎ (length l ≤ i) = omega in
     elim cases [ inl inside ↦ items i _ (get_elem?-eq-get_or l 0 inside) | inr outside ↦ grind (elements, lengths) ]
-
-pub encrypted-length : (key input : List ℕ) → length (cipher key input) ≡ 16
-unfolding cipher cipher_expanded
-encrypted-length key input = refl
 
 pub chained-length : (key previous text : List ℕ) (count : ℕ) → length (chained key previous text count) ≡ 16 * count
 unfolding chained

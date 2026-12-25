@@ -46,6 +46,10 @@ IsSent old plain (Some bytes) new =
     × (bytes ≡ message old plain)
     × (new ≡ record { ratchet = step old.ratchet; signing_seed = old.signing_seed })
 
+-- The sender's own copy, with the seed where a reader's has the public key.
+abbrev pub saved : GroupSession → List ℕ
+saved session = shared 3 session.ratchet session.signing_seed
+
 -- ---- The reader
 
 abbrev pub session : (first : Ratchet) (signing_key : List ℕ) → InboundGroupSession
@@ -58,6 +62,9 @@ IsWhole session =
     × ((i : ℕ) (part : List ℕ) → get_elem? session.first.parts i ≡ some part → length part ≡ 32)
     × (session.first.index < 2 ^ 32)
     × (length session.signing_key ≡ 32)
+
+abbrev pub IsWholeSender : GroupSession → Type 0
+IsWholeSender it = IsWhole (session it.ratchet it.signing_seed)
 
 -- The bytes give this session, and the signature is that of the key inside.
 abbrev pub IsSessionKey : (bytes : List ℕ) (session : InboundGroupSession) → Type 0

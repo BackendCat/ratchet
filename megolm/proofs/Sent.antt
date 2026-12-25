@@ -4,11 +4,14 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.ed25519.specs use sign
 use Rattle.keys.specs as keys
-from Rattle.megolm.crate.needs use sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-returns-goal
-from Rattle.megolm.specs use IsNew, body, message, message_keys, signed, step, steps
+from Rattle.megolm.crate.needs use
+    sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-returns-goal,
+    sent-impl-GroupSession-restore-returns-goal, sent-impl-GroupSession-restore-returns-in_err-ratchet-goal
+from Rattle.megolm.specs use IsNew, IsWholeSender, body, message, message_keys, saved, signed, step, steps
 from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, one-more-step
 from Rattle.randomness.specs use Drawn, IsNewKey
-from RattleGenerated.Prelude use Ok
+from Rattle.megolm.types use ratchet-Ratchet as Ratchet, sent-GroupSession as GroupSession
+from RattleGenerated.Prelude use Ok, Some
 from RattleIntegers.Integer use pos
 from native.List use get_or
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -69,3 +72,21 @@ sent-impl-GroupSession-encrypt-returns known =
     let next : known.at-ratchet.result ≡ step ratchet =
       known.at-ratchet.ensures.value ∙ ap (steps ratchet) one ∙ one-more-step ratchet 0 ∙ ap step (no-steps ratchet) in
     (omega, written, known.end-self ∙ ap (λ ratchet. record { ratchet = ratchet; signing_seed = old.signing_seed }) next)
+
+pub sent-impl-GroupSession-restore-returns-in_err-ratchet {𝓁} : sent-impl-GroupSession-restore-returns-in_err-ratchet-goal {𝓁}
+sent-impl-GroupSession-restore-returns-in_err-ratchet known it =
+    ( (λ never. absurd (cc never))
+    , λ is.
+        let there = (known.read_saved-ratchet.ensures.value (it.ratchet, it.signing_seed)).1 is in
+        absurd (cc only (there, known.in_err-ratchet.is)) )
+
+pub sent-impl-GroupSession-restore-returns {𝓁} : sent-impl-GroupSession-restore-returns-goal {𝓁}
+sent-impl-GroupSession-restore-returns known it =
+    let bytes = known.args.bytes.now in
+    let found = known.in_ok-ratchet.field-0 in
+    let whole = (known.read_saved-ratchet.ensures.value found).0 known.in_ok-ratchet.is in
+    ( (λ is. subst (λ (it : GroupSession). IsWholeSender it × (bytes ≡ saved it)) (cc only is) whole)
+    , λ is.
+        let there = (known.read_saved-ratchet.ensures.value (it.ratchet, it.signing_seed)).1 is in
+        let same : found ≡ (it.ratchet, it.signing_seed) = cc only (there, known.in_ok-ratchet.is) in
+        ap (λ (f : Ratchet × List ℕ). Some (record { ratchet = f.0; signing_seed = f.1 })) same )

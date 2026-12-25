@@ -67,6 +67,15 @@ fn answer(kept: &mut Kept, words: &[&str]) -> String {
         ("session_key", [at]) => kept.senders[number(at) as usize].session_key().to_vec(),
         ("write", [at, plain]) => kept.senders[number(at) as usize].encrypt(&bytes(plain)).unwrap(),
 
+        ("save_sender", [at]) => kept.senders[number(at) as usize].save().to_vec(),
+        ("restore_sender", [saved]) => match GroupSession::restore(&bytes(saved)) {
+            Some(it) => {
+                kept.senders.push(it);
+                return format!("{}", kept.senders.len() - 1);
+            }
+            None => return String::from("none"),
+        },
+
         ("new_reader", [key]) => match InboundGroupSession::new(&bytes(key)) {
             Ok(it) => {
                 kept.readers.push(it);
@@ -127,6 +136,14 @@ fn answer(kept: &mut Kept, words: &[&str]) -> String {
             kept.accounts[number(at) as usize].mark_keys_as_published();
             return String::from("done");
         }
+        ("save_account", [at]) => kept.accounts[number(at) as usize].save(),
+        ("restore_account", [saved]) => match Account::restore(&bytes(saved)) {
+            Some(it) => {
+                kept.accounts.push(it);
+                return format!("{}", kept.accounts.len() - 1);
+            }
+            None => return String::from("none"),
+        },
         ("begin", [at, identity, one_time]) => {
             let begun = kept.accounts[number(at) as usize].begin_session(&fixed::<32>(identity), &fixed::<32>(one_time));
             match begun {
@@ -147,6 +164,14 @@ fn answer(kept: &mut Kept, words: &[&str]) -> String {
                 Err(error) => return format!("{error:?}"),
             }
         }
+        ("save_session", [at]) => kept.sessions[number(at) as usize].save(),
+        ("restore_session", [saved]) => match Session::restore(&bytes(saved)) {
+            Some(it) => {
+                kept.sessions.push(it);
+                return format!("{}", kept.sessions.len() - 1);
+            }
+            None => return String::from("none"),
+        },
         ("session_id", [at]) => kept.sessions[number(at) as usize].session_id().to_vec(),
         ("encrypt", [at, plain]) => {
             let message = kept.sessions[number(at) as usize].encrypt(&bytes(plain)).unwrap();

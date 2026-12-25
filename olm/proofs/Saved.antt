@@ -16,7 +16,7 @@ from Rattle.olm.specs use
 from Rattle.olm.specs.Lemmas.Saving use all-whole, end-saved, never-empty, next-saved
 from Rattle.olm.types use account-Account as Account, chain-Chain as Chain, session-Sending, session-Session as Session
 from Rattle.olm.types.session-Sending use Answer, Chain as Going
-from RattleGenerated.Prelude use Ok, Some, false, true
+from RattleGenerated.Prelude use Some, false, true
 from native.List use drop, length, lengths, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌
@@ -123,8 +123,8 @@ saved-impl-Account-save-returns-clause-whole known =
 pub saved-impl-Session-restore-returns {𝓁} : saved-impl-Session-restore-returns-goal {𝓁}
 saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_sending, whole_received) =
     let bytes = known.args.bytes.now in
-    let (first, rest) = known.in-Some.field-0 in
-    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in-Some.is) in
+    let (first, rest) = known.in_ok-rest.field-0 in
+    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in_ok-rest.is) in
     let read : Session = record {
         beginning = known.read-beginning.result.0; root = known.read-root.result.0; sending = known.read-sending.result.0;
         received = known.read-received.result.0
@@ -147,7 +147,7 @@ saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_
         ( (λ is.
             let found : read ≡ it = cc only (sym way.value-is ∙ is) in
             sym same ∙ again ∙ ap (λ s. 1 ∷ saved_session s) found)
-        , λ is. way.value-is ∙ ap Ok (only is) )
+        , λ is. way.value-is ∙ ap Some (only is) )
       | inr way ↦
         ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
         , λ is.
@@ -160,8 +160,8 @@ saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_
 pub saved-impl-Account-restore-returns {𝓁} : saved-impl-Account-restore-returns-goal {𝓁}
 saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_keys) =
     let bytes = known.args.bytes.now in
-    let (first, rest) = known.in-Some.field-0 in
-    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in-Some.is) in
+    let (first, rest) = known.in_ok-rest.field-0 in
+    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in_ok-rest.is) in
     let read : Account = record {
         identity_secret = known.read-identity_secret.result.0; signing_seed = known.read-signing_seed.result.0;
         one_time = known.read-one_time.result.0
@@ -182,7 +182,7 @@ saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_k
         ( (λ is.
             let found : read ≡ it = cc only (sym way.value-is ∙ is) in
             sym same ∙ again ∙ ap (λ s. 2 ∷ saved_account s) found)
-        , λ is. way.value-is ∙ ap Ok (only is) )
+        , λ is. way.value-is ∙ ap Some (only is) )
       | inr way ↦
         ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
         , λ is.

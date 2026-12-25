@@ -7,11 +7,19 @@ use ed25519::verify;
 const SIGNED: u8 = 2;
 /// From another reader.
 const EXPORTED: u8 = 1;
+/// From the sender to itself, with the secret half of the key in place of the public one. This version is ours.
+const SAVED: u8 = 3;
 
 pub(crate) fn exported(ratchet: &Ratchet, signing_key: &[u8; 32]) -> [u8; 165]
     ensures { result ≡ specs.shared 1 ratchet.now signing_key.now }
 {
     shared(EXPORTED, ratchet, signing_key)
+}
+
+pub(crate) fn saved(ratchet: &Ratchet, signing_seed: &[u8; 32]) -> [u8; 165]
+    ensures { result ≡ specs.shared 3 ratchet.now signing_seed.now }
+{
+    shared(SAVED, ratchet, signing_seed)
 }
 
 /// What the sender's signature is made of.
@@ -36,6 +44,15 @@ pub(crate) fn read_exported(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])>
     ensures { (it : _) → result ≡ Some it ↔ specs.IsExported bytes.now (specs.session it.0 it.1) }
 {
     read(EXPORTED, bytes.as_array::<165>()?)
+}
+
+pub(crate) fn read_saved(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])>
+    ensures {
+        (it : _) → result ≡ Some it
+            ↔ specs.IsWhole (specs.session it.0 it.1) × (bytes.now ≡ specs.shared 3 it.0 it.1)
+    }
+{
+    read(SAVED, bytes.as_array::<165>()?)
 }
 
 /// `None` also if the signature is not that of the key inside.

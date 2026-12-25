@@ -27,5 +27,4 @@ mod session;
 
 pub use account::{Account, KEPT_KEYS, SessionError};
 pub use message::{Kind, Message};
-pub use saved::RestoreError;
 pub use session::{EncryptError, ReadError, Session};

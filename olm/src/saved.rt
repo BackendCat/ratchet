@@ -210,10 +210,6 @@ impl Saved for OneTimeKey {
     }
 }
 
-/// The bytes are not what `save` gave for a value of this type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RestoreError;
-
 impl Session {
     /// The session as bytes. Whoever has them has its secrets, and `restore` twice from the same bytes gives two sessions that
     /// write under the same keys: save after each message, and use only the newest bytes.
@@ -229,19 +225,20 @@ impl Session {
         bytes
     }
 
-    pub fn restore(bytes: &[u8]) -> Result<Session, RestoreError>
+    /// `None` if the bytes are not what `save` gave for a session.
+    pub fn restore(bytes: &[u8]) -> Option<Session>
         ensures {
             (session : _) → specs.WholeSession session
-                → result ≡ Ok session ↔ bytes.now ≡ 1 ∷ specs.saved_session session
+                → result ≡ Some session ↔ bytes.now ≡ 1 ∷ specs.saved_session session
         }
     {
-        let Some((_, rest)) = bytes.split_first() else { return Err(RestoreError) };
+        let (_, rest) = bytes.split_first()?;
         let (beginning, rest) = Beginning::read(rest);
         let (root, rest) = <[u8; 32]>::read(rest);
         let (sending, rest) = Sending::read(rest);
         let (received, _) = Vec::<Received>::read(rest);
         let session = Session { beginning, root, sending, received };
-        if session.save().as_slice() == bytes { Ok(session) } else { Err(RestoreError) }
+        if session.save().as_slice() == bytes { Some(session) } else { None }
     }
 }
 
@@ -258,17 +255,18 @@ impl Account {
         bytes
     }
 
-    pub fn restore(bytes: &[u8]) -> Result<Account, RestoreError>
+    /// `None` if the bytes are not what `save` gave for an account.
+    pub fn restore(bytes: &[u8]) -> Option<Account>
         ensures {
             (account : _) → specs.WholeAccount account
-                → result ≡ Ok account ↔ bytes.now ≡ 2 ∷ specs.saved_account account
+                → result ≡ Some account ↔ bytes.now ≡ 2 ∷ specs.saved_account account
         }
     {
-        let Some((_, rest)) = bytes.split_first() else { return Err(RestoreError) };
+        let (_, rest) = bytes.split_first()?;
         let (identity_secret, rest) = <[u8; 32]>::read(rest);
         let (signing_seed, rest) = <[u8; 32]>::read(rest);
         let (one_time, _) = Vec::<OneTimeKey>::read(rest);
         let account = Account { identity_secret, signing_seed, one_time };
-        if account.save().as_slice() == bytes { Ok(account) } else { Err(RestoreError) }
+        if account.save().as_slice() == bytes { Some(account) } else { None }
     }
 }

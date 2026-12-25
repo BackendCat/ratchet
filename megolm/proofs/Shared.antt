@@ -6,6 +6,7 @@ from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.ed25519.specs use Accepts
 from Rattle.megolm.crate.needs use
     shared-read-returns-goal, shared-read-returns-then-bytes-version-goal, shared-read_exported-returns-in_err-as_array-goal,
+    shared-read_saved-returns-in_err-as_array-goal,
     shared-read_signed-returns-goal, shared-read_signed-returns-in_err-as_array-goal, shared-shared-returns-goal
 from Rattle.megolm.specs use IsSessionKey, IsWhole, flat, session, shared
 from Rattle.encoding.specs.Lemmas.Cuts use cut-last, whole-again
@@ -107,6 +108,13 @@ shared-read_exported-returns-in_err-as_array known it =
     ( (λ never. absurd (cc never))
     , λ is.
         let size : length known.args.bytes.now ≡ 165 = ap length is.1 ∙ shared-length 1 it is.0 in
+        absurd (grind only (size, known.as_array.ensures.value, known.in_err-as_array.is)) )
+
+pub shared-read_saved-returns-in_err-as_array {𝓁} : shared-read_saved-returns-in_err-as_array-goal {𝓁}
+shared-read_saved-returns-in_err-as_array known it =
+    ( (λ never. absurd (cc never))
+    , λ is.
+        let size : length known.args.bytes.now ≡ 165 = ap length is.1 ∙ shared-length 3 it is.0 in
         absurd (grind only (size, known.as_array.ensures.value, known.in_err-as_array.is)) )
 
 pub shared-read_signed-returns-in_err-as_array {𝓁} : shared-read_signed-returns-in_err-as_array-goal {𝓁}

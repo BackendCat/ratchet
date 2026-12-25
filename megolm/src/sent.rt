@@ -2,7 +2,7 @@
 
 use super::message::body;
 use super::ratchet::Ratchet;
-use super::shared::unsigned;
+use super::shared::{read_saved, saved, unsigned};
 use ed25519::{public_key, sign};
 use randomness::{NoRandomness, random_key};
 
@@ -74,5 +74,24 @@ impl GroupSession {
 
         self.ratchet = self.ratchet.at(index + 1);
         Some(message)
+    }
+
+    /// The session as bytes. Whoever has them has its secrets, and `restore` twice from the same bytes gives two sessions that
+    /// write under the same keys: save after each message, and use only the newest bytes. A reader is saved by its `export_at`.
+    pub fn save(&self) -> [u8; 165]
+        ensures { result ≡ specs.saved self.now }
+        ensures whole { specs.IsWholeSender self.now }
+    {
+        saved(&self.ratchet, &self.signing_seed)
+    }
+
+    /// `None` if the bytes are not what `save` gave for a session.
+    pub fn restore(bytes: &[u8]) -> Option<GroupSession>
+        ensures {
+            (session : _) → result ≡ Some session ↔ specs.IsWholeSender session × (bytes.now ≡ specs.saved session)
+        }
+    {
+        let (ratchet, signing_seed) = read_saved(bytes)?;
+        Some(GroupSession { ratchet, signing_seed })
     }
 }

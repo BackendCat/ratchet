@@ -1,0 +1,12 @@
+Refused: `account-impl-Account-accept_session`
+--- a/src/account.rt
++++ b/src/account.rt
+@@ -246,7 +246,7 @@
+         match session.decrypt_parts(&it) {
+             Ok(plain) => {
+                 if let Some(at) = held.one_time {
+-                    self.one_time.remove(at);
++                    let _ = at;
+                 }
+                 Ok((session, plain))
+             }

@@ -1,0 +1,13 @@
+Refused: `session-impl-Session-encrypt`
+--- a/src/session.rt
++++ b/src/session.rt
+@@ -126,6 +126,9 @@
+                 Err(NoRandomness) => return Err(EncryptError::NoRandomness),
+             },
+         };
++        if plain.len() < 1 {
++            return Err(EncryptError::NoRandomness);
++        }
+         self.encrypt_with_secret(plain, &secret)
+     }
+ 

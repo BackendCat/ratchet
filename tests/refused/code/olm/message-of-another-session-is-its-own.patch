@@ -1,0 +1,12 @@
+Refused: `session-impl-Session-is_begun_by`
+--- a/src/session.rt
++++ b/src/session.rt
+@@ -103,7 +103,7 @@
+         ensures { result ≡ true ↔ specs.IsBegunBy self.now.beginning message.now }
+     {
+         match first_parts(message) {
+-            Some((beginning, _)) => beginning == self.beginning,
++            Some((beginning, _)) => beginning.base == self.beginning.base,
+             None => false,
+         }
+     }

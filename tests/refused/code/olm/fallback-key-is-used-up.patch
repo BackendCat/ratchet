@@ -1,0 +1,12 @@
+Refused: `account-impl-Account-held`
+--- a/src/account.rt
++++ b/src/account.rt
+@@ -265,7 +265,7 @@
+             return Some(Held { secret: self.one_time[at].secret, one_time: Some(at) });
+         }
+         match position(&self.fallback, public) {
+-            Some(at) => Some(Held { secret: self.fallback[at].secret, one_time: None }),
++            Some(at) => Some(Held { secret: self.fallback[at].secret, one_time: Some(at) }),
+             None => None,
+         }
+     }

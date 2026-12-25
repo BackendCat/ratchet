@@ -1,0 +1,12 @@
+Refused: `received-impl-InboundGroupSession-export_at`
+--- a/src/received.rt
++++ b/src/received.rt
+@@ -75,7 +75,7 @@
+     pub fn export_at(&self, index: u32) -> Option<[u8; 165]>
+         ensures { specs.Exports self.now index result }
+     {
+-        if index < self.first.index {
++        if index > self.first.index {
+             return None;
+         }
+         Some(exported(&self.first.at(index), &self.signing_key))

@@ -1,0 +1,13 @@
+Refused: `sent-impl-GroupSession-encrypt`
+--- a/src/sent.rt
++++ b/src/sent.rt
+@@ -62,9 +62,6 @@
+         ensures { specs.IsSent self.old plain.now result self.new }
+     {
+         let index = self.ratchet.index;
+-        if index == u32::MAX {
+-            return None;
+-        }
+ 
+         let keys = self.ratchet.message_keys();
+         let mut message = body(index, &keys.encrypted(plain));

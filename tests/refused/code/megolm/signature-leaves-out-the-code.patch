@@ -1,0 +1,12 @@
+Refused: known.verify.ensures.value.0 known.if-not-verify.is
+--- a/src/received.rt
++++ b/src/received.rt
+@@ -95,7 +95,7 @@
+         ensures { (it : _) → result ≡ Ok it ↔ specs.Reads self.now message.now it }
+     {
+         let Some(it) = parts(message) else { return Err(ReadError::Malformed) };
+-        if !verify(&self.signing_key, it.signed, it.signature) {
++        if !verify(&self.signing_key, it.body, it.signature) {
+             return Err(ReadError::Signature);
+         }
+         if it.index < self.first.index {

@@ -1,0 +1,12 @@
+Refused: `sound-are_chains`
+--- a/src/sound.rt
++++ b/src/sound.rt
+@@ -31,7 +31,7 @@
+     while let Some((chain, others)) = rest.split_first() {
+         let is_sound = chain.skipped.len() <= KEPT_SECRETS
+             && are_in_order(&chain.skipped, chain.chain.index)
+-            && has_none(&chain.ratchet_key, others);
++;
+         if !is_sound {
+             return false;
+         }

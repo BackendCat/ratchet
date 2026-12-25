@@ -1,0 +1,12 @@
+Refused: known.at-ratchet.ensures.value
+--- a/src/sent.rt
++++ b/src/sent.rt
+@@ -73,7 +73,7 @@
+         let signature = sign(&self.signing_seed, &message);
+         message.extend_from_slice(&signature);
+ 
+-        self.ratchet = self.ratchet.at(index + 1);
++        self.ratchet = self.ratchet.at(index);
+         Some(message)
+     }
+ 

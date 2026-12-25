@@ -1,0 +1,12 @@
+Refused: account-OneTimeKey-Value known.deref.result.now 0 known.element-value.value
+--- a/src/account.rt
++++ b/src/account.rt
+@@ -291,7 +291,7 @@
+     ensures { keys.new ≡ specs.marked taken.now keys.old }
+ {
+     for at in 0..keys.len() {
+-        if is_among(taken, &keys[at].public) {
++        if is_among(taken, &keys[0].public) {
+             keys[at].is_published = true;
+         }
+     }

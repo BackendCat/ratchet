@@ -392,10 +392,15 @@ def compare_crossed():
 
     check(peer.accept(ours.identity, *ours.encrypt(b"left")), b"left", "crossed first message")
     check(driver.call("is_begun_by", begun, late[1]), "false", "a first message is not of the session that we began")
+    again_begun = Theirs()
+    again_begun.account, again_begun.identity = peer.account, peer.identity
+    again_begun.begin(ours.identity, ours.one_time_key())
+    other = again_begun.encrypt(b"other")
     ours.session = begun
     ours.refuses(["OtherSession"], "message of the other session", *late)
     check(ours.accept(peer.identity, *late), b"late", "first message that overtook another")
     check(driver.call("is_begun_by", ours.session, early[1]), "true", "whose the overtaken first message is")
+    check(driver.call("is_begun_by", ours.session, other[1]), "false", "a first message of another session with the same device")
     check(ours.decrypt(*early), b"early", "overtaken first message")
     ours.refuses(["Used"], "repeated first message", *early)
 
@@ -469,6 +474,9 @@ def compare_turnover():
         driver.call("new_one_time", ours.account)
     uploaded = driver.bytes("one_time_keys", ours.account)
     check(len(uploaded), 32 * 999, "keys that are not published")
+    first = peer.encrypt(b"hello")[1]
+    copy = driver.call("restore_account", driver.bytes("save_account", ours.account))
+    check(driver.call("accept", copy, peer.identity, first).split(" ")[1], b"hello".hex(), "the oldest of 1000 keys")
     driver.call("new_one_time", ours.account)
     driver.call("published", ours.account, uploaded)
     left = driver.bytes("one_time_keys", ours.account)
@@ -476,7 +484,7 @@ def compare_turnover():
     saved = driver.bytes("save_account", ours.account)
     check(driver.bytes("save_account", driver.call("restore_account", saved)), saved, "account with 1000 keys")
     check_refused(["UnknownKey"], "key that 1000 newer ones pushed out", "accept", ours.account, peer.identity,
-                  peer.encrypt(b"hello")[1], unchanged=[("account", ours.account)])
+                  first, unchanged=[("account", ours.account)])
 
 
 # ---- States that no conversation reaches, out of changed saves
@@ -526,7 +534,7 @@ def compare_unsound_saves():
         (saved[:end - 1 - 74] + second + first + saved[end - 1:], "secrets out of order"),
         (saved[:end - 1 - 74] + first + first + saved[end - 1:], "one secret twice"),
         (with_number(saved, start + 1 + 64, 2), "secret behind its chain"),
-        (saved[:start] + saved[start:end] * 6 + b"\0", "six chains"),
+        (saved[:start] + b"".join(b"\1" + bytes([at]) + saved[start + 2:end] for at in range(6)) + b"\0", "six chains"),
     ):
         check_refused(["None"], what, "restore_session", changed)
 

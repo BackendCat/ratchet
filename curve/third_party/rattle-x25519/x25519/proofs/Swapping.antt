@@ -1,0 +1,138 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Swapping ⦃this_target : ThisTarget⦄ where
+
+-- cswap2 swaps exactly when its bit is 1: each half by the lemmas of Swap.
+
+from Rattle.x25519.crate.needs use bignum25519_51-cswap2-returns-clause-p1-goal, bignum25519_51-cswap2-returns-clause-p2-goal
+from Rattle.x25519.crate.proofs.Swap use cond-pair, cswap-list, list5
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from native.List use set
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub bignum25519_51-cswap2-returns-clause-p1 {𝓁} : bignum25519_51-cswap2-returns-clause-p1-goal {𝓁}
+bignum25519_51-cswap2-returns-clause-p1 known =
+    let mask = known.black_box-mask.result in
+    let hm : mask ≡ (0 + 2 ^ 64 - known.args.bit) % 2 ^ 64 = known.black_box-mask.ensures.value ∙ known.wrapping_sub.ensures.value in
+    let x00 = known.element-p1-field-0.value in
+    let x01 = known.element-p1-field-0-2.value in
+    let x02 = known.element-p1-field-0-3.value in
+    let x03 = known.element-p1-field-0-4.value in
+    let x04 = known.element-p1-field-0-5.value in
+    let gx00 : get_or known.args.p1.old.0 0 0 ≡ x00 = grind in
+    let gx01 : get_or known.args.p1.old.0 1 0 ≡ x01 = grind in
+    let gx02 : get_or known.args.p1.old.0 2 0 ≡ x02 = grind in
+    let gx03 : get_or known.args.p1.old.0 3 0 ≡ x03 = grind in
+    let gx04 : get_or known.args.p1.old.0 4 0 ≡ x04 = grind in
+    let ex0 : known.args.p1.old.0 ≡ [ x00, x01, x02, x03, x04 ] =
+        list5 known.args.p1.old.0 known.ranges.p1-field-0-length ∙ rw (gx00, gx01, gx02, gx03, gx04) refl in
+    let y00 = known.element-p2-field-0.value in
+    let y01 = known.element-p2-field-0-2.value in
+    let y02 = known.element-p2-field-0-3.value in
+    let y03 = known.element-p2-field-0-4.value in
+    let y04 = known.element-p2-field-0-5.value in
+    let gy00 : get_or known.args.p2.old.0 0 0 ≡ y00 = grind in
+    let gy01 : get_or known.args.p2.old.0 1 0 ≡ y01 = grind in
+    let gy02 : get_or known.args.p2.old.0 2 0 ≡ y02 = grind in
+    let gy03 : get_or known.args.p2.old.0 3 0 ≡ y03 = grind in
+    let gy04 : get_or known.args.p2.old.0 4 0 ≡ y04 = grind in
+    let ey0 : known.args.p2.old.0 ≡ [ y00, y01, y02, y03, y04 ] =
+        list5 known.args.p2.old.0 known.ranges.p2-field-0-length ∙ rw (gy00, gy01, gy02, gy03, gy04) refl in
+    let s0 = cswap-list known.args.bit mask x00 x01 x02 x03 x04 y00 y01 y02 y03 y04 known.dummy.result known.dummy-2.result known.dummy-3.result known.dummy-4.result known.dummy-5.result known.requires.bit hm known.ranges-p1-field-0.value known.ranges-p1-field-0-2.value known.ranges-p1-field-0-3.value known.ranges-p1-field-0-4.value known.ranges-p1-field-0-5.value known.ranges-p2-field-0.value known.ranges-p2-field-0-2.value known.ranges-p2-field-0-3.value known.ranges-p2-field-0-4.value known.ranges-p2-field-0-5.value known.dummy.is known.dummy-2.is known.dummy-3.is known.dummy-4.is known.dummy-5.is in
+    let r0 = ap (λ l. set (set (set (set (set l 0 (bit_xor x00 known.dummy.result)) 1 (bit_xor x01 known.dummy-2.result)) 2 (bit_xor x02 known.dummy-3.result)) 3 (bit_xor x03 known.dummy-4.result)) 4 (bit_xor x04 known.dummy-5.result)) ex0 ∙ s0.0
+        ∙ ap₂ (λ u v. cond (eqb known.args.bit 1) u v) (sym ey0) (sym ex0) in
+    let x10 = known.element-p1-field-1.value in
+    let x11 = known.element-p1-field-1-2.value in
+    let x12 = known.element-p1-field-1-3.value in
+    let x13 = known.element-p1-field-1-4.value in
+    let x14 = known.element-p1-field-1-5.value in
+    let gx10 : get_or known.args.p1.old.1 0 0 ≡ x10 = grind in
+    let gx11 : get_or known.args.p1.old.1 1 0 ≡ x11 = grind in
+    let gx12 : get_or known.args.p1.old.1 2 0 ≡ x12 = grind in
+    let gx13 : get_or known.args.p1.old.1 3 0 ≡ x13 = grind in
+    let gx14 : get_or known.args.p1.old.1 4 0 ≡ x14 = grind in
+    let ex1 : known.args.p1.old.1 ≡ [ x10, x11, x12, x13, x14 ] =
+        list5 known.args.p1.old.1 known.ranges.p1-field-1-length ∙ rw (gx10, gx11, gx12, gx13, gx14) refl in
+    let y10 = known.element-p2-field-1.value in
+    let y11 = known.element-p2-field-1-2.value in
+    let y12 = known.element-p2-field-1-3.value in
+    let y13 = known.element-p2-field-1-4.value in
+    let y14 = known.element-p2-field-1-5.value in
+    let gy10 : get_or known.args.p2.old.1 0 0 ≡ y10 = grind in
+    let gy11 : get_or known.args.p2.old.1 1 0 ≡ y11 = grind in
+    let gy12 : get_or known.args.p2.old.1 2 0 ≡ y12 = grind in
+    let gy13 : get_or known.args.p2.old.1 3 0 ≡ y13 = grind in
+    let gy14 : get_or known.args.p2.old.1 4 0 ≡ y14 = grind in
+    let ey1 : known.args.p2.old.1 ≡ [ y10, y11, y12, y13, y14 ] =
+        list5 known.args.p2.old.1 known.ranges.p2-field-1-length ∙ rw (gy10, gy11, gy12, gy13, gy14) refl in
+    let s1 = cswap-list known.args.bit mask x10 x11 x12 x13 x14 y10 y11 y12 y13 y14 known.dummy-6.result known.dummy-7.result known.dummy-8.result known.dummy-9.result known.dummy-10.result known.requires.bit hm known.ranges-p1-field-1.value known.ranges-p1-field-1-2.value known.ranges-p1-field-1-3.value known.ranges-p1-field-1-4.value known.ranges-p1-field-1-5.value known.ranges-p2-field-1.value known.ranges-p2-field-1-2.value known.ranges-p2-field-1-3.value known.ranges-p2-field-1-4.value known.ranges-p2-field-1-5.value known.dummy-6.is known.dummy-7.is known.dummy-8.is known.dummy-9.is known.dummy-10.is in
+    let r1 = ap (λ l. set (set (set (set (set l 0 (bit_xor x10 known.dummy-6.result)) 1 (bit_xor x11 known.dummy-7.result)) 2 (bit_xor x12 known.dummy-8.result)) 3 (bit_xor x13 known.dummy-9.result)) 4 (bit_xor x14 known.dummy-10.result)) ex1 ∙ s1.0
+        ∙ ap₂ (λ u v. cond (eqb known.args.bit 1) u v) (sym ey1) (sym ex1) in
+    let g : known.args.p1.new ≡ cond (eqb known.args.bit 1) known.args.p2.old known.args.p1.old =
+        rw known.end-p1 (ap₂ (λ u v. (u, v)) r0 r1 ∙ cond-pair (eqb known.args.bit 1) _ _ _ _) in
+    g
+
+pub bignum25519_51-cswap2-returns-clause-p2 {𝓁} : bignum25519_51-cswap2-returns-clause-p2-goal {𝓁}
+bignum25519_51-cswap2-returns-clause-p2 known =
+    let mask = known.black_box-mask.result in
+    let hm : mask ≡ (0 + 2 ^ 64 - known.args.bit) % 2 ^ 64 = known.black_box-mask.ensures.value ∙ known.wrapping_sub.ensures.value in
+    let x00 = known.element-p1-field-0.value in
+    let x01 = known.element-p1-field-0-2.value in
+    let x02 = known.element-p1-field-0-3.value in
+    let x03 = known.element-p1-field-0-4.value in
+    let x04 = known.element-p1-field-0-5.value in
+    let gx00 : get_or known.args.p1.old.0 0 0 ≡ x00 = grind in
+    let gx01 : get_or known.args.p1.old.0 1 0 ≡ x01 = grind in
+    let gx02 : get_or known.args.p1.old.0 2 0 ≡ x02 = grind in
+    let gx03 : get_or known.args.p1.old.0 3 0 ≡ x03 = grind in
+    let gx04 : get_or known.args.p1.old.0 4 0 ≡ x04 = grind in
+    let ex0 : known.args.p1.old.0 ≡ [ x00, x01, x02, x03, x04 ] =
+        list5 known.args.p1.old.0 known.ranges.p1-field-0-length ∙ rw (gx00, gx01, gx02, gx03, gx04) refl in
+    let y00 = known.element-p2-field-0.value in
+    let y01 = known.element-p2-field-0-2.value in
+    let y02 = known.element-p2-field-0-3.value in
+    let y03 = known.element-p2-field-0-4.value in
+    let y04 = known.element-p2-field-0-5.value in
+    let gy00 : get_or known.args.p2.old.0 0 0 ≡ y00 = grind in
+    let gy01 : get_or known.args.p2.old.0 1 0 ≡ y01 = grind in
+    let gy02 : get_or known.args.p2.old.0 2 0 ≡ y02 = grind in
+    let gy03 : get_or known.args.p2.old.0 3 0 ≡ y03 = grind in
+    let gy04 : get_or known.args.p2.old.0 4 0 ≡ y04 = grind in
+    let ey0 : known.args.p2.old.0 ≡ [ y00, y01, y02, y03, y04 ] =
+        list5 known.args.p2.old.0 known.ranges.p2-field-0-length ∙ rw (gy00, gy01, gy02, gy03, gy04) refl in
+    let s0 = cswap-list known.args.bit mask x00 x01 x02 x03 x04 y00 y01 y02 y03 y04 known.dummy.result known.dummy-2.result known.dummy-3.result known.dummy-4.result known.dummy-5.result known.requires.bit hm known.ranges-p1-field-0.value known.ranges-p1-field-0-2.value known.ranges-p1-field-0-3.value known.ranges-p1-field-0-4.value known.ranges-p1-field-0-5.value known.ranges-p2-field-0.value known.ranges-p2-field-0-2.value known.ranges-p2-field-0-3.value known.ranges-p2-field-0-4.value known.ranges-p2-field-0-5.value known.dummy.is known.dummy-2.is known.dummy-3.is known.dummy-4.is known.dummy-5.is in
+    let r0 = ap (λ l. set (set (set (set (set l 0 (bit_xor y00 known.dummy.result)) 1 (bit_xor y01 known.dummy-2.result)) 2 (bit_xor y02 known.dummy-3.result)) 3 (bit_xor y03 known.dummy-4.result)) 4 (bit_xor y04 known.dummy-5.result)) ey0 ∙ s0.1
+        ∙ ap₂ (λ u v. cond (eqb known.args.bit 1) u v) (sym ex0) (sym ey0) in
+    let x10 = known.element-p1-field-1.value in
+    let x11 = known.element-p1-field-1-2.value in
+    let x12 = known.element-p1-field-1-3.value in
+    let x13 = known.element-p1-field-1-4.value in
+    let x14 = known.element-p1-field-1-5.value in
+    let gx10 : get_or known.args.p1.old.1 0 0 ≡ x10 = grind in
+    let gx11 : get_or known.args.p1.old.1 1 0 ≡ x11 = grind in
+    let gx12 : get_or known.args.p1.old.1 2 0 ≡ x12 = grind in
+    let gx13 : get_or known.args.p1.old.1 3 0 ≡ x13 = grind in
+    let gx14 : get_or known.args.p1.old.1 4 0 ≡ x14 = grind in
+    let ex1 : known.args.p1.old.1 ≡ [ x10, x11, x12, x13, x14 ] =
+        list5 known.args.p1.old.1 known.ranges.p1-field-1-length ∙ rw (gx10, gx11, gx12, gx13, gx14) refl in
+    let y10 = known.element-p2-field-1.value in
+    let y11 = known.element-p2-field-1-2.value in
+    let y12 = known.element-p2-field-1-3.value in
+    let y13 = known.element-p2-field-1-4.value in
+    let y14 = known.element-p2-field-1-5.value in
+    let gy10 : get_or known.args.p2.old.1 0 0 ≡ y10 = grind in
+    let gy11 : get_or known.args.p2.old.1 1 0 ≡ y11 = grind in
+    let gy12 : get_or known.args.p2.old.1 2 0 ≡ y12 = grind in
+    let gy13 : get_or known.args.p2.old.1 3 0 ≡ y13 = grind in
+    let gy14 : get_or known.args.p2.old.1 4 0 ≡ y14 = grind in
+    let ey1 : known.args.p2.old.1 ≡ [ y10, y11, y12, y13, y14 ] =
+        list5 known.args.p2.old.1 known.ranges.p2-field-1-length ∙ rw (gy10, gy11, gy12, gy13, gy14) refl in
+    let s1 = cswap-list known.args.bit mask x10 x11 x12 x13 x14 y10 y11 y12 y13 y14 known.dummy-6.result known.dummy-7.result known.dummy-8.result known.dummy-9.result known.dummy-10.result known.requires.bit hm known.ranges-p1-field-1.value known.ranges-p1-field-1-2.value known.ranges-p1-field-1-3.value known.ranges-p1-field-1-4.value known.ranges-p1-field-1-5.value known.ranges-p2-field-1.value known.ranges-p2-field-1-2.value known.ranges-p2-field-1-3.value known.ranges-p2-field-1-4.value known.ranges-p2-field-1-5.value known.dummy-6.is known.dummy-7.is known.dummy-8.is known.dummy-9.is known.dummy-10.is in
+    let r1 = ap (λ l. set (set (set (set (set l 0 (bit_xor y10 known.dummy-6.result)) 1 (bit_xor y11 known.dummy-7.result)) 2 (bit_xor y12 known.dummy-8.result)) 3 (bit_xor y13 known.dummy-9.result)) 4 (bit_xor y14 known.dummy-10.result)) ey1 ∙ s1.1
+        ∙ ap₂ (λ u v. cond (eqb known.args.bit 1) u v) (sym ex1) (sym ey1) in
+    let g : known.args.p2.new ≡ cond (eqb known.args.bit 1) known.args.p1.old known.args.p2.old =
+        rw known.end-p2 (ap₂ (λ u v. (u, v)) r0 r1 ∙ cond-pair (eqb known.args.bit 1) _ _ _ _) in
+    g

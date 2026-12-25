@@ -1,0 +1,45 @@
+-- Bit t of a little-endian number is bit t % 8 of byte t / 8.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-one, test_bit, test_bit-div-two-pow, test_bit-mul-two-pow-add_of_le, test_bit-mul-two-pow-add_of_lt, zero-test_bit
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use ith_bit, nat_from_bytes_le
+
+-- (n >> t) & 1, as a test of bit t.
+pub bit-test : (n t : ℕ) → bit_and (n / 2 ^ t) 1 ≡ cond (test_bit n t) 1 0
+bit-test n t =
+    let e : t + 0 ≡ t = omega in
+    bit_and-one (n / 2 ^ t) ∙ ap (λ c. cond c 1 0) (test_bit-div-two-pow t n 0 ∙ ap (test_bit n) e)
+
+-- Bit t of a little-endian number is bit t % 8 of byte t / 8.
+pub nfb-test : (l : List ℕ) (t : ℕ) → ((i : ℕ) → get_or l i 0 < 256)
+    → test_bit (nat_from_bytes_le l) t ≡ test_bit (get_or l (t / 8) 0) (t % 8)
+nfb-test [] t h = rw (zero-test_bit, zero-test_bit) refl
+nfb-test (b ∷ l) t h =
+    let e : b + 256 * nat_from_bytes_le l ≡ nat_from_bytes_le l * 2 ^ 8 + b = omega in
+    let hb : b < 2 ^ 8 = h 0 in
+    let cases : (t < 8) ⊎ (8 ≤ t) = omega in
+    elim cases [
+      inl lo ↦
+        let d : t / 8 ≡ 0 = omega in
+        let r : t % 8 ≡ t = omega in
+        ap (λ x. test_bit x t) e ∙ test_bit-mul-two-pow-add_of_lt 8 (nat_from_bytes_le l) b t lo
+        ∙ rw (d, r) refl
+    | inr hi ↦
+        let d : t / 8 ≡ suc ((t - 8) / 8) = omega in
+        let r : t % 8 ≡ (t - 8) % 8 = omega in
+        ap (λ x. test_bit x t) e ∙ test_bit-mul-two-pow-add_of_le 8 (nat_from_bytes_le l) b t hb hi
+        ∙ nfb-test l (t - 8) (λ i. h (suc i))
+        ∙ ap₂ (λ j i. test_bit (get_or (b ∷ l) j 0) i) (sym d) (sym r)
+    ]
+
+-- (k >> t) & 1 of the number of a string of bytes is the string's bit t.
+pub nfb-bit : (l : List ℕ) (t : ℕ) → ((i : ℕ) → get_or l i 0 < 256)
+    → bit_and (nat_from_bytes_le l / 2 ^ t) 1 ≡ ith_bit l t
+nfb-bit l t h =
+    bit-test (nat_from_bytes_le l) t ∙ ap (λ c. cond c 1 0) (nfb-test l t h)
+    ∙ sym (bit-test (get_or l (t / 8) 0) (t % 8))

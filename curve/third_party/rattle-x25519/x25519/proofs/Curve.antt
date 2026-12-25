@@ -1,0 +1,296 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Curve ⦃this_target : ThisTarget⦄ where
+
+-- The curve code: decoding, the ladder, inversion and encoding.
+
+from Rattle.x25519.crate.needs use
+    curve25519_51-montgomery_ladder-loop-i-preserved-goal, curve25519_51-montgomery_ladder-returns-goal,
+    curve25519_51-encode_point-returns-goal, curve25519_51-scalarmult-returns-goal,
+    curve25519_51-secret_to_public-returns-goal, curve25519_51-scalarmult-returns-clause-as_written-goal, curve25519_51-ecdh-loop-i-preserved-goal,
+    curve25519_51-ecdh-returns-clause-zero-goal,
+    curve25519_51-finv-prove-2-goal, curve25519_51-finv-prove-3-goal, curve25519_51-finv-prove-4-goal, curve25519_51-finv-prove-5-goal, curve25519_51-finv-prove-6-goal, curve25519_51-finv-prove-7-goal, curve25519_51-finv-prove-8-goal, curve25519_51-finv-prove-9-goal, curve25519_51-finv-prove-10-goal, curve25519_51-finv-prove-11-goal, curve25519_51-finv-prove-12-goal, curve25519_51-finv-prove-13-goal, curve25519_51-finv-prove-14-goal, curve25519_51-finv-prove-15-goal, curve25519_51-finv-prove-16-goal, curve25519_51-finv-prove-17-goal, curve25519_51-finv-prove-18-goal, curve25519_51-finv-prove-19-goal, curve25519_51-finv-prove-20-goal, curve25519_51-finv-prove-21-goal, curve25519_51-finv-returns-goal,
+    curve25519_51-fsquare_times-loop-_i-preserved-goal,
+    curve25519_51-scalarmult-montgomery_ladder-requires-clause-init_fits-goal
+from Rattle.rfc7748.specs.Lemmas.Pow use fpow-pow, mul-claim, pow-one, sq-claim, sq-step
+from Rattle.rfc7748.specs.Rfc7748 use decodePoint, encodePoint, finv, fmul, ith_bit, montgomery_ladder, nat_from_bytes_le, nat_to_bytes_le, prime, scalarmult, secret_to_public
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.x25519.specs.Field use as_nat4, as_nat5, feval, feval2
+from Rattle.x25519.crate.proofs.Limbs use as_nat4-of, as_nat5-set5, bytes-of
+from Rattle.rfc7748.specs.Lemmas.Literal use x25519-is-scalarmult
+from Rattle.x25519.crate.proofs.Load use load-limbs, same-elem
+from Rattle.x25519.crate.proofs.Zero use all_zero-snoc, mask-and, zero-flag
+from Rattle.x25519.specs.Bytes use all_zero
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use get_or, get_or-set_same, length, length-set, take_of_length-le
+from native.Bool use eqb
+from std.Bool use cond, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌
+from Rattle.x25519.crate.proofs.Bytes use from_bytes-32, stores4, words-to-bytes
+from Rattle.x25519.crate.proofs.Ladder use get_or-of-elem, ladder-end-ok, ladder-step-ok
+from native.Bits use bit_and-le_right, bit_and-two-pow-sub-one
+from native.Nat use mul_comm
+from native.List use drop, replicate, set, take
+from Prim.Native.Nat use bit_and, bit_or, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The limbs of the decoded u-coordinate are below 2^51, and z is 1.
+pub curve25519_51-scalarmult-montgomery_ladder-requires-clause-init_fits {𝓁} : curve25519_51-scalarmult-montgomery_ladder-requires-clause-init_fits-goal {𝓁}
+unfolding replicate
+curve25519_51-scalarmult-montgomery_ladder-requires-clause-init_fits known =
+    let w3 = known.element-tmp-9.value in
+    let e3 : w3 ≡ bit_and known.element-tmp-5.value 9223372036854775807 = same-elem
+        (set (set (set (set (replicate 4 0) 0 known.load64_le-tmp.result) 1 known.load64_le-tmp-2.result) 2 known.load64_le-tmp-3.result) 3 known.load64_le-tmp-4.result)
+        3 (bit_and known.element-tmp-5.value 9223372036854775807) w3 known.element-tmp-9.is in
+    let h3 : w3 < 2 ^ 63 = omega (e3, bit_and-le_right known.element-tmp-5.value 9223372036854775807) in
+    let L = load-limbs known.element-tmp-6.value known.element-tmp-7.value known.element-tmp-8.value w3
+      known.f0l.result (bit_or known.f0h.result known.f1l.result) (bit_or known.f1h.result known.f2l.result)
+      (bit_or known.f2h.result known.f3l.result) known.f3h.result
+      known.ranges-tmp.value known.ranges-tmp-2.value known.ranges-tmp-3.value h3
+      known.f0l.is (ap₂ bit_or known.f0h.is known.f1l.is) (ap₂ bit_or known.f1h.is known.f2l.is)
+      (ap₂ bit_or known.f2h.is known.f3l.is) known.f3h.is in
+    omega
+
+-- One more squaring doubles the exponent: y^(2^(i + 1)) becomes y^(2^(i + 2)).
+pub curve25519_51-fsquare_times-loop-_i-preserved {𝓁} : curve25519_51-fsquare_times-loop-_i-preserved-goal {𝓁}
+curve25519_51-fsquare_times-loop-_i-preserved known =
+    let i = known.loop-_i._i in
+    let y = feval known.args.inp.now in
+    let wrap : (i + 1) % 2 ^ 32 ≡ i + 1 = omega in
+    let v : feval known.borrow-fsqr-2.new ≡ y ^ (2 ^ ((i + 1) % 2 ^ 32 + 1)) % prime =
+        known.fsqr-2.ensures.value
+        ∙ ap (λ z. fmul z z) known.loop-_i.invariant.1
+        ∙ sq-step y (i + 1)
+        ∙ ap (λ k. y ^ (2 ^ (k + 1)) % prime) (sym wrap) in
+    (known.fsqr-2.ensures.fits, v)
+
+-- finv: each step of HACL*'s addition chain multiplies or adds exponents of x = feval i,
+-- and the last gives x^(2^255 - 21) = x^(p - 2).
+pub curve25519_51-finv-prove-2 {𝓁} : curve25519_51-finv-prove-2-goal {𝓁}
+curve25519_51-finv-prove-2 known = sq-claim (feval known.args.i.now) 2 2 _ _ known.prove known.fsquare_times-2.ensures.value
+
+pub curve25519_51-finv-prove-3 {𝓁} : curve25519_51-finv-prove-3-goal {𝓁}
+curve25519_51-finv-prove-3 known = mul-claim (feval known.args.i.now) 8 1 _ _ _ known.prove-2 (pow-one (as_nat5 known.args.i.now)) known.fmul.ensures.value
+
+pub curve25519_51-finv-prove-4 {𝓁} : curve25519_51-finv-prove-4-goal {𝓁}
+curve25519_51-finv-prove-4 known = mul-claim (feval known.args.i.now) 9 2 _ _ _ known.prove-3 known.prove known.fmul-2.ensures.value
+
+pub curve25519_51-finv-prove-5 {𝓁} : curve25519_51-finv-prove-5-goal {𝓁}
+curve25519_51-finv-prove-5 known = sq-claim (feval known.args.i.now) 11 1 _ _ known.prove-4 known.fsquare_times-3.ensures.value
+
+pub curve25519_51-finv-prove-6 {𝓁} : curve25519_51-finv-prove-6-goal {𝓁}
+curve25519_51-finv-prove-6 known = mul-claim (feval known.args.i.now) 22 9 _ _ _ known.prove-5 known.prove-3 known.fmul-3.ensures.value
+
+pub curve25519_51-finv-prove-7 {𝓁} : curve25519_51-finv-prove-7-goal {𝓁}
+curve25519_51-finv-prove-7 known = sq-claim (feval known.args.i.now) 31 5 _ _ known.prove-6 known.fsquare_times-4.ensures.value
+
+pub curve25519_51-finv-prove-8 {𝓁} : curve25519_51-finv-prove-8-goal {𝓁}
+curve25519_51-finv-prove-8 known = mul-claim (feval known.args.i.now) (31 * 2 ^ 5) 31 _ _ _ known.prove-7 known.prove-6 known.fmul-4.ensures.value
+
+pub curve25519_51-finv-prove-9 {𝓁} : curve25519_51-finv-prove-9-goal {𝓁}
+curve25519_51-finv-prove-9 known = sq-claim (feval known.args.i.now) (2 ^ 10 - 1) 10 _ _ known.prove-8 known.fsquare_times-5.ensures.value
+
+pub curve25519_51-finv-prove-10 {𝓁} : curve25519_51-finv-prove-10-goal {𝓁}
+curve25519_51-finv-prove-10 known = mul-claim (feval known.args.i.now) ((2 ^ 10 - 1) * 2 ^ 10) (2 ^ 10 - 1) _ _ _ known.prove-9 known.prove-8 known.fmul-5.ensures.value
+
+pub curve25519_51-finv-prove-11 {𝓁} : curve25519_51-finv-prove-11-goal {𝓁}
+curve25519_51-finv-prove-11 known = sq-claim (feval known.args.i.now) (2 ^ 20 - 1) 20 _ _ known.prove-10 known.fsquare_times-6.ensures.value
+
+pub curve25519_51-finv-prove-12 {𝓁} : curve25519_51-finv-prove-12-goal {𝓁}
+curve25519_51-finv-prove-12 known = mul-claim (feval known.args.i.now) ((2 ^ 20 - 1) * 2 ^ 20) (2 ^ 20 - 1) _ _ _ known.prove-11 known.prove-10 known.fmul-6.ensures.value
+
+pub curve25519_51-finv-prove-13 {𝓁} : curve25519_51-finv-prove-13-goal {𝓁}
+curve25519_51-finv-prove-13 known = sq-claim (feval known.args.i.now) (2 ^ 40 - 1) 10 _ _ known.prove-12 known.fsquare_times-7.ensures.value
+
+pub curve25519_51-finv-prove-14 {𝓁} : curve25519_51-finv-prove-14-goal {𝓁}
+curve25519_51-finv-prove-14 known = mul-claim (feval known.args.i.now) ((2 ^ 40 - 1) * 2 ^ 10) (2 ^ 10 - 1) _ _ _ known.prove-13 known.prove-8 known.fmul-7.ensures.value
+
+pub curve25519_51-finv-prove-15 {𝓁} : curve25519_51-finv-prove-15-goal {𝓁}
+curve25519_51-finv-prove-15 known = sq-claim (feval known.args.i.now) (2 ^ 50 - 1) 50 _ _ known.prove-14 known.fsquare_times-8.ensures.value
+
+pub curve25519_51-finv-prove-16 {𝓁} : curve25519_51-finv-prove-16-goal {𝓁}
+curve25519_51-finv-prove-16 known = mul-claim (feval known.args.i.now) ((2 ^ 50 - 1) * 2 ^ 50) (2 ^ 50 - 1) _ _ _ known.prove-15 known.prove-14 known.fmul-8.ensures.value
+
+pub curve25519_51-finv-prove-17 {𝓁} : curve25519_51-finv-prove-17-goal {𝓁}
+curve25519_51-finv-prove-17 known = sq-claim (feval known.args.i.now) (2 ^ 100 - 1) 100 _ _ known.prove-16 known.fsquare_times-9.ensures.value
+
+pub curve25519_51-finv-prove-18 {𝓁} : curve25519_51-finv-prove-18-goal {𝓁}
+curve25519_51-finv-prove-18 known = mul-claim (feval known.args.i.now) ((2 ^ 100 - 1) * 2 ^ 100) (2 ^ 100 - 1) _ _ _ known.prove-17 known.prove-16 known.fmul-9.ensures.value
+
+pub curve25519_51-finv-prove-19 {𝓁} : curve25519_51-finv-prove-19-goal {𝓁}
+curve25519_51-finv-prove-19 known = sq-claim (feval known.args.i.now) (2 ^ 200 - 1) 50 _ _ known.prove-18 known.fsquare_times-10.ensures.value
+
+pub curve25519_51-finv-prove-20 {𝓁} : curve25519_51-finv-prove-20-goal {𝓁}
+curve25519_51-finv-prove-20 known = mul-claim (feval known.args.i.now) ((2 ^ 200 - 1) * 2 ^ 50) (2 ^ 50 - 1) _ _ _ known.prove-19 known.prove-14 known.fmul-10.ensures.value
+
+pub curve25519_51-finv-prove-21 {𝓁} : curve25519_51-finv-prove-21-goal {𝓁}
+curve25519_51-finv-prove-21 known = sq-claim (feval known.args.i.now) (2 ^ 250 - 1) 5 _ _ known.prove-20 known.fsquare_times-11.ensures.value
+
+pub curve25519_51-finv-returns {𝓁} : curve25519_51-finv-returns-goal {𝓁}
+curve25519_51-finv-returns known =
+    let x = feval known.args.i.now in
+    let r : feval known.args.o.new ≡ x ^ (prime - 2) % prime =
+        mul-claim x ((2 ^ 250 - 1) * 2 ^ 5) 11 _ _ _ known.prove-21 known.prove-4 known.fmul-11.ensures.value in
+    let g : feval known.args.o.new ≡ finv x = r ∙ sym (fpow-pow x (prime - 2)) in
+    g
+
+-- The ladder's loop: each round is one step of the twin's loop, from what the swap, the
+-- point operations and the key's bit do.
+pub curve25519_51-montgomery_ladder-loop-i-preserved {𝓁} : curve25519_51-montgomery_ladder-loop-i-preserved-goal {𝓁}
+curve25519_51-montgomery_ladder-loop-i-preserved known =
+    let I = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let u = feval known.args.init.now.0 in
+    let key = known.args.key.now in
+    let wrap : (i + 1) % 2 ^ 32 ≡ suc i = omega in
+    let hbit : known.bit.result ≡ ith_bit key (253 - i) =
+        known.bit.is ∙ ap (λ v. bit_and (v / 2 ^ ((253 - i) % 8)) 1)
+          (sym (get_or-of-elem key ((253 - i) / 8) known.element-key.value known.element-key.is)) in
+    let hinit : feval2 known.args.init.now ≡ (u, 1) = ap (λ z. (u, z)) known.requires.init_z in
+    let step = ladder-step-ok key u i known.loop-i.swap known.bit.result known.sw.result _ known.args.init.now
+      known.loop-i.nq known.loop-i.nq_p1 known.borrow-cswap2-3.new known.borrow-cswap2-4.new
+      known.borrow-point_add_and_double-3.new known.borrow-point_add_and_double-4.new
+      I.5 hbit known.sw.is known.cswap2-2.ensures.p1 known.cswap2-2.ensures.p2 hinit
+      known.point_add_and_double-2.ensures.value in
+    let small : known.bit.result ≤ 1 = rw known.bit.is (bit_and-le_right _ 1) in
+    ( known.point_add_and_double-2.ensures.nq_fits.0, known.point_add_and_double-2.ensures.nq_fits.1
+    , known.point_add_and_double-2.ensures.nq_p1_fits.0, known.point_add_and_double-2.ensures.nq_p1_fits.1
+    , small, rw wrap step )
+
+-- After 251 rounds, the last swap and three doublings are the twin's.
+pub curve25519_51-montgomery_ladder-returns {𝓁} : curve25519_51-montgomery_ladder-returns-goal {𝓁}
+curve25519_51-montgomery_ladder-returns known =
+    let i251 : known.loop-i.i ≡ 251 = omega in
+    let hS = rw i251 at known.loop-i.invariant.5 in
+    ap feval2 known.end-out
+    ∙ ladder-end-ok known.loop-i.swap _ known.loop-i.nq known.loop-i.nq_p1
+        known.borrow-cswap2-5.new known.borrow-cswap2-6.new
+        known.borrow-point_double.new known.borrow-point_double-2.new known.borrow-point_double-3.new
+        hS known.cswap2-3.ensures.p1 known.cswap2-3.ensures.p2
+        known.point_double.ensures.value known.point_double-2.ensures.value known.point_double-3.ensures.value
+
+-- encode_point: x · z^(p - 2), stored as four words, then as 32 bytes.
+pub curve25519_51-encode_point-returns {𝓁} : curve25519_51-encode_point-returns-goal {𝓁}
+curve25519_51-encode_point-returns known =
+    let x = feval known.args.i.now.0 in
+    let z = feval known.args.i.now.1 in
+    let t : feval known.borrow-fmul.new ≡ fmul x (finv z) =
+        known.fmul.ensures.value ∙ ap (λ a. fmul a x) known.finv.ensures.value
+        ∙ ap (λ k. k % prime) (mul_comm (finv z) x) in
+    let U = known.borrow-store_felem.new in
+    let w0 = known.element-u64s.value in
+    let w1 = known.element-u64s-2.value in
+    let w2 = known.element-u64s-3.value in
+    let w3 = known.element-u64s-4.value in
+    let n : as_nat4 U ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 =
+        as_nat4-of U w0 w1 w2 w3 known.element-u64s.is known.element-u64s-2.is known.element-u64s-3.is known.element-u64s-4.is in
+    let N : w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 ≡ fmul x (finv z) = sym n ∙ known.store_felem.ensures.value ∙ t in
+    let items = known.ranges-returned-u64s.u64s-items in
+    let bytes = words-to-bytes w0 w1 w2 w3 (items 0 w0 known.element-u64s.is) (items 1 w1 known.element-u64s-2.is)
+      (items 2 w2 known.element-u64s-3.is) (items 3 w3 known.element-u64s-4.is) in
+    let stored = stores4 known.args.o.old known.borrow-index.new known.borrow-index-2.new known.borrow-index-3.new known.args.o.new
+      known.index.result.old known.index-2.result.old known.index-3.result.old known.index-4.result.old
+      known.index.result.new known.index-2.result.new known.index-3.result.new known.index-4.result.new
+      w0 w1 w2 w3 known.ranges.o-length
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.store64_le.ensures.value)
+      known.index-2.ensures.value.0 known.index-2.ensures.value.1 (known.end-value-2 ∙ known.store64_le-2.ensures.value)
+      known.index-3.ensures.value.0 known.index-3.ensures.value.1 (known.end-value-3 ∙ known.store64_le-3.ensures.value)
+      known.index-4.ensures.value.0 known.index-4.ensures.value.1 (known.end-value-4 ∙ known.store64_le-4.ensures.value) in
+    let g : known.args.o.new ≡ encodePoint (feval2 known.args.i.now) = stored ∙ sym bytes ∙ ap (nat_to_bytes_le 32) N in
+    g
+
+-- scalarmult: the limbs decode the point as RFC 7748 does, then the ladder and the encoding
+-- are the twin's.
+pub curve25519_51-scalarmult-returns {𝓁} : curve25519_51-scalarmult-returns-goal {𝓁}
+unfolding replicate scalarmult
+curve25519_51-scalarmult-returns known =
+    let P = known.args.point.now in
+    let a0 = known.load64_le-tmp.result in
+    let a1 = known.load64_le-tmp-2.result in
+    let a2 = known.load64_le-tmp-3.result in
+    let a3 = known.load64_le-tmp-4.result in
+    let ea0 : a0 ≡ of_little_endian (take 8 (drop 0 P)) =
+        known.load64_le-tmp.ensures.value ∙ ap (λ b. of_little_endian (take 8 b)) known.split_at-bj.ensures.rest in
+    let ea1 : a1 ≡ of_little_endian (take 8 (drop 8 P)) =
+        known.load64_le-tmp-2.ensures.value ∙ ap (λ b. of_little_endian (take 8 b)) known.split_at-bj-2.ensures.rest in
+    let ea2 : a2 ≡ of_little_endian (take 8 (drop 16 P)) =
+        known.load64_le-tmp-3.ensures.value ∙ ap (λ b. of_little_endian (take 8 b)) known.split_at-bj-3.ensures.rest in
+    let ea3 : a3 ≡ of_little_endian (take 8 (drop 24 P)) =
+        known.load64_le-tmp-4.ensures.value ∙ ap (λ b. of_little_endian (take 8 b)) known.split_at-bj-4.ensures.rest in
+    let w0 = known.element-tmp-6.value in
+    let w1 = known.element-tmp-7.value in
+    let w2 = known.element-tmp-8.value in
+    let w3 = known.element-tmp-9.value in
+    let q0 : a0 ≡ w0 = cc known.element-tmp-6.is in
+    let q1 : a1 ≡ w1 = cc known.element-tmp-7.is in
+    let q2 : a2 ≡ w2 = cc known.element-tmp-8.is in
+    let t5 : a3 ≡ known.element-tmp-5.value = cc known.element-tmp-5.is in
+    let q3 : bit_and known.element-tmp-5.value 9223372036854775807 ≡ w3 = cc known.element-tmp-9.is in
+    let m3 : w3 ≡ a3 % 2 ^ 63 = sym q3 ∙ bit_and-two-pow-sub-one 63 known.element-tmp-5.value ∙ ap (λ v. v % 2 ^ 63) (sym t5) in
+    let h3 : w3 < 2 ^ 63 = omega m3 in
+    let L = load-limbs w0 w1 w2 w3
+      known.f0l.result (bit_or known.f0h.result known.f1l.result) (bit_or known.f1h.result known.f2l.result)
+      (bit_or known.f2h.result known.f3l.result) known.f3h.result
+      known.ranges-tmp.value known.ranges-tmp-2.value known.ranges-tmp-3.value h3
+      known.f0l.is (ap₂ bit_or known.f0h.is known.f1l.is) (ap₂ bit_or known.f1h.is known.f2l.is)
+      (ap₂ bit_or known.f2h.is known.f3l.is) known.f3h.is in
+    let I0 = set (set (set (set (set (replicate 5 0) 0 known.f0l.result) 1 (bit_or known.f0h.result known.f1l.result))
+               2 (bit_or known.f1h.result known.f2l.result)) 3 (bit_or known.f2h.result known.f3l.result)) 4 known.f3h.result in
+    let v : as_nat5 I0 ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 = as_nat5-set5 (replicate 5 0) known.f0l.result (bit_or known.f0h.result known.f1l.result)
+          (bit_or known.f1h.result known.f2l.result) (bit_or known.f2h.result known.f3l.result) known.f3h.result refl ∙ L.5 in
+    let n = from_bytes-32 P known.ranges.point-length in
+    let low : w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 ≡ nat_from_bytes_le P % 2 ^ 255 = omega in
+    let dec : feval I0 ≡ decodePoint P = ap (λ k. k % prime) (v ∙ low) in
+    let g : known.args.out.new ≡ scalarmult known.args.scalar.now P =
+        known.encode_point.ensures.value ∙ ap encodePoint known.montgomery_ladder.ensures.value
+        ∙ ap (λ u. encodePoint (montgomery_ladder u known.args.scalar.now)) dec in
+    g
+
+-- secret_to_public: scalarmult with the constant g25519, which is the twin's base point.
+pub curve25519_51-secret_to_public-returns {𝓁} : curve25519_51-secret_to_public-returns-goal {𝓁}
+unfolding secret_to_public
+curve25519_51-secret_to_public-returns known = known.scalarmult.ensures.value
+
+-- ecdh's loop: the mask of byte i joins those before it.
+pub curve25519_51-ecdh-loop-i-preserved {𝓁} : curve25519_51-ecdh-loop-i-preserved-goal {𝓁}
+curve25519_51-ecdh-loop-i-preserved known =
+    let I = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let O = known.borrow-scalarmult.new in
+    let b = known.element-out.value in
+    let z0 : known.element-zeros.value ≡ 0 = cc (sym known.element-zeros.is ∙ at_replicate 32 i 0 known.loop-i-test.is) in
+    let r0 : known.element-res.value ≡ cond (all_zero (take i O)) 255 0 =
+        sym (get_or-of-elem known.loop-i.res 0 known.element-res.value known.element-res.is) ∙ I.1 in
+    let v : bit_and known.eq_mask-uu____0.result known.element-res.value ≡ cond (all_zero (take i O) && eqb b 0) 255 0 =
+        ap₂ bit_and (known.eq_mask-uu____0.ensures.value ∙ ap (λ w. cond (eqb b w) 255 0) z0) r0
+        ∙ mask-and (eqb b 0) (all_zero (take i O)) in
+    let tk : take (i + 1) O ≡ take i O ++ [ b ] = take_next O i known.element-out.is in
+    let wrap : (i + 1) % 2 ^ 32 ≡ i + 1 = omega in
+    let res = known.loop-i.res in
+    let got : get_or (set res 0 (bit_and known.eq_mask-uu____0.result known.element-res.value)) 0 0
+            ≡ cond (all_zero (take ((i + 1) % 2 ^ 32) O)) 255 0 =
+        get_or-set_same res 0 _ 0 omega ∙ v
+        ∙ ap (λ c. cond c 255 0) (sym (all_zero-snoc (take i O) b) ∙ ap all_zero (sym tk))
+        ∙ ap (λ k. cond (all_zero (take k O)) 255 0) (sym wrap) in
+    (length-set res 0 _ ∙ I.0, got)
+
+-- After 32 bytes, res[0] is 255 exactly when the output is all zero, and ecdh says false then.
+pub curve25519_51-ecdh-returns-clause-zero {𝓁} : curve25519_51-ecdh-returns-clause-zero-goal {𝓁}
+curve25519_51-ecdh-returns-clause-zero known =
+    let I = known.loop-i.invariant in
+    let O = known.borrow-scalarmult.new in
+    let len : length O ≡ 32 = known.ranges-returned-out.out-length in
+    let i32 : known.loop-i.i ≡ 32 = omega in
+    let whole : take known.loop-i.i O ≡ O = ap (λ k. take k O) i32 ∙ take_of_length-le O {i = 32} omega in
+    let hz : known.element-res.value ≡ cond (all_zero O) 255 0 =
+        sym (get_or-of-elem known.loop-i.res 0 known.element-res.value known.element-res.is) ∙ I.1
+        ∙ ap (λ l. cond (all_zero l) 255 0) whole in
+    rw known.end-out (zero-flag O known.element-res.value known.r.result len hz known.r.is)
+
+-- scalarmult is also RFC 7748's procedure as written, by the twin's lemma that the two agree.
+pub curve25519_51-scalarmult-returns-clause-as_written {𝓁} : curve25519_51-scalarmult-returns-clause-as_written-goal {𝓁}
+curve25519_51-scalarmult-returns-clause-as_written known =
+    curve25519_51-scalarmult-returns known
+    ∙ sym (x25519-is-scalarmult known.args.scalar.now known.args.point.now
+        known.ranges.scalar-length known.ranges.point-length
+        (bytes-of _ known.ranges.scalar-items) (bytes-of _ known.ranges.point-items))

@@ -1,0 +1,117 @@
+-- What decodeScalar25519 does to the scalar's bits: it clears bits 0, 1 and 2, sets bit 254,
+-- and leaves bits 3 to 253 alone.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-le_right, bit_or-lt-two-pow, test_bit, test_bit-bit_and, test_bit-bit_or
+from native.List use get_or, get_or-eq_default, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.Bool use Bool, and-false, and-true, cond, false, or-false, or-true, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use decodeScalar, ith_bit
+from Rattle.rfc7748.specs.Lemmas.Bits use bit-test
+
+-- The bits of the masks that decodeScalar25519 uses.
+t248 : (i : ℕ) → 3 ≤ i → i < 8 → test_bit 248 i ≡ true
+unfolding test_bit
+t248 zero a b = absurd omega
+t248 (suc zero) a b = absurd omega
+t248 (suc (suc zero)) a b = absurd omega
+t248 (suc (suc (suc zero))) a b = refl
+t248 (suc (suc (suc (suc zero)))) a b = refl
+t248 (suc (suc (suc (suc (suc zero))))) a b = refl
+t248 (suc (suc (suc (suc (suc (suc zero)))))) a b = refl
+t248 (suc (suc (suc (suc (suc (suc (suc zero))))))) a b = refl
+t248 (suc (suc (suc (suc (suc (suc (suc (suc i)))))))) a b = absurd omega
+
+f248 : (i : ℕ) → i < 3 → test_bit 248 i ≡ false
+unfolding test_bit
+f248 zero a = refl
+f248 (suc zero) a = refl
+f248 (suc (suc zero)) a = refl
+f248 (suc (suc (suc i))) a = absurd omega
+
+t127 : (i : ℕ) → i < 7 → test_bit 127 i ≡ true
+unfolding test_bit
+t127 zero a = refl
+t127 (suc zero) a = refl
+t127 (suc (suc zero)) a = refl
+t127 (suc (suc (suc zero))) a = refl
+t127 (suc (suc (suc (suc zero)))) a = refl
+t127 (suc (suc (suc (suc (suc zero))))) a = refl
+t127 (suc (suc (suc (suc (suc (suc zero)))))) a = refl
+t127 (suc (suc (suc (suc (suc (suc (suc i))))))) a = absurd omega
+
+f64 : (i : ℕ) → i < 6 → test_bit 64 i ≡ false
+unfolding test_bit
+f64 zero a = refl
+f64 (suc zero) a = refl
+f64 (suc (suc zero)) a = refl
+f64 (suc (suc (suc zero))) a = refl
+f64 (suc (suc (suc (suc zero)))) a = refl
+f64 (suc (suc (suc (suc (suc zero))))) a = refl
+f64 (suc (suc (suc (suc (suc (suc i)))))) a = absurd omega
+
+-- The bytes of decodeScalar k: byte 0 masked by 248, byte 31 by 127 then 64 set, the rest kept.
+pub byte0 : (k : List ℕ) → length k ≡ 32 → get_or (decodeScalar k) 0 0 ≡ bit_and (get_or k 0 0) 248
+byte0 k h =
+    let k1 = set k 0 (bit_and (get_or k 0 0) 248) in
+    let k2 = set k1 31 (bit_and (get_or k1 31 0) 127) in
+    get_or-set-ne k2 31 0 (bit_or (get_or k2 31 0) 64) 0 (λ e. absurd omega)
+    ∙ get_or-set-ne k1 31 0 (bit_and (get_or k1 31 0) 127) 0 (λ e. absurd omega)
+    ∙ get_or-set_same k 0 (bit_and (get_or k 0 0) 248) 0 omega
+
+pub byte-mid : (k : List ℕ) → length k ≡ 32 → (j : ℕ) → 1 ≤ j → j ≤ 30 → get_or (decodeScalar k) j 0 ≡ get_or k j 0
+byte-mid k h j a b =
+    let k1 = set k 0 (bit_and (get_or k 0 0) 248) in
+    let k2 = set k1 31 (bit_and (get_or k1 31 0) 127) in
+    get_or-set-ne k2 31 j (bit_or (get_or k2 31 0) 64) 0 (λ e. absurd omega)
+    ∙ get_or-set-ne k1 31 j (bit_and (get_or k1 31 0) 127) 0 (λ e. absurd omega)
+    ∙ get_or-set-ne k 0 j (bit_and (get_or k 0 0) 248) 0 (λ e. absurd omega)
+
+pub byte31 : (k : List ℕ) → length k ≡ 32 → get_or (decodeScalar k) 31 0 ≡ bit_or (bit_and (get_or k 31 0) 127) 64
+byte31 k h =
+    let k1 = set k 0 (bit_and (get_or k 0 0) 248) in
+    let k2 = set k1 31 (bit_and (get_or k1 31 0) 127) in
+    let l1 : length k1 ≡ 32 = length-set k 0 _ ∙ h in
+    let l2 : length k2 ≡ 32 = length-set k1 31 _ ∙ l1 in
+    get_or-set_same k2 31 (bit_or (get_or k2 31 0) 64) 0 omega
+    ∙ ap (λ x. bit_or x 64) (get_or-set_same k1 31 (bit_and (get_or k1 31 0) 127) 0 omega
+        ∙ ap (λ x. bit_and x 127) (get_or-set-ne k 0 31 (bit_and (get_or k 0 0) 248) 0 (λ e. absurd omega)))
+
+ith-test : (l : List ℕ) (t : ℕ) → ith_bit l t ≡ cond (test_bit (get_or l (t / 8) 0) (t % 8)) 1 0
+ith-test l t = bit-test (get_or l (t / 8) 0) (t % 8)
+
+-- decodeScalar25519 leaves bits 3 to 253 alone.
+pub clamp-mid : (k : List ℕ) → length k ≡ 32 → (t : ℕ) → 3 ≤ t → t ≤ 253 → ith_bit (decodeScalar k) t ≡ ith_bit k t
+clamp-mid k h t a b =
+    let cases : (t < 8) ⊎ ((8 ≤ t) × (t < 248)) ⊎ (248 ≤ t) = omega in
+    elim cases [
+      inl lo ↦
+        let d : t / 8 ≡ 0 = omega in
+        let r : t % 8 ≡ t = omega in
+        rw (ith-test, ith-test, d, r, byte0 k h, test_bit-bit_and, t248 t a lo, and-true) refl
+    | inr rest ↦ elim rest [
+        inl mid ↦
+          let j1 : 1 ≤ t / 8 = omega in
+          let j30 : t / 8 ≤ 30 = omega in
+          rw (ith-test, ith-test, byte-mid k h (t / 8) j1 j30) refl
+      | inr hi ↦
+          let d : t / 8 ≡ 31 = omega in
+          let i6 : t % 8 < 6 = omega in
+          rw (ith-test, ith-test, d, byte31 k h, test_bit-bit_or, test_bit-bit_and, t127 (t % 8) omega, f64 (t % 8) i6, and-true, or-false) refl
+      ]
+    ]
+
+-- … sets bit 254 …
+pub clamp-254 : (k : List ℕ) → length k ≡ 32 → ith_bit (decodeScalar k) 254 ≡ 1
+unfolding test_bit
+clamp-254 k h =
+    rw (ith-test, byte31 k h, test_bit-bit_or, test_bit-bit_and, or-true) refl
+
+-- … and clears bits 0, 1 and 2.
+pub clamp-low : (k : List ℕ) → length k ≡ 32 → (t : ℕ) → t < 3 → ith_bit (decodeScalar k) t ≡ 0
+clamp-low k h t a =
+    let d : t / 8 ≡ 0 = omega in
+    let r : t % 8 ≡ t = omega in
+    rw (ith-test, d, r, byte0 k h, test_bit-bit_and, f248 t a, and-false) refl

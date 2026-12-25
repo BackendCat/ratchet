@@ -1,0 +1,16 @@
+-- The ladder's state before its loop, as the twin's montgomery_ladder computes it: one step
+-- with the swap set, from (1 : 0) and (u : 1). The loop invariant of montgomery_ladder in
+-- proofs/Invariants.antt names it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.rfc7748.specs.Rfc7748 use LadderState, ProjPoint, add_and_double, cswap2, one_elem, zero_elem
+
+abbrev pub ladder_start : ℕ → LadderState
+ladder_start init =
+    let q : ProjPoint = (init, one_elem) in
+    let nq : ProjPoint = (one_elem, zero_elem) in
+    let nqp1 : ProjPoint = (init, one_elem) in
+    let p = cswap2 1 nq nqp1 in
+    let r = add_and_double q p.0 p.1 in
+    let swap : ℕ = 1 in
+    (r.0, r.1, swap)

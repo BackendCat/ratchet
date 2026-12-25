@@ -1,0 +1,54 @@
+-- ecdh's test for an all-zero output: these lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb
+from native.List use length, replicate
+from std.Bool use Bool, and-true, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.x25519.specs.Bytes use all_zero
+
+
+and_assoc' : (a b c : Bool) → (a && (b && c)) ≡ ((a && b) && c)
+and_assoc' true b c = refl
+and_assoc' false b c = refl
+
+pub all_zero-snoc : (l : List ℕ) (b : ℕ) → all_zero (l ++ [ b ]) ≡ (all_zero l && eqb b 0)
+all_zero-snoc [] b = and-true (eqb b 0)
+all_zero-snoc (x ∷ l) b = ap (λ t. eqb x 0 && t) (all_zero-snoc l b) ∙ and_assoc' (eqb x 0) (all_zero l) (eqb b 0)
+
+-- ecdh's masks: 255 and 255 is 255, and anything else with 0 is 0.
+pub mask-and : (c d : Bool) → bit_and (cond c 255 0) (cond d 255 0) ≡ cond (d && c) 255 0
+mask-and true true = refl
+mask-and true false = refl
+mask-and false true = refl
+mask-and false false = refl
+
+pub all_zero-replicate : (n : ℕ) → all_zero (replicate n 0) ≡ true
+unfolding replicate
+all_zero-replicate zero = refl
+all_zero-replicate (suc n) = all_zero-replicate n
+
+pub replicate-of-all_zero : (l : List ℕ) → all_zero l ≡ true → l ≡ replicate (length l) 0
+unfolding replicate
+replicate-of-all_zero [] h = refl
+replicate-of-all_zero (b ∷ l) h =
+    let b0 : b ≡ 0 = grind in
+    let rest : all_zero l ≡ true = grind in
+    ap₂ (λ x t. x ∷ t) b0 (replicate-of-all_zero l rest)
+
+-- ecdh's result: false exactly when the output is all zero.
+pub zero-flag : (out : List ℕ) (z : ℕ) (r : Bool) → length out ≡ 32 → z ≡ cond (all_zero out) 255 0 → r ≡ eqb z 255
+    → (not r ≡ false) ↔ (out ≡ replicate 32 0)
+zero-flag out z r hl hz hr = go (all_zero out) refl
+  where
+    go : (a : Bool) → all_zero out ≡ a → (not r ≡ false) ↔ (out ≡ replicate 32 0)
+    go true e =
+        let rt : r ≡ true = hr ∙ ap (λ v. eqb v 255) (hz ∙ ap (λ c. cond c 255 0) e) in
+        ( λ _. replicate-of-all_zero out e ∙ ap (λ n. replicate n 0) hl
+        , λ _. ap not rt )
+    go false e =
+        let rf : r ≡ false = hr ∙ ap (λ v. eqb v 255) (hz ∙ ap (λ c. cond c 255 0) e) in
+        ( λ h. absurd (cc (sym (ap not rf) ∙ h))
+        , λ h. absurd (cc (sym e ∙ ap all_zero h ∙ all_zero-replicate 32)) )

@@ -1,0 +1,4 @@
+//! RFC 7748's X25519 as a specification. This crate has no code: its `specs/` hold the twin
+//! that the contracts of `x25519` cite, as `Rattle.rfc7748.specs.Rfc7748`.
+
+#![targets("x86_64-linux")]

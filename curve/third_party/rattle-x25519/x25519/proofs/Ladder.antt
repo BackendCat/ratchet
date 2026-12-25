@@ -1,0 +1,58 @@
+-- The ladder on limbs, read as the twin's ladder on field elements: these lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb
+from native.List use get_elem?, get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.x25519.specs.Field use feval2
+from Rattle.rfc7748.specs.Rfc7748 use LadderState, ProjPoint, add_and_double, cswap2, double, ith_bit, ladder_step, prime
+
+
+-- What get_elem? finds, get_or finds.
+pub get_or-of-elem : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ some v → get_or l i 0 ≡ v
+get_or-of-elem [] i v h = absurd (cc h)
+get_or-of-elem (x ∷ l) zero v h = cc h
+get_or-of-elem (x ∷ l) (suc i) v h = get_or-of-elem l i v h
+
+-- cswap2 on limbs, read as points, is the twin's cswap2.
+pub cswap-points : (sw : ℕ) (a b a' b' : List ℕ × List ℕ)
+    → a' ≡ cond (eqb sw 1) b a → b' ≡ cond (eqb sw 1) a b
+    → ◌≡◌ {A = ProjPoint × ProjPoint} (feval2 a', feval2 b') (cswap2 sw (feval2 a) (feval2 b))
+cswap-points sw a b a' b' ea eb = go (eqb sw 1) refl
+  where
+    go : (c : Bool) → eqb sw 1 ≡ c → ◌≡◌ {A = ProjPoint × ProjPoint} (feval2 a', feval2 b') (cswap2 sw (feval2 a) (feval2 b))
+    go true e = rw (ea, eb, e) refl
+    go false e = rw (ea, eb, e) refl
+
+-- One step of the code's ladder is one step of the twin's, given the state before it.
+pub ladder-step-ok : (k : List ℕ) (u i swap bit sw : ℕ) (S : LadderState) (init nq nq_p1 c3 c4 n3 n4 : List ℕ × List ℕ)
+    → ◌≡◌ {A = LadderState} (feval2 nq, feval2 nq_p1, swap) S
+    → bit ≡ ith_bit k (253 - i)
+    → sw ≡ bit_xor swap bit
+    → c3 ≡ cond (eqb sw 1) nq_p1 nq → c4 ≡ cond (eqb sw 1) nq nq_p1
+    → feval2 init ≡ (u, 1)
+    → ◌≡◌ {A = ProjPoint × ProjPoint} (feval2 n3, feval2 n4) (add_and_double (feval2 init) (feval2 c3) (feval2 c4))
+    → ◌≡◌ {A = LadderState} (feval2 n3, feval2 n4, bit) (ladder_step k (u, 1) i S)
+ladder-step-ok k u i swap bit sw S init nq nq_p1 c3 c4 n3 n4 hS hbit hsw h3 h4 hinit hr =
+    let p_eq = cswap-points sw nq nq_p1 c3 c4 h3 h4 in
+    let r_eq : ◌≡◌ {A = ProjPoint × ProjPoint} (feval2 n3, feval2 n4)
+                 (add_and_double (u, 1) (cswap2 sw (feval2 nq) (feval2 nq_p1)).0 (cswap2 sw (feval2 nq) (feval2 nq_p1)).1) =
+        hr ∙ ap (λ q. add_and_double q (feval2 c3) (feval2 c4)) hinit
+           ∙ ap (λ p. add_and_double (u, 1) p.0 p.1) p_eq in
+    rw (← hS, ← hbit, ← hsw) (ap (triple bit) r_eq)
+  where
+    triple : ℕ → ProjPoint × ProjPoint → LadderState
+    triple b pr = (pr.0, pr.1, b)
+
+-- The end of the ladder: the last swap, then three doublings of (x2 : z2).
+pub ladder-end-ok : (swap : ℕ) (S : LadderState) (nq nq_p1 c5 c6 d1 d2 d3 : List ℕ × List ℕ)
+    → ◌≡◌ {A = LadderState} (feval2 nq, feval2 nq_p1, swap) S
+    → c5 ≡ cond (eqb swap 1) nq_p1 nq → c6 ≡ cond (eqb swap 1) nq nq_p1
+    → feval2 d1 ≡ double (feval2 c5) → feval2 d2 ≡ double (feval2 d1) → feval2 d3 ≡ double (feval2 d2)
+    → feval2 d3 ≡ double (double (double (cswap2 S.2 S.0 S.1).0))
+ladder-end-ok swap S nq nq_p1 c5 c6 d1 d2 d3 hS h5 h6 e1 e2 e3 =
+    let p_eq = cswap-points swap nq nq_p1 c5 c6 h5 h6 in
+    rw (← hS) (e3 ∙ ap double (e2 ∙ ap double (e1 ∙ ap (λ p. double p.0) p_eq)))

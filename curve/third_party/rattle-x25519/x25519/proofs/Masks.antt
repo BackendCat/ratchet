@@ -1,0 +1,42 @@
+-- The branch-free masks of fstar::uint64 and fstar::uint8, about numbers alone: these lemmas
+-- cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_or-div-two-pow, bit_xor-div-two-pow
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The top bits of a, b and d = a − b mod 2^64 decide whether a < b, as HACL*'s gte_mask
+-- reads them: with equal top bits, a − b wraps exactly when a < b; with unequal ones, a < b
+-- exactly when the top bit of a is 0.
+gte-top : (a b d A B D : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → d ≡ (a + 2 ^ 64 - b) % 2 ^ 64
+    → A ≡ a / 2 ^ 63 → B ≡ b / 2 ^ 63 → D ≡ d / 2 ^ 63
+    → bit_xor A (bit_or (bit_xor A B) (bit_xor D B)) ≡ cond (leb b a) 0 1
+gte-top a b d zero zero zero ha hb hd ea eb ed = grind
+gte-top a b d zero zero (suc zero) ha hb hd ea eb ed = grind
+gte-top a b d zero (suc zero) zero ha hb hd ea eb ed = grind
+gte-top a b d zero (suc zero) (suc zero) ha hb hd ea eb ed = grind
+gte-top a b d (suc zero) zero zero ha hb hd ea eb ed = grind
+gte-top a b d (suc zero) zero (suc zero) ha hb hd ea eb ed = grind
+gte-top a b d (suc zero) (suc zero) zero ha hb hd ea eb ed = grind
+gte-top a b d (suc zero) (suc zero) (suc zero) ha hb hd ea eb ed = grind
+gte-top a b d (suc (suc A)) B D ha hb hd ea eb ed = absurd omega
+gte-top a b d A (suc (suc B)) D ha hb hd ea eb ed = absurd omega
+gte-top a b d A B (suc (suc D)) ha hb hd ea eb ed = absurd omega
+
+-- HACL*'s gte_mask, step by step as fstar::uint64::gte_mask computes it.
+pub gte_mask-value : (a b u d v q x s r : ℕ) → a < 2 ^ 64 → b < 2 ^ 64
+    → u ≡ bit_xor a b → d ≡ (a + 2 ^ 64 - b) % 2 ^ 64 → v ≡ bit_xor d b → q ≡ bit_or u v
+    → x ≡ bit_xor a q → s ≡ x / 2 ^ 63 → r ≡ (s + 2 ^ 64 - 1) % 2 ^ 64
+    → r ≡ cond (leb b a) (2 ^ 64 - 1) 0
+gte_mask-value a b u d v q x s r ha hb eu ed ev eq ex es er =
+    let top : s ≡ bit_xor (a / 2 ^ 63) (bit_or (bit_xor (a / 2 ^ 63) (b / 2 ^ 63)) (bit_xor (d / 2 ^ 63) (b / 2 ^ 63))) =
+        rw (es, ex, eq, eu, ev, bit_xor-div-two-pow, bit_or-div-two-pow, bit_xor-div-two-pow, bit_xor-div-two-pow) refl in
+    let t = gte-top a b d (a / 2 ^ 63) (b / 2 ^ 63) (d / 2 ^ 63) ha hb ed refl refl refl in
+    let st : s ≡ cond (leb b a) 0 1 = top ∙ t in
+    finish (leb b a) st
+  where
+    finish : (c : Bool) → s ≡ cond c 0 1 → r ≡ cond c (2 ^ 64 - 1) 0
+    finish true e = rw (er, e) refl
+    finish false e = rw (er, e) refl

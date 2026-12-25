@@ -1,0 +1,294 @@
+-- RFC 7748: the X25519 function, and what it rests on.
+--
+-- This is the specification that the functional contracts in this repository cite. It is a
+-- transliteration of HACL*'s F* specification, specs/Spec.Curve25519.fst at commit
+-- f557259007db (third_party/hacl-star/Spec.Curve25519.fst; copyright the HACL* authors,
+-- Apache License 2.0, see NOTICE), which is the specification that HACL*'s proofs of
+-- Curve25519_51 target. Each definition was read against RFC 7748 (January 2016); section
+-- numbers are RFC 7748's. docs/SPEC-REVIEW.md lists every place where it departs from the F*
+-- text, and why. At the end, `x25519` states RFC 7748 §5's procedure as the RFC writes it, and
+-- rfc7748/lemmas/Literal.antt proves it equal to `scalarmult`.
+--
+-- Field elements are natural numbers below p = 2^255 - 19, as F*'s `elem` is. Byte strings
+-- are `List ℕ` of numbers below 256, with byte 0 first, as F*'s `lbytes 32` is. Lengths and
+-- ranges are not in the types: each function gives F*'s result on the inputs that F*'s types
+-- allow, and says what it assumes.
+--
+-- It imports only AnTT's own libraries.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb
+from native.List use get_or, set
+from std.Bool use cond
+from std.List use List, [], map, ◌∷◌
+
+-- The field (F*: "Field types and parameters"). RFC 7748 §4.1: p = 2^255 - 19.
+
+abbrev pub prime : ℕ
+prime = 2 ^ 255 - 19
+
+-- F*'s `zero` and `one`. AnTT's `zero` is ℕ's constructor, hence the names.
+abbrev pub zero_elem : ℕ
+zero_elem = 0
+
+abbrev pub one_elem : ℕ
+one_elem = 1
+
+abbrev pub fadd : ℕ → ℕ → ℕ
+fadd x y = (x + y) % prime
+
+-- F* subtracts in ℤ, (x - y) % prime, which is in [0, prime). ℕ's subtraction stops at 0, so
+-- the twin adds prime first. The two agree for y ≤ prime, so for every y : elem.
+abbrev pub fsub : ℕ → ℕ → ℕ
+fsub x y = (x + prime - y) % prime
+
+abbrev pub fmul : ℕ → ℕ → ℕ
+fmul x y = (x * y) % prime
+
+-- F*'s `fpow x b` is `Lib.NatMod.pow_mod #prime x b`, which is `pow_mod_` below, clause for
+-- clause, with `mul_mod a b = a * b % m` as `fmul` (HACL*'s lib/Lib.NatMod.fsti, at the same
+-- commit); HACL* proves it equal to x^b % prime (`lemma_pow_mod`). AnTT accepts only structural
+-- recursion, so the twin's `pow_mod_` takes a count of steps first. rfc7748/lemmas/Pow.antt
+-- proves `fpow x b ≡ x ^ b % prime`, and AnTT's kernel runs it in rfc7748/lemmas/Kats.antt.
+abbrev pub pow_mod_ : ℕ → ℕ → ℕ → ℕ
+pow_mod_ zero a b = 1
+pow_mod_ (suc n) a b =
+    cond (eqb b 0) 1
+      (cond (eqb (b % 2) 0) (pow_mod_ n (fmul a a) (b / 2)) (fmul a (pow_mod_ n (fmul a a) (b / 2))))
+
+-- b steps are always enough, since each step halves b.
+abbrev pub fpow : ℕ → ℕ → ℕ
+fpow x b = pow_mod_ b x b
+
+abbrev pub finv : ℕ → ℕ
+finv x = fpow x (prime - 2)
+
+-- F*'s `x /% y`.
+abbrev pub fdiv : ℕ → ℕ → ℕ
+fdiv x y = fmul x (finv y)
+
+-- Points, as F*'s `proj_point = elem & elem`: (X : Z).
+abbrev pub ProjPoint : Type 0
+ProjPoint = ℕ × ℕ
+
+-- Byte strings (F*'s Lib.ByteSequence). nat_from_bytes_le is byte 0 + 256 · (the rest), and
+-- nat_to_bytes_le n x is n bytes: x % 256, then n - 1 bytes of x / 256. They are RFC 7748's
+-- decodeLittleEndian and the loop of encodeUCoordinate (§5).
+
+abbrev pub nat_from_bytes_le : List ℕ → ℕ
+nat_from_bytes_le [] = 0
+nat_from_bytes_le (b ∷ bs) = b + 256 * nat_from_bytes_le bs
+
+abbrev pub nat_to_bytes_le : ℕ → ℕ → List ℕ
+nat_to_bytes_le zero x = []
+nat_to_bytes_le (suc n) x = x % 256 ∷ nat_to_bytes_le n (x / 256)
+
+-- Bit i of a scalar: bit i % 8 of byte i / 8. F* gives it as a uint64.
+abbrev pub ith_bit : List ℕ → ℕ → ℕ
+ith_bit k i = bit_and (get_or k (i / 8) 0 / 2 ^ (i % 8)) 1
+
+-- RFC 7748 §5, decodeScalar25519, before its decodeLittleEndian: clear bits 0, 1 and 2 of
+-- byte 0 and bit 7 of byte 31, then set bit 6 of byte 31. Neither F*'s scalarmult nor the
+-- code calls it: the ladder below reads only bits 3 to 253 of the scalar, and takes bit 254
+-- to be 1 and bits 255, 2, 1 and 0 to be 0, which is what this function makes them.
+-- docs/SPEC-REVIEW.md compares the two.
+abbrev pub decodeScalar : List ℕ → List ℕ
+decodeScalar k =
+    let k = set k 0 (bit_and (get_or k 0 0) 248) in
+    let k = set k 31 (bit_and (get_or k 31 0) 127) in
+    set k 31 (bit_or (get_or k 31 0) 64)
+
+-- RFC 7748 §5, decodeUCoordinate: mask the top bit, decode, and accept non-canonical values,
+-- reducing them modulo p.
+abbrev pub decodePoint : List ℕ → ℕ
+decodePoint u = (nat_from_bytes_le u % 2 ^ 255) % prime
+
+-- RFC 7748 §5, encodeUCoordinate of X/Z: X · Z^(p - 2), in 32 bytes.
+abbrev pub encodePoint : ProjPoint → List ℕ
+encodePoint p = nat_to_bytes_le 32 (fdiv p.0 p.1)
+
+-- One step of the ladder of RFC 7748 §5, with x_1 from q: (x_2, z_2) is doubled, and
+-- (x_3, z_3) becomes their sum. F* names its values after the RFC's A, B, C, D, DA, CB, AA,
+-- BB and E.
+abbrev pub add_and_double : ProjPoint → ProjPoint → ProjPoint → ProjPoint × ProjPoint
+add_and_double q nq nqp1 =
+    let x_1 = q.0 in
+    let x_2 = nq.0 in
+    let z_2 = nq.1 in
+    let x_3 = nqp1.0 in
+    let z_3 = nqp1.1 in
+    let a = fadd x_2 z_2 in
+    let b = fsub x_2 z_2 in
+    let c = fadd x_3 z_3 in
+    let d = fsub x_3 z_3 in
+    let da = fmul d a in
+    let cb = fmul c b in
+    let x_3 = fadd da cb in
+    let z_3 = fsub da cb in
+    let aa = fmul a a in
+    let bb = fmul b b in
+    let x_3 = fmul x_3 x_3 in
+    let z_3 = fmul z_3 z_3 in
+    let e = fsub aa bb in
+    let e121665 = fmul e 121665 in
+    let aa_e121665 = fadd e121665 aa in
+    let x_2 = fmul aa bb in
+    let z_2 = fmul e aa_e121665 in
+    let z_3 = fmul z_3 x_1 in
+    ((x_2, z_2), (x_3, z_3))
+
+-- The first half of add_and_double alone.
+abbrev pub double : ProjPoint → ProjPoint
+double nq =
+    let x_2 = nq.0 in
+    let z_2 = nq.1 in
+    let a = fadd x_2 z_2 in
+    let b = fsub x_2 z_2 in
+    let aa = fmul a a in
+    let bb = fmul b b in
+    let e = fsub aa bb in
+    let e121665 = fmul e 121665 in
+    let aa_e121665 = fadd e121665 aa in
+    let x_2 = fmul aa bb in
+    let z_2 = fmul e aa_e121665 in
+    (x_2, z_2)
+
+-- RFC 7748 §5's cswap, on whole points: swap if sw is 1.
+abbrev pub cswap2 : ℕ → ProjPoint → ProjPoint → ProjPoint × ProjPoint
+cswap2 sw nq nqp1 = cond (eqb sw 1) (nqp1, nq) (nq, nqp1)
+
+-- The state that the ladder carries: (x_2, z_2), (x_3, z_3) and swap.
+abbrev pub LadderState : Type 0
+LadderState = ProjPoint × ProjPoint × ℕ
+
+-- Step i of F*'s loop, for i < 251, reads bit 253 - i of the scalar.
+abbrev pub ladder_step : List ℕ → ProjPoint → ℕ → LadderState → LadderState
+ladder_step k q i s =
+    let bit = ith_bit k (253 - i) in
+    let sw = bit_xor s.2 bit in
+    let p = cswap2 sw s.0 s.1 in
+    let r = add_and_double q p.0 p.1 in
+    (r.0, r.1, bit)
+
+-- Lib.LoopCombinators.repeati n f a applies f 0, f 1, …, f (n - 1) in turn. F* defines it as
+-- repeat_right 0 n, whose recursion is this one, and proves this unfolding (unfold_repeati).
+abbrev pub repeati {ℓ} : {A : Type ℓ} → ℕ → (ℕ → A → A) → A → A
+repeati zero f a = a
+repeati (suc n) f a = f n (repeati n f a)
+
+-- RFC 7748 §5's ladder, as F* arranges it: bit 255 is 0 and bit 254 is 1, so the first step
+-- swaps and the swap stays 1; bits 253 to 3 come from the scalar; bits 2 to 0 are 0, so the
+-- last steps only double (x_2, z_2). It returns (x_2, z_2).
+abbrev pub montgomery_ladder : ℕ → List ℕ → ProjPoint
+montgomery_ladder init k =
+    let q : ProjPoint = (init, one_elem) in
+    let nq : ProjPoint = (one_elem, zero_elem) in
+    let nqp1 : ProjPoint = (init, one_elem) in
+    let p = cswap2 1 nq nqp1 in
+    let r = add_and_double q p.0 p.1 in
+    let swap : ℕ = 1 in
+    let start : LadderState = (r.0, r.1, swap) in
+    let s = repeati 251 (ladder_step k q) start in
+    let p = cswap2 s.2 s.0 s.1 in
+    let nq = double p.0 in
+    let nq = double nq in
+    double nq
+
+-- X25519(k, u) of RFC 7748 §5, on 32-byte strings.
+unfoldable pub scalarmult : List ℕ → List ℕ → List ℕ
+scalarmult k u =
+    let u = decodePoint u in
+    let res = montgomery_ladder u k in
+    encodePoint res
+
+-- The base point's u-coordinate, 9 (RFC 7748 §4.1 and §6.1).
+abbrev pub basepoint : List ℕ
+basepoint = [ 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+unfoldable pub secret_to_public : List ℕ → List ℕ
+secret_to_public kpriv = scalarmult kpriv basepoint
+
+-- RFC 7748 §5's procedure as the RFC writes it, beside HACL*'s arrangement above.
+-- rfc7748/lemmas/Literal.antt proves `x25519 k u` equal to `scalarmult k u` for every k and u of
+-- 32 bytes, and the contracts of x25519's API cite both, so that a reader may check either
+-- against the RFC.
+
+-- [ k, k + 1, …, k + n − 1 ], for the RFC's `range`.
+abbrev pub range_from : ℕ → ℕ → List ℕ
+range_from k zero = []
+range_from k (suc n) = k ∷ range_from (suc k) n
+
+-- The sum of f i for i below n, for the RFC's `sum`.
+abbrev pub sum_below : ℕ → (ℕ → ℕ) → ℕ
+sum_below zero f = 0
+sum_below (suc n) f = sum_below n f + f n
+
+-- decodeLittleEndian(b, 255): the sum of b[i] << 8i for i below (255 + 7) / 8 = 32.
+abbrev pub decodeLittleEndian : List ℕ → ℕ
+decodeLittleEndian b = sum_below 32 (λ i. get_or b i 0 * 2 ^ (8 * i))
+
+-- decodeUCoordinate(u, 255): as 255 % 8 is 7, the last byte keeps its low 7 bits.
+abbrev pub decodeUCoordinate : List ℕ → ℕ
+decodeUCoordinate u = decodeLittleEndian (set u 31 (bit_and (get_or u 31 0) 127))
+
+-- encodeUCoordinate(u, 255): byte i is ((u % p) >> 8i) & 0xff, for i below 32.
+abbrev pub encodeUCoordinate : ℕ → List ℕ
+encodeUCoordinate u = map (λ i. bit_and ((u % prime) / 2 ^ (8 * i)) 255) (range_from 0 32)
+
+-- decodeScalar25519: the byte updates of `decodeScalar` above, then decodeLittleEndian.
+abbrev pub decodeScalar25519 : List ℕ → ℕ
+decodeScalar25519 k = decodeLittleEndian (decodeScalar k)
+
+-- cswap(swap, a, b), on field elements.
+abbrev pub cswap : ℕ → ℕ → ℕ → ProjPoint
+cswap swap a b = cond (eqb swap 1) (b, a) (a, b)
+
+-- a24 = (486662 − 2) / 4 for curve25519.
+abbrev pub a24 : ℕ
+a24 = 121665
+
+-- The loop's variables, in this order: x_2, z_2, x_3, z_3 and swap. x_1 is u throughout.
+abbrev pub RfcState : Type 0
+RfcState = ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- The loop's body for one t.
+abbrev pub rfc_step : ℕ → ℕ → ℕ → RfcState → RfcState
+rfc_step k x_1 t s =
+    let k_t = bit_and (k / 2 ^ t) 1 in
+    let swap = bit_xor s.4 k_t in
+    let xs = cswap swap s.0 s.2 in
+    let zs = cswap swap s.1 s.3 in
+    let x_2 = xs.0 in
+    let x_3 = xs.1 in
+    let z_2 = zs.0 in
+    let z_3 = zs.1 in
+    let A = fadd x_2 z_2 in
+    let AA = fmul A A in
+    let B = fsub x_2 z_2 in
+    let BB = fmul B B in
+    let E = fsub AA BB in
+    let C = fadd x_3 z_3 in
+    let D = fsub x_3 z_3 in
+    let DA = fmul D A in
+    let CB = fmul C B in
+    let r : RfcState =
+      (fmul AA BB, fmul E (fadd AA (fmul a24 E)),
+       fmul (fadd DA CB) (fadd DA CB), fmul x_1 (fmul (fsub DA CB) (fsub DA CB)), k_t) in
+    r
+
+-- "For t = bits-1 down to 0": with n for bits, the steps t = n − 1, n − 2, …, 0.
+abbrev pub rfc_loop : ℕ → ℕ → ℕ → RfcState → RfcState
+rfc_loop k x_1 zero s = s
+rfc_loop k x_1 (suc t) s = rfc_loop k x_1 t (rfc_step k x_1 t s)
+
+-- X25519(k, u) of RFC 7748 §5, with bits = 255. The u-coordinate is an element of GF(p), so it
+-- is taken modulo p: "all calculations are performed in GF(p)".
+unfoldable pub x25519 : List ℕ → List ℕ → List ℕ
+x25519 k u =
+    let k = decodeScalar25519 k in
+    let x_1 = decodeUCoordinate u % prime in
+    let start : RfcState = (one_elem, zero_elem, x_1, one_elem, 0) in
+    let s = rfc_loop k x_1 255 start in
+    let xs = cswap s.4 s.0 s.2 in
+    let zs = cswap s.4 s.1 s.3 in
+    encodeUCoordinate (fmul xs.0 (fpow zs.0 (prime - 2)))

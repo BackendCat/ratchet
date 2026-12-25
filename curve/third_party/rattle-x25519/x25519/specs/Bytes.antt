@@ -1,0 +1,10 @@
+-- Whether every byte of a string is 0: what ecdh's loop of masks computes.
+
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub all_zero : List ℕ → Bool
+all_zero [] = true
+all_zero (b ∷ l) = eqb b 0 && all_zero l

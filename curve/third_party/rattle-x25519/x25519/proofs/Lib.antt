@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.Bits use bit_laws
+from native.List use elements
+
+pub mod Arith
+pub mod Field
+pub mod Fstar
+pub mod Masks
+pub mod Swap
+pub mod Swapping
+pub mod Load
+pub mod Curve
+pub mod Limbs
+pub mod Store
+pub mod Ladder
+pub mod Bytes
+pub mod Zero
+
+pub ruleset default_tactic = (with_elements, bit_laws, elements)

@@ -1,0 +1,308 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Field ⦃this_target : ThisTarget⦄ where
+
+-- The value of each field operation, from the facts of its body and the lemmas of Arith.
+
+from Rattle.x25519.crate.needs use
+    bignum25519_51-fmul-returns-goal, bignum25519_51-fmul1-returns-goal,
+    bignum25519_51-fmul2-returns-clause-value0-goal, bignum25519_51-fmul2-returns-clause-value1-goal,
+    bignum25519_51-fsqr-returns-goal, bignum25519_51-fsqr2-returns-clause-value0-goal,
+    bignum25519_51-fsqr2-returns-clause-value1-goal, bignum25519_51-store_felem-returns-goal, bignum25519_51-fmul2-overflow_add-l_10-goal,
+    bignum25519_51-fmul2-prove-2-goal, bignum25519_51-fsqr2-prove-2-goal
+from Rattle.x25519.crate.proofs.Limbs use as_nat4-set4, as_nat5-of, as_nat5-set5
+from Rattle.x25519.crate.proofs.Store use pack4, sub-p
+from Rattle.x25519.crate.proofs.Arith use mod-of-add-mul, fmul-value, fmul1-value, fmul_products-ok, fsqr-value, fsqr_products-ok
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-le_right, bit_and-two-pow-sub-one
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use fmul, prime
+from Rattle.x25519.specs.Field use as_nat4, as_nat5, feval
+
+pub bignum25519_51-fmul-returns {𝓁} : bignum25519_51-fmul-returns-goal {𝓁}
+bignum25519_51-fmul-returns known =
+    let a0 = known.element-f1.value in
+    let a1 = known.element-f1-2.value in
+    let a2 = known.element-f1-3.value in
+    let a3 = known.element-f1-4.value in
+    let a4 = known.element-f1-5.value in
+    let b0 = known.element-f2.value in
+    let b1 = known.element-f2-2.value in
+    let b2 = known.element-f2-3.value in
+    let b3 = known.element-f2-4.value in
+    let b4 = known.element-f2-5.value in
+    let t1 = known.tmp1.result in
+    let t2 = known.tmp2.result in
+    let t3 = known.tmp3.result in
+    let t4 = known.tmp4.result in
+    let c = known.uint128_to_uint64-c4.result in
+    let O = known.tmp0_.result + 2 ^ 51 * known.o10.result + 2 ^ 102 * known.tmp21.result
+        + 2 ^ 153 * known.tmp31.result + 2 ^ 204 * known.tmp41.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_4.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (a0 * b0 + a1 * t4 + a2 * t3 + a3 * t2 + a4 * t1)
+            + 2 ^ 51 * (a0 * b1 + a1 * b0 + a2 * t4 + a3 * t3 + a4 * t2)
+            + 2 ^ 102 * (a0 * b2 + a1 * b1 + a2 * b0 + a3 * t4 + a4 * t3)
+            + 2 ^ 153 * (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * t4)
+            + 2 ^ 204 * (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0)
+            + 19 * c
+        = omega in
+    let v = fmul-value a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 t1 t2 t3 t4 O c known.tmp1.is known.tmp2.is known.tmp3.is known.tmp4.is h in
+    let X = a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4 in
+    let Y = b0 + 2 ^ 51 * b1 + 2 ^ 102 * b2 + 2 ^ 153 * b3 + 2 ^ 204 * b4 in
+    let lo : as_nat5 known.args.out.new ≡ O = grind in
+    let x : as_nat5 known.args.f1.now ≡ X = grind in
+    let y : as_nat5 known.args.f2.now ≡ Y = grind in
+    let g : feval known.args.out.new ≡ fmul (feval known.args.f1.now) (feval known.args.f2.now) = rw (lo, x, y) v in
+    g
+
+-- The second half's products, as the first half's (which the tactic proves).
+pub bignum25519_51-fmul2-prove-2 {𝓁} : bignum25519_51-fmul2-prove-2-goal {𝓁}
+bignum25519_51-fmul2-prove-2 known =
+    fmul_products-ok
+      known.element-f1-field-1.value known.element-f1-field-1-2.value known.element-f1-field-1-3.value
+      known.element-f1-field-1-4.value known.element-f1-field-1-5.value
+      known.element-f2-field-1.value known.element-f2-field-1-2.value known.element-f2-field-1-3.value
+      known.element-f2-field-1-4.value known.element-f2-field-1-5.value
+      known.tmp21.result known.tmp22.result known.tmp23.result known.tmp24.result
+      grind grind grind grind grind grind grind grind grind grind
+      known.tmp21.is known.tmp22.is known.tmp23.is known.tmp24.is
+
+pub bignum25519_51-fsqr2-prove-2 {𝓁} : bignum25519_51-fsqr2-prove-2-goal {𝓁}
+bignum25519_51-fsqr2-prove-2 known =
+    fsqr_products-ok
+      known.element-f-field-1.value known.element-f-field-1-2.value known.element-f-field-1-3.value
+      known.element-f-field-1-4.value known.element-f-field-1-5.value
+      known.d00.result known.d10.result known.d20.result known.d30.result known.d4190.result known.d40.result
+      grind grind grind grind grind
+      known.d00.is known.d10.is known.d20.is known.d30.is known.d4190.is known.d40.is
+
+pub bignum25519_51-fmul2-overflow_add-l_10 {𝓁} : bignum25519_51-fmul2-overflow_add-l_10-goal {𝓁}
+bignum25519_51-fmul2-overflow_add-l_10 known =
+    let t : known.tmp00.result ≤ 2251799813685247 = rw known.tmp00.is (bit_and-le_right _ _) in
+    omega
+
+pub bignum25519_51-fmul2-returns-clause-value0 {𝓁} : bignum25519_51-fmul2-returns-clause-value0-goal {𝓁}
+bignum25519_51-fmul2-returns-clause-value0 known =
+    let a0 = known.element-f1-field-0.value in
+    let a1 = known.element-f1-field-0-2.value in
+    let a2 = known.element-f1-field-0-3.value in
+    let a3 = known.element-f1-field-0-4.value in
+    let a4 = known.element-f1-field-0-5.value in
+    let b0 = known.element-f2-field-0.value in
+    let b1 = known.element-f2-field-0-2.value in
+    let b2 = known.element-f2-field-0-3.value in
+    let b3 = known.element-f2-field-0-4.value in
+    let b4 = known.element-f2-field-0-5.value in
+    let t1 = known.tmp11.result in
+    let t2 = known.tmp12.result in
+    let t3 = known.tmp13.result in
+    let t4 = known.tmp14.result in
+    let c = known.uint128_to_uint64-c4.result in
+    let O = known.tmp0_.result + 2 ^ 51 * known.o111.result + 2 ^ 102 * known.tmp2.result
+        + 2 ^ 153 * known.tmp3.result + 2 ^ 204 * known.tmp4.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_4.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (a0 * b0 + a1 * t4 + a2 * t3 + a3 * t2 + a4 * t1)
+            + 2 ^ 51 * (a0 * b1 + a1 * b0 + a2 * t4 + a3 * t3 + a4 * t2)
+            + 2 ^ 102 * (a0 * b2 + a1 * b1 + a2 * b0 + a3 * t4 + a4 * t3)
+            + 2 ^ 153 * (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * t4)
+            + 2 ^ 204 * (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0)
+            + 19 * c
+        = omega in
+    let v = fmul-value a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 t1 t2 t3 t4 O c known.tmp11.is known.tmp12.is known.tmp13.is known.tmp14.is h in
+    let X = a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4 in
+    let Y = b0 + 2 ^ 51 * b1 + 2 ^ 102 * b2 + 2 ^ 153 * b3 + 2 ^ 204 * b4 in
+    let lo : as_nat5 known.args.out.new.0 ≡ O = ap (λ p. as_nat5 p.0) known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-field-0-length in
+    let x : as_nat5 known.args.f1.now.0 ≡ X = as_nat5-of _ a0 a1 a2 a3 a4 known.element-f1-field-0.is known.element-f1-field-0-2.is known.element-f1-field-0-3.is known.element-f1-field-0-4.is known.element-f1-field-0-5.is in
+    let y : as_nat5 known.args.f2.now.0 ≡ Y = as_nat5-of _ b0 b1 b2 b3 b4 known.element-f2-field-0.is known.element-f2-field-0-2.is known.element-f2-field-0-3.is known.element-f2-field-0-4.is known.element-f2-field-0-5.is in
+    let g : feval known.args.out.new.0 ≡ fmul (feval known.args.f1.now.0) (feval known.args.f2.now.0) = rw (lo, x, y) v in
+    g
+
+pub bignum25519_51-fmul2-returns-clause-value1 {𝓁} : bignum25519_51-fmul2-returns-clause-value1-goal {𝓁}
+bignum25519_51-fmul2-returns-clause-value1 known =
+    let a0 = known.element-f1-field-1.value in
+    let a1 = known.element-f1-field-1-2.value in
+    let a2 = known.element-f1-field-1-3.value in
+    let a3 = known.element-f1-field-1-4.value in
+    let a4 = known.element-f1-field-1-5.value in
+    let b0 = known.element-f2-field-1.value in
+    let b1 = known.element-f2-field-1-2.value in
+    let b2 = known.element-f2-field-1-3.value in
+    let b3 = known.element-f2-field-1-4.value in
+    let b4 = known.element-f2-field-1-5.value in
+    let t1 = known.tmp21.result in
+    let t2 = known.tmp22.result in
+    let t3 = known.tmp23.result in
+    let t4 = known.tmp24.result in
+    let c = known.uint128_to_uint64-c40.result in
+    let O = known.tmp0_0.result + 2 ^ 51 * known.o211.result + 2 ^ 102 * known.tmp20.result
+        + 2 ^ 153 * known.tmp30.result + 2 ^ 204 * known.tmp40.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_10.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (a0 * b0 + a1 * t4 + a2 * t3 + a3 * t2 + a4 * t1)
+            + 2 ^ 51 * (a0 * b1 + a1 * b0 + a2 * t4 + a3 * t3 + a4 * t2)
+            + 2 ^ 102 * (a0 * b2 + a1 * b1 + a2 * b0 + a3 * t4 + a4 * t3)
+            + 2 ^ 153 * (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * t4)
+            + 2 ^ 204 * (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0)
+            + 19 * c
+        = omega in
+    let v = fmul-value a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 t1 t2 t3 t4 O c known.tmp21.is known.tmp22.is known.tmp23.is known.tmp24.is h in
+    let X = a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4 in
+    let Y = b0 + 2 ^ 51 * b1 + 2 ^ 102 * b2 + 2 ^ 153 * b3 + 2 ^ 204 * b4 in
+    let lo : as_nat5 known.args.out.new.1 ≡ O = ap (λ p. as_nat5 p.1) known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-field-1-length in
+    let x : as_nat5 known.args.f1.now.1 ≡ X = as_nat5-of _ a0 a1 a2 a3 a4 known.element-f1-field-1.is known.element-f1-field-1-2.is known.element-f1-field-1-3.is known.element-f1-field-1-4.is known.element-f1-field-1-5.is in
+    let y : as_nat5 known.args.f2.now.1 ≡ Y = as_nat5-of _ b0 b1 b2 b3 b4 known.element-f2-field-1.is known.element-f2-field-1-2.is known.element-f2-field-1-3.is known.element-f2-field-1-4.is known.element-f2-field-1-5.is in
+    let g : feval known.args.out.new.1 ≡ fmul (feval known.args.f1.now.1) (feval known.args.f2.now.1) = rw (lo, x, y) v in
+    g
+
+pub bignum25519_51-fsqr-returns {𝓁} : bignum25519_51-fsqr-returns-goal {𝓁}
+bignum25519_51-fsqr-returns known =
+    let f0 = known.element-f.value in
+    let f1 = known.element-f-2.value in
+    let f2 = known.element-f-3.value in
+    let f3 = known.element-f-4.value in
+    let f4 = known.element-f-5.value in
+    let d0 = known.d0.result in
+    let d1 = known.d1.result in
+    let d2 = known.d2.result in
+    let d3 = known.d3.result in
+    let d419 = known.d419.result in
+    let d4 = known.d4.result in
+    let c = known.uint128_to_uint64-c4.result in
+    let O = known.tmp0_.result + 2 ^ 51 * known.o10.result + 2 ^ 102 * known.tmp2.result
+        + 2 ^ 153 * known.tmp3.result + 2 ^ 204 * known.tmp4.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_4.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (f0 * f0 + d4 * f1 + d2 * f3)
+            + 2 ^ 51 * (d0 * f1 + d4 * f2 + d3 * f3)
+            + 2 ^ 102 * (d0 * f2 + f1 * f1 + d4 * f3)
+            + 2 ^ 153 * (d0 * f3 + d1 * f2 + f4 * d419)
+            + 2 ^ 204 * (d0 * f4 + d1 * f3 + f2 * f2)
+            + 19 * c
+        = omega in
+    let v = fsqr-value f0 f1 f2 f3 f4 d0 d1 d2 d3 d419 d4 O c known.d0.is known.d1.is known.d2.is known.d3.is known.d419.is known.d4.is h in
+    let X = f0 + 2 ^ 51 * f1 + 2 ^ 102 * f2 + 2 ^ 153 * f3 + 2 ^ 204 * f4 in
+    let lo : as_nat5 known.args.out.new ≡ O = ap as_nat5 known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-length in
+    let x : as_nat5 known.args.f.now ≡ X = as_nat5-of _ f0 f1 f2 f3 f4 known.element-f.is known.element-f-2.is known.element-f-3.is known.element-f-4.is known.element-f-5.is in
+    let g : feval known.args.out.new ≡ fmul (feval known.args.f.now) (feval known.args.f.now) = rw (lo, x) v in
+    g
+
+pub bignum25519_51-fsqr2-returns-clause-value0 {𝓁} : bignum25519_51-fsqr2-returns-clause-value0-goal {𝓁}
+bignum25519_51-fsqr2-returns-clause-value0 known =
+    let f0 = known.element-f-field-0.value in
+    let f1 = known.element-f-field-0-2.value in
+    let f2 = known.element-f-field-0-3.value in
+    let f3 = known.element-f-field-0-4.value in
+    let f4 = known.element-f-field-0-5.value in
+    let d0 = known.d0.result in
+    let d1 = known.d1.result in
+    let d2 = known.d2.result in
+    let d3 = known.d3.result in
+    let d419 = known.d419.result in
+    let d4 = known.d4.result in
+    let c = known.uint128_to_uint64-c4.result in
+    let O = known.tmp0_.result + 2 ^ 51 * known.o111.result + 2 ^ 102 * known.tmp2.result
+        + 2 ^ 153 * known.tmp3.result + 2 ^ 204 * known.tmp4.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_4.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (f0 * f0 + d4 * f1 + d2 * f3)
+            + 2 ^ 51 * (d0 * f1 + d4 * f2 + d3 * f3)
+            + 2 ^ 102 * (d0 * f2 + f1 * f1 + d4 * f3)
+            + 2 ^ 153 * (d0 * f3 + d1 * f2 + f4 * d419)
+            + 2 ^ 204 * (d0 * f4 + d1 * f3 + f2 * f2)
+            + 19 * c
+        = omega in
+    let v = fsqr-value f0 f1 f2 f3 f4 d0 d1 d2 d3 d419 d4 O c known.d0.is known.d1.is known.d2.is known.d3.is known.d419.is known.d4.is h in
+    let X = f0 + 2 ^ 51 * f1 + 2 ^ 102 * f2 + 2 ^ 153 * f3 + 2 ^ 204 * f4 in
+    let lo : as_nat5 known.args.out.new.0 ≡ O = ap (λ p. as_nat5 p.0) known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-field-0-length in
+    let x : as_nat5 known.args.f.now.0 ≡ X = as_nat5-of _ f0 f1 f2 f3 f4 known.element-f-field-0.is known.element-f-field-0-2.is known.element-f-field-0-3.is known.element-f-field-0-4.is known.element-f-field-0-5.is in
+    let g : feval known.args.out.new.0 ≡ fmul (feval known.args.f.now.0) (feval known.args.f.now.0) = rw (lo, x) v in
+    g
+
+pub bignum25519_51-fsqr2-returns-clause-value1 {𝓁} : bignum25519_51-fsqr2-returns-clause-value1-goal {𝓁}
+bignum25519_51-fsqr2-returns-clause-value1 known =
+    let f0 = known.element-f-field-1.value in
+    let f1 = known.element-f-field-1-2.value in
+    let f2 = known.element-f-field-1-3.value in
+    let f3 = known.element-f-field-1-4.value in
+    let f4 = known.element-f-field-1-5.value in
+    let d0 = known.d00.result in
+    let d1 = known.d10.result in
+    let d2 = known.d20.result in
+    let d3 = known.d30.result in
+    let d419 = known.d4190.result in
+    let d4 = known.d40.result in
+    let c = known.uint128_to_uint64-c40.result in
+    let O = known.tmp0_0.result + 2 ^ 51 * known.o211.result + 2 ^ 102 * known.tmp20.result
+        + 2 ^ 153 * known.tmp30.result + 2 ^ 204 * known.tmp40.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_10.result in
+    let h : O + 2 ^ 255 * c
+          ≡ (f0 * f0 + d4 * f1 + d2 * f3)
+            + 2 ^ 51 * (d0 * f1 + d4 * f2 + d3 * f3)
+            + 2 ^ 102 * (d0 * f2 + f1 * f1 + d4 * f3)
+            + 2 ^ 153 * (d0 * f3 + d1 * f2 + f4 * d419)
+            + 2 ^ 204 * (d0 * f4 + d1 * f3 + f2 * f2)
+            + 19 * c
+        = omega in
+    let v = fsqr-value f0 f1 f2 f3 f4 d0 d1 d2 d3 d419 d4 O c known.d00.is known.d10.is known.d20.is known.d30.is known.d4190.is known.d40.is h in
+    let X = f0 + 2 ^ 51 * f1 + 2 ^ 102 * f2 + 2 ^ 153 * f3 + 2 ^ 204 * f4 in
+    let lo : as_nat5 known.args.out.new.1 ≡ O = ap (λ p. as_nat5 p.1) known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-field-1-length in
+    let x : as_nat5 known.args.f.now.1 ≡ X = as_nat5-of _ f0 f1 f2 f3 f4 known.element-f-field-1.is known.element-f-field-1-2.is known.element-f-field-1-3.is known.element-f-field-1-4.is known.element-f-field-1-5.is in
+    let g : feval known.args.out.new.1 ≡ fmul (feval known.args.f.now.1) (feval known.args.f.now.1) = rw (lo, x) v in
+    g
+
+pub bignum25519_51-fmul1-returns {𝓁} : bignum25519_51-fmul1-returns-goal {𝓁}
+bignum25519_51-fmul1-returns known =
+    let a0 = known.element-f1.value in
+    let a1 = known.element-f1-2.value in
+    let a2 = known.element-f1-3.value in
+    let a3 = known.element-f1-4.value in
+    let a4 = known.element-f1-5.value in
+    let s = known.args.f2 in
+    let c = known.uint128_to_uint64-c4.result in
+    let O = known.tmp0_.result + 2 ^ 51 * known.o1.result + 2 ^ 102 * known.tmp2.result
+        + 2 ^ 153 * known.tmp3.result + 2 ^ 204 * known.tmp4.result in
+    let low = bit_and-two-pow-sub-one 51 known.l_4.result in
+    let h : O + 2 ^ 255 * c
+          ≡ s * a0 + 2 ^ 51 * (s * a1) + 2 ^ 102 * (s * a2) + 2 ^ 153 * (s * a3) + 2 ^ 204 * (s * a4) + 19 * c
+        = omega in
+    let v = fmul1-value a0 a1 a2 a3 a4 s O c (omega known.requires.f2_fits) h in
+    let X = a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4 in
+    let lo : as_nat5 known.args.out.new ≡ O = ap as_nat5 known.end-out ∙ as_nat5-set5 _ _ _ _ _ _ known.ranges.out-length in
+    let x : as_nat5 known.args.f1.now ≡ X = as_nat5-of _ a0 a1 a2 a3 a4 known.element-f1.is known.element-f1-2.is known.element-f1-3.is known.element-f1-4.is known.element-f1-5.is in
+    let g : feval known.args.out.new ≡ fmul (feval known.args.f1.now) s = rw (lo, x) v in
+    g
+
+-- store_felem: the carries leave limbs below 2^51 whose number is the input's modulo p, then
+-- p comes off if they reach it, and the limbs are packed into words.
+pub bignum25519_51-store_felem-returns {𝓁} : bignum25519_51-store_felem-returns-goal {𝓁}
+bignum25519_51-store_felem-returns known =
+    let g0 = known.tmp0_.result in
+    let g1 = known.f11.result in
+    let g2 = known.tmp2.result in
+    let g3 = known.tmp3.result in
+    let g4 = known.tmp4.result in
+    let bounds = known.prove in
+    let S = sub-p g0 g1 g2 g3 g4 known.mask.result
+      known.f0_.result known.f1_.result known.f2_.result known.f3_.result known.f4_.result
+      bounds.1 bounds.2 bounds.3 bounds.4 bounds.5 known.prove-3
+      known.f0_.is known.f1_.is known.f2_.is known.f3_.is known.f4_.is in
+    let P = pack4 known.f0_.result known.f1_.result known.f2_.result known.f3_.result known.f4_.result
+      known.o0.result known.o1.result known.o2.result known.o3.result
+      S.0 S.1 S.2 S.3 S.4 known.o0.is known.o1.is known.o2.is known.o3.is in
+    let a0 = known.element-f.value in
+    let a1 = known.element-f-2.value in
+    let a2 = known.element-f-3.value in
+    let a3 = known.element-f-4.value in
+    let a4 = known.element-f-5.value in
+    let F = a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4 in
+    let x : as_nat5 known.args.f.now ≡ F =
+      as_nat5-of _ a0 a1 a2 a3 a4 known.element-f.is known.element-f-2.is known.element-f-3.is
+        known.element-f-4.is known.element-f-5.is in
+    let G = g0 + 2 ^ 51 * g1 + 2 ^ 102 * g2 + 2 ^ 153 * g3 + 2 ^ 204 * g4 in
+    let carried : G + prime * known.c4.result ≡ F = omega (known.prove-2) in
+    let red : G % prime ≡ F % prime = mod-of-add-mul G known.c4.result F carried in
+    let lo : as_nat4 known.args.u64s.new ≡ known.o0.result + 2 ^ 64 * known.o1.result + 2 ^ 128 * known.o2.result + 2 ^ 192 * known.o3.result =
+      ap as_nat4 known.end-u64s ∙ as_nat4-set4 _ _ _ _ _ known.ranges.u64s-length in
+    let g : as_nat4 known.args.u64s.new ≡ feval known.args.f.now = lo ∙ P ∙ S.5 ∙ red ∙ ap (λ z. z % prime) (sym x) in
+    g

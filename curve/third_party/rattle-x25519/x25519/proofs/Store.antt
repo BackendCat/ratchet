@@ -1,0 +1,65 @@
+-- store_felem's last steps, about numbers alone: these lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-two-pow-sub-one, bit_and_comm, bit_or_comm, mul-two-pow-bit_or, zero-bit_and
+from native.Bool use eqb, leb
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use prime
+
+-- The last step of store_felem's reduction: limbs below 2^51 lose p exactly when they are
+-- at least p, which is when the low limb is at least 2^51 - 19 and the others are all ones.
+pub sub-p : (g0 g1 g2 g3 g4 mask h0 h1 h2 h3 h4 : ℕ)
+    → g0 < 2 ^ 51 → g1 < 2 ^ 51 → g2 < 2 ^ 51 → g3 < 2 ^ 51 → g4 < 2 ^ 51
+    → mask ≡ cond (leb 2251799813685229 g0 && eqb g1 2251799813685247 && eqb g2 2251799813685247
+                   && eqb g3 2251799813685247 && eqb g4 2251799813685247) (2 ^ 64 - 1) 0
+    → h0 ≡ g0 - bit_and mask 2251799813685229 → h1 ≡ g1 - bit_and mask 2251799813685247
+    → h2 ≡ g2 - bit_and mask 2251799813685247 → h3 ≡ g3 - bit_and mask 2251799813685247
+    → h4 ≡ g4 - bit_and mask 2251799813685247
+    → (h0 < 2 ^ 51) × (h1 < 2 ^ 51) × (h2 < 2 ^ 51) × (h3 < 2 ^ 51) × (h4 < 2 ^ 51)
+      × (h0 + 2 ^ 51 * h1 + 2 ^ 102 * h2 + 2 ^ 153 * h3 + 2 ^ 204 * h4
+         ≡ (g0 + 2 ^ 51 * g1 + 2 ^ 102 * g2 + 2 ^ 153 * g3 + 2 ^ 204 * g4) % prime)
+sub-p g0 g1 g2 g3 g4 mask h0 h1 h2 h3 h4 b0 b1 b2 b3 b4 em e0 e1 e2 e3 e4 =
+    go (leb 2251799813685229 g0 && eqb g1 2251799813685247 && eqb g2 2251799813685247
+        && eqb g3 2251799813685247 && eqb g4 2251799813685247) refl
+  where
+    go : (c : Bool) → (leb 2251799813685229 g0 && eqb g1 2251799813685247 && eqb g2 2251799813685247
+                       && eqb g3 2251799813685247 && eqb g4 2251799813685247) ≡ c
+        → (h0 < 2 ^ 51) × (h1 < 2 ^ 51) × (h2 < 2 ^ 51) × (h3 < 2 ^ 51) × (h4 < 2 ^ 51)
+          × (h0 + 2 ^ 51 * h1 + 2 ^ 102 * h2 + 2 ^ 153 * h3 + 2 ^ 204 * h4
+             ≡ (g0 + 2 ^ 51 * g1 + 2 ^ 102 * g2 + 2 ^ 153 * g3 + 2 ^ 204 * g4) % prime)
+    go true ec =
+        let m : mask ≡ 2 ^ 64 - 1 = em ∙ ap (λ c. cond c (2 ^ 64 - 1) 0) ec in
+        let k0 : bit_and mask 2251799813685229 ≡ 2251799813685229 = rw m refl in
+        let k1 : bit_and mask 2251799813685247 ≡ 2251799813685247 = rw m refl in
+        let facts : (2251799813685229 ≤ g0) × (g1 ≡ 2251799813685247) × (g2 ≡ 2251799813685247)
+                    × (g3 ≡ 2251799813685247) × (g4 ≡ 2251799813685247) = grind in
+        let r : (g0 + 2 ^ 51 * g1 + 2 ^ 102 * g2 + 2 ^ 153 * g3 + 2 ^ 204 * g4) % prime ≡ g0 - 2251799813685229 = omega in
+        (omega, omega, omega, omega, omega, omega)
+    go false ec =
+        let m : mask ≡ 0 = em ∙ ap (λ c. cond c (2 ^ 64 - 1) 0) ec in
+        let k0 : bit_and mask 2251799813685229 ≡ 0 = rw m refl in
+        let k1 : bit_and mask 2251799813685247 ≡ 0 = rw m refl in
+        let lt : g0 + 2 ^ 51 * g1 + 2 ^ 102 * g2 + 2 ^ 153 * g3 + 2 ^ 204 * g4 < prime = grind in
+        (omega, omega, omega, omega, omega, omega)
+
+-- A word made of the high bits of one limb, below the low bits of the next, shifted up by k.
+join : (lo x k m : ℕ) → lo < 2 ^ k → x * 2 ^ k % 2 ^ 64 ≡ x % 2 ^ m * 2 ^ k
+    → bit_or lo (x * 2 ^ k % 2 ^ 64) ≡ x % 2 ^ m * 2 ^ k + lo
+join lo x k m h e = rw (e, bit_or_comm) (mul-two-pow-bit_or k (x % 2 ^ m) lo h)
+
+-- store_felem's packing of five limbs below 2^51 into four words.
+pub pack4 : (h0 h1 h2 h3 h4 o0 o1 o2 o3 : ℕ)
+    → h0 < 2 ^ 51 → h1 < 2 ^ 51 → h2 < 2 ^ 51 → h3 < 2 ^ 51 → h4 < 2 ^ 51
+    → o0 ≡ bit_or h0 (h1 * 2 ^ 51 % 2 ^ 64)
+    → o1 ≡ bit_or (h1 / 2 ^ 13) (h2 * 2 ^ 38 % 2 ^ 64)
+    → o2 ≡ bit_or (h2 / 2 ^ 26) (h3 * 2 ^ 25 % 2 ^ 64)
+    → o3 ≡ bit_or (h3 / 2 ^ 39) (h4 * 2 ^ 12 % 2 ^ 64)
+    → o0 + 2 ^ 64 * o1 + 2 ^ 128 * o2 + 2 ^ 192 * o3 ≡ h0 + 2 ^ 51 * h1 + 2 ^ 102 * h2 + 2 ^ 153 * h3 + 2 ^ 204 * h4
+pack4 h0 h1 h2 h3 h4 o0 o1 o2 o3 b0 b1 b2 b3 b4 e0 e1 e2 e3 =
+    let w0 = e0 ∙ join h0 h1 51 13 b0 omega in
+    let w1 = e1 ∙ join (h1 / 2 ^ 13) h2 38 26 omega omega in
+    let w2 = e2 ∙ join (h2 / 2 ^ 26) h3 25 39 omega omega in
+    let w3 = e3 ∙ join (h3 / 2 ^ 39) h4 12 52 omega omega in
+    omega

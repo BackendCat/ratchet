@@ -1,0 +1,67 @@
+-- Field elements as HACL*'s Curve25519_51 holds them: five limbs in radix 2^51, the lowest
+-- first, each in a u64. `feval` says which element of GF(2^255 - 19) a list of limbs is, and
+-- `fits5` bounds the limbs as HACL*'s `felem_fits5` does.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use get_or
+from std.List use List
+from Rattle.rfc7748.specs.Rfc7748 use prime
+
+abbrev pub max51 : ℕ
+max51 = 2 ^ 51 - 1
+
+abbrev pub limb : List ℕ → ℕ → ℕ
+limb f i = get_or f i 0
+
+-- HACL*'s `as_nat5`: the number that the limbs stand for.
+abbrev pub as_nat5 : List ℕ → ℕ
+as_nat5 f = limb f 0 + 2 ^ 51 * limb f 1 + 2 ^ 102 * limb f 2 + 2 ^ 153 * limb f 3 + 2 ^ 204 * limb f 4
+
+-- HACL*'s `feval`: the field element.
+abbrev pub feval : List ℕ → ℕ
+feval f = as_nat5 f % prime
+
+-- HACL*'s `felem_fits5 f (m0, m1, m2, m3, m4)`: limb i is at most m_i · (2^51 − 1).
+abbrev pub fits5 : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+fits5 f m0 m1 m2 m3 m4 =
+    (limb f 0 ≤ m0 * max51) × (limb f 1 ≤ m1 * max51) × (limb f 2 ≤ m2 * max51)
+    × (limb f 3 ≤ m3 * max51) × (limb f 4 ≤ m4 * max51)
+
+-- The products of fmul, each bounded by the products of its factors' bounds, when both
+-- inputs fit (9, 10, 9, 9, 9). t_j is 19 · b_j.
+abbrev pub fmul_products : (a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 t1 t2 t3 t4 : ℕ) → Type 0
+fmul_products a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 t1 t2 t3 t4 =
+    (a0 * b0 ≤ 81 * max51 * max51) × (a1 * t4 ≤ 1710 * max51 * max51) × (a2 * t3 ≤ 1539 * max51 * max51)
+  × (a3 * t2 ≤ 1539 * max51 * max51) × (a4 * t1 ≤ 1710 * max51 * max51)
+  × (a0 * b1 ≤ 90 * max51 * max51) × (a1 * b0 ≤ 90 * max51 * max51) × (a2 * t4 ≤ 1539 * max51 * max51)
+  × (a3 * t3 ≤ 1539 * max51 * max51) × (a4 * t2 ≤ 1539 * max51 * max51)
+  × (a0 * b2 ≤ 81 * max51 * max51) × (a1 * b1 ≤ 100 * max51 * max51) × (a2 * b0 ≤ 81 * max51 * max51)
+  × (a3 * t4 ≤ 1539 * max51 * max51) × (a4 * t3 ≤ 1539 * max51 * max51)
+  × (a0 * b3 ≤ 81 * max51 * max51) × (a1 * b2 ≤ 90 * max51 * max51) × (a2 * b1 ≤ 90 * max51 * max51)
+  × (a3 * b0 ≤ 81 * max51 * max51) × (a4 * t4 ≤ 1539 * max51 * max51)
+  × (a0 * b4 ≤ 81 * max51 * max51) × (a1 * b3 ≤ 90 * max51 * max51) × (a2 * b2 ≤ 81 * max51 * max51)
+  × (a3 * b1 ≤ 90 * max51 * max51) × (a4 * b0 ≤ 81 * max51 * max51)
+
+-- The products of fsqr, for an input that fits (9, 10, 9, 9, 9): d0 = 2 f0, d1 = 2 f1,
+-- d2 = 38 f2, d3 = 19 f3, d419 = 19 f4 and d4 = 2 d419.
+abbrev pub fsqr_products : (f0 f1 f2 f3 f4 d0 d1 d2 d3 d419 d4 : ℕ) → Type 0
+fsqr_products f0 f1 f2 f3 f4 d0 d1 d2 d3 d419 d4 =
+    (f0 * f0 ≤ 81 * max51 * max51) × (d4 * f1 ≤ 3420 * max51 * max51) × (d2 * f3 ≤ 3078 * max51 * max51)
+  × (d0 * f1 ≤ 180 * max51 * max51) × (d4 * f2 ≤ 3078 * max51 * max51) × (d3 * f3 ≤ 1539 * max51 * max51)
+  × (d0 * f2 ≤ 162 * max51 * max51) × (f1 * f1 ≤ 100 * max51 * max51) × (d4 * f3 ≤ 3078 * max51 * max51)
+  × (d0 * f3 ≤ 162 * max51 * max51) × (d1 * f2 ≤ 180 * max51 * max51) × (f4 * d419 ≤ 1539 * max51 * max51)
+  × (d0 * f4 ≤ 162 * max51 * max51) × (d1 * f3 ≤ 180 * max51 * max51) × (f2 * f2 ≤ 81 * max51 * max51)
+
+-- The products of fmul1, for f1 that fits (9, 10, 9, 9, 9) and f2 that fits one limb.
+abbrev pub fmul1_products : (a0 a1 a2 a3 a4 s : ℕ) → Type 0
+fmul1_products a0 a1 a2 a3 a4 s =
+    (s * a0 ≤ 9 * max51 * max51) × (s * a1 ≤ 10 * max51 * max51) × (s * a2 ≤ 9 * max51 * max51)
+  × (s * a3 ≤ 9 * max51 * max51) × (s * a4 ≤ 9 * max51 * max51)
+
+-- The number that four u64s stand for, the lowest first (HACL*'s nat_from_intseq_le on them).
+abbrev pub as_nat4 : List ℕ → ℕ
+as_nat4 u = limb u 0 + 2 ^ 64 * limb u 1 + 2 ^ 128 * limb u 2 + 2 ^ 192 * limb u 3
+
+-- A pair of field elements, such as a point (X : Z), as the twin's pair of elements.
+abbrev pub feval2 : List ℕ × List ℕ → ℕ × ℕ
+feval2 p = (feval p.0, feval p.1)

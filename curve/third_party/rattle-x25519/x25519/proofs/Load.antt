@@ -1,0 +1,42 @@
+-- Decoding a u-coordinate into limbs, about numbers alone: these lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-two-pow-sub-one, bit_or_comm, mul-two-pow-bit_or, mul-two-pow-lt-two-pow, two-pow-pos
+from native.Nat use mod-eq_of_lt, mod-lt
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.List use get_elem?, set
+from std.List use List, [], ◌∷◌
+from std.Option use some
+
+-- Two pieces of words joined into one limb: the high bits of one word, below the low bits of
+-- the next, shifted up by k.
+pub join-limb : (hi w k m : ℕ) → hi < 2 ^ k → m + k ≤ 51 → bit_and w (2 ^ m - 1) * 2 ^ k % 2 ^ 64 ≡ w % 2 ^ m * 2 ^ k
+    → bit_or hi (bit_and w (2 ^ m - 1) * 2 ^ k % 2 ^ 64) ≡ w % 2 ^ m * 2 ^ k + hi
+join-limb hi w k m h hk e = rw (e, bit_or_comm) (mul-two-pow-bit_or k (w % 2 ^ m) hi h)
+
+shifted : (w k m : ℕ) → m + k ≤ 64 → bit_and w (2 ^ m - 1) * 2 ^ k % 2 ^ 64 ≡ w % 2 ^ m * 2 ^ k
+shifted w k m h =
+    let lt : w % 2 ^ m * 2 ^ k < 2 ^ 64 = mul-two-pow-lt-two-pow m k 64 (w % 2 ^ m) (mod-lt w (two-pow-pos m)) h in
+    rw (bit_and-two-pow-sub-one m w) (mod-eq_of_lt lt)
+
+-- The five limbs that scalarmult makes of four words, the last below 2^63.
+pub load-limbs : (w0 w1 w2 w3 l0 l1 l2 l3 l4 : ℕ) → w0 < 2 ^ 64 → w1 < 2 ^ 64 → w2 < 2 ^ 64 → w3 < 2 ^ 63
+    → l0 ≡ bit_and w0 2251799813685247
+    → l1 ≡ bit_or (w0 / 2 ^ 51) (bit_and w1 274877906943 * 2 ^ 13 % 2 ^ 64)
+    → l2 ≡ bit_or (w1 / 2 ^ 38) (bit_and w2 33554431 * 2 ^ 26 % 2 ^ 64)
+    → l3 ≡ bit_or (w2 / 2 ^ 25) (bit_and w3 4095 * 2 ^ 39 % 2 ^ 64)
+    → l4 ≡ w3 / 2 ^ 12
+    → (l0 < 2 ^ 51) × (l1 < 2 ^ 51) × (l2 < 2 ^ 51) × (l3 < 2 ^ 51) × (l4 < 2 ^ 51)
+      × (l0 + 2 ^ 51 * l1 + 2 ^ 102 * l2 + 2 ^ 153 * l3 + 2 ^ 204 * l4 ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3)
+load-limbs w0 w1 w2 w3 l0 l1 l2 l3 l4 h0 h1 h2 h3 e0 e1 e2 e3 e4 =
+    let a0 : l0 ≡ w0 % 2 ^ 51 = e0 ∙ bit_and-two-pow-sub-one 51 w0 in
+    let a1 : l1 ≡ w1 % 2 ^ 38 * 2 ^ 13 + w0 / 2 ^ 51 = e1 ∙ join-limb (w0 / 2 ^ 51) w1 13 38 omega omega (shifted w1 13 38 omega) in
+    let a2 : l2 ≡ w2 % 2 ^ 25 * 2 ^ 26 + w1 / 2 ^ 38 = e2 ∙ join-limb (w1 / 2 ^ 38) w2 26 25 omega omega (shifted w2 26 25 omega) in
+    let a3 : l3 ≡ w3 % 2 ^ 12 * 2 ^ 39 + w2 / 2 ^ 25 = e3 ∙ join-limb (w2 / 2 ^ 25) w3 39 12 omega omega (shifted w3 39 12 omega) in
+    (omega, omega, omega, omega, omega, omega)
+
+-- What a list holds where it was just written.
+pub same-elem : (l : List ℕ) (i v w : ℕ) → get_elem? (set l i v) i ≡ some w → w ≡ v
+same-elem [] i v w h = absurd (cc h)
+same-elem (x ∷ l) zero v w h = sym (cc h)
+same-elem (x ∷ l) (suc i) v w h = same-elem l i v w h

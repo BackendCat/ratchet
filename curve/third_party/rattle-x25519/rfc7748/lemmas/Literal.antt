@@ -1,0 +1,54 @@
+-- RFC 7748 §5's X25519 as the RFC writes it (`x25519`) is HACL*'s arrangement of it
+-- (`scalarmult`), for every scalar and u-coordinate of 32 bytes.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-le_right, bit_or-lt-two-pow
+from native.List use get_or, get_or-eq_default, length, length-set, set, take_of_length-le
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use decodeScalar, decodeScalar25519, nat_from_bytes_le, scalarmult, x25519
+from Rattle.rfc7748.specs.Lemmas.Ladder use x25519-of
+from Rattle.rfc7748.specs.Lemmas.Bytes use decodeU-is, encode-is, sum-nfb
+from Rattle.rfc7748.specs.Lemmas.Bits use nfb-bit
+from Rattle.rfc7748.specs.Lemmas.Clamp use byte0, byte-mid, byte31, clamp-254, clamp-low, clamp-mid
+
+length-D : (k : List ℕ) → length k ≡ 32 → length (decodeScalar k) ≡ 32
+length-D k h =
+    let k1 = set k 0 (bit_and (get_or k 0 0) 248) in
+    let k2 = set k1 31 (bit_and (get_or k1 31 0) 127) in
+    length-set k2 31 _ ∙ length-set k1 31 _ ∙ length-set k 0 _ ∙ h
+
+-- decodeScalar25519's bytes are bytes.
+bytes-D : (k : List ℕ) → length k ≡ 32 → ((i : ℕ) → get_or k i 0 < 256) → (i : ℕ) → get_or (decodeScalar k) i 0 < 256
+bytes-D k h hb i =
+    let cases : (i ≡ 0) ⊎ ((1 ≤ i) × (i ≤ 30)) ⊎ (i ≡ 31) ⊎ (32 ≤ i) = omega in
+    elim cases [
+      inl z ↦ rw (z, byte0 k h) (omega (bit_and-le_right (get_or k 0 0) 248))
+    | inr r ↦ elim r [
+        inl m ↦ rw (byte-mid k h i m.0 m.1) (hb i)
+      | inr r2 ↦ elim r2 [
+          inl t ↦ rw (t, byte31 k h) (omega (bit_or-lt-two-pow 7 (bit_and (get_or k 31 0) 127) 64 (omega (bit_and-le_right (get_or k 31 0) 127)) omega))
+        | inr big ↦ rw (get_or-eq_default (decodeScalar k) 0 {n = i} (omega (length-D k h))) omega
+        ]
+      ]
+    ]
+
+-- The scalar as a number is the number of its clamped bytes.
+K-is : (k : List ℕ) → length k ≡ 32 → decodeScalar25519 k ≡ nat_from_bytes_le (decodeScalar k)
+K-is k h = sum-nfb (decodeScalar k) 32 ∙ ap nat_from_bytes_le (take_of_length-le (decodeScalar k) {i = 32} (omega (length-D k h)))
+
+-- RFC 7748 §5's X25519, as the RFC writes it, is HACL*'s, for every scalar and u-coordinate of
+-- 32 bytes.
+pub x25519-is-scalarmult : (k u : List ℕ) → length k ≡ 32 → length u ≡ 32
+    → ((i : ℕ) → get_or k i 0 < 256) → ((i : ℕ) → get_or u i 0 < 256)
+    → x25519 k u ≡ scalarmult k u
+x25519-is-scalarmult k u hk hu bk bu =
+    let D = decodeScalar k in
+    let bit : (t : ℕ) → bit_and (decodeScalar25519 k / 2 ^ t) 1 ≡ _ =
+        λ t. ap (λ K. bit_and (K / 2 ^ t) 1) (K-is k hk) ∙ nfb-bit D t (bytes-D k hk bk) in
+    x25519-of k u (decodeU-is u hu bu)
+      (λ t a b. bit t ∙ clamp-mid k hk t a b)
+      (bit 254 ∙ clamp-254 k hk)
+      (bit 2 ∙ clamp-low k hk 2 omega) (bit 1 ∙ clamp-low k hk 1 omega) (bit 0 ∙ clamp-low k hk 0 omega)
+      encode-is

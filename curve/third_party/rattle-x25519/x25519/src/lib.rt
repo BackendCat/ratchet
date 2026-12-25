@@ -1,0 +1,18 @@
+//! X25519 (RFC 7748), ported from HACL*'s Curve25519_51 as Cryspen's libcrux ships it.
+//!
+//! - `scalarmult(out, scalar, point)`: X25519(scalar, point).
+//! - `secret_to_public(public, secret)`: X25519(secret, 9).
+//! - `ecdh(out, secret, public)`: X25519(secret, public); false exactly when that is all zero.
+//!
+//! Each is proved to compute the twin of HACL*'s F* specification, `rfc7748/specs/Rfc7748.antt`.
+//! These three are the library's whole interface: the modules that implement them are private.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod fstar;
+mod lowstar;
+mod bignum25519_51;
+mod curve25519_51;
+
+pub use curve25519_51::{ecdh, scalarmult, secret_to_public};

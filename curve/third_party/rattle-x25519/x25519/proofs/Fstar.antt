@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fstar ⦃this_target : ThisTarget⦄ where
+
+-- The value of fstar::uint64::gte_mask, from the facts of its body and the lemma of Masks.
+
+from Rattle.x25519.crate.needs use fstar-uint64-gte_mask-returns-goal
+from Rattle.x25519.crate.proofs.Masks use gte_mask-value
+
+pub fstar-uint64-gte_mask-returns {𝓁} : fstar-uint64-gte_mask-returns-goal {𝓁}
+fstar-uint64-gte_mask-returns known =
+    gte_mask-value known.args.a known.args.b known.x_xor_y.result known.wrapping_sub-x_sub_y.result
+      known.x_sub_y_xor_y.result known.q.result known.x_xor_q.result known.wrapping_shr-x_xor_q_.result
+      known.wrapping_sub.result known.ranges.a known.ranges.b known.x_xor_y.is
+      known.wrapping_sub-x_sub_y.ensures.value known.x_sub_y_xor_y.is known.q.is known.x_xor_q.is
+      known.wrapping_shr-x_xor_q_.ensures.value known.wrapping_sub.ensures.value

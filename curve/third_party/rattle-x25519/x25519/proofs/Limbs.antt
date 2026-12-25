@@ -1,0 +1,74 @@
+-- Reading the number that five limbs stand for, off a list: these lemmas cite no goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, length, set
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.x25519.specs.Field use as_nat4, as_nat5
+
+
+
+-- The number that five limbs read one by one stand for.
+pub as_nat5-of : (l : List ℕ) (a0 a1 a2 a3 a4 : ℕ)
+    → get_elem? l 0 ≡ some a0 → get_elem? l 1 ≡ some a1 → get_elem? l 2 ≡ some a2
+    → get_elem? l 3 ≡ some a3 → get_elem? l 4 ≡ some a4
+    → as_nat5 l ≡ a0 + 2 ^ 51 * a1 + 2 ^ 102 * a2 + 2 ^ 153 * a3 + 2 ^ 204 * a4
+as_nat5-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ l) a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 =
+    let q0 : x0 ≡ a0 = cc e0 in
+    let q1 : x1 ≡ a1 = cc e1 in
+    let q2 : x2 ≡ a2 = cc e2 in
+    let q3 : x3 ≡ a3 = cc e3 in
+    let q4 : x4 ≡ a4 = cc e4 in
+    rw (q0, q1, q2, q3, q4) refl
+as_nat5-of [] a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 = absurd (cc e0)
+as_nat5-of (x0 ∷ []) a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 = absurd (cc e1)
+as_nat5-of (x0 ∷ x1 ∷ []) a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 = absurd (cc e2)
+as_nat5-of (x0 ∷ x1 ∷ x2 ∷ []) a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 = absurd (cc e3)
+as_nat5-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) a0 a1 a2 a3 a4 e0 e1 e2 e3 e4 = absurd (cc e4)
+
+-- The number that five limbs written one by one stand for.
+pub as_nat5-set5 : (l : List ℕ) (v0 v1 v2 v3 v4 : ℕ) → length l ≡ 5
+    → as_nat5 (set (set (set (set (set l 0 v0) 1 v1) 2 v2) 3 v3) 4 v4)
+      ≡ v0 + 2 ^ 51 * v1 + 2 ^ 102 * v2 + 2 ^ 153 * v3 + 2 ^ 204 * v4
+as_nat5-set5 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ l) v0 v1 v2 v3 v4 h = refl
+as_nat5-set5 [] v0 v1 v2 v3 v4 h = absurd omega
+as_nat5-set5 (x0 ∷ []) v0 v1 v2 v3 v4 h = absurd omega
+as_nat5-set5 (x0 ∷ x1 ∷ []) v0 v1 v2 v3 v4 h = absurd omega
+as_nat5-set5 (x0 ∷ x1 ∷ x2 ∷ []) v0 v1 v2 v3 v4 h = absurd omega
+as_nat5-set5 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) v0 v1 v2 v3 v4 h = absurd omega
+
+-- The number that four words written one by one stand for.
+pub as_nat4-set4 : (l : List ℕ) (v0 v1 v2 v3 : ℕ) → length l ≡ 4
+    → as_nat4 (set (set (set (set l 0 v0) 1 v1) 2 v2) 3 v3) ≡ v0 + 2 ^ 64 * v1 + 2 ^ 128 * v2 + 2 ^ 192 * v3
+as_nat4-set4 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ l) v0 v1 v2 v3 h = refl
+as_nat4-set4 [] v0 v1 v2 v3 h = absurd omega
+as_nat4-set4 (x0 ∷ []) v0 v1 v2 v3 h = absurd omega
+as_nat4-set4 (x0 ∷ x1 ∷ []) v0 v1 v2 v3 h = absurd omega
+as_nat4-set4 (x0 ∷ x1 ∷ x2 ∷ []) v0 v1 v2 v3 h = absurd omega
+
+-- The number that four words read one by one stand for.
+pub as_nat4-of : (l : List ℕ) (w0 w1 w2 w3 : ℕ)
+    → get_elem? l 0 ≡ some w0 → get_elem? l 1 ≡ some w1 → get_elem? l 2 ≡ some w2 → get_elem? l 3 ≡ some w3
+    → as_nat4 l ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3
+as_nat4-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ l) w0 w1 w2 w3 e0 e1 e2 e3 =
+    let q0 : x0 ≡ w0 = cc e0 in
+    let q1 : x1 ≡ w1 = cc e1 in
+    let q2 : x2 ≡ w2 = cc e2 in
+    let q3 : x3 ≡ w3 = cc e3 in
+    rw (q0, q1, q2, q3) refl
+as_nat4-of [] w0 w1 w2 w3 e0 e1 e2 e3 = absurd (cc e0)
+as_nat4-of (x0 ∷ []) w0 w1 w2 w3 e0 e1 e2 e3 = absurd (cc e1)
+as_nat4-of (x0 ∷ x1 ∷ []) w0 w1 w2 w3 e0 e1 e2 e3 = absurd (cc e2)
+as_nat4-of (x0 ∷ x1 ∷ x2 ∷ []) w0 w1 w2 w3 e0 e1 e2 e3 = absurd (cc e3)
+
+-- Bytes, as Rattle's ranges give them, are below 256 at every index.
+pub bytes-of : (l : List ℕ) → ((index item : ℕ) → get_elem? l index ≡ some item → item < 2 ^ 8)
+    → (i : ℕ) → get_or l i 0 < 256
+bytes-of l items i =
+    let cases : (i < length l) ⊎ (length l ≤ i) = omega in
+    elim cases [
+      inl lt ↦ items i (get_or l i 0) (get_elem?-eq-get_or l 0 lt)
+    | inr ge ↦ rw (get_or-eq_default l 0 ge) omega
+    ]

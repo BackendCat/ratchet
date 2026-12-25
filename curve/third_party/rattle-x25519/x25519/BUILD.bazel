@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# X25519, ported from HACL*'s Curve25519_51 (as libcrux ships it), with its contracts
+# proved against the twin in //curve/third_party/rattle-x25519/rfc7748.
+rattle_library(
+    name = "x25519",
+    deps = [
+        "//curve/third_party/rattle-x25519/rfc7748",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

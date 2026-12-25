@@ -1,0 +1,69 @@
+-- cswap2 on lists of limbs: these lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-two-pow-sub-one, bit_and_comm, bit_xor-lt-two-pow, bit_xor-zero, bit_xor_cancel_left, bit_xor_cancel_right, bit_xor_comm, zero-bit_and
+from native.Bool use eqb
+from native.List use get_or, length, set
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A list of five numbers, written out.
+pub list5 : (l : List ℕ) → length l ≡ 5 → l ≡ [ get_or l 0 0, get_or l 1 0, get_or l 2 0, get_or l 3 0, get_or l 4 0 ]
+list5 [] h = absurd omega
+list5 (a ∷ []) h = absurd omega
+list5 (a ∷ b ∷ []) h = absurd omega
+list5 (a ∷ b ∷ c ∷ []) h = absurd omega
+list5 (a ∷ b ∷ c ∷ d ∷ []) h = absurd omega
+list5 (a ∷ b ∷ c ∷ d ∷ e ∷ []) h = refl
+list5 (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ l) h = absurd omega
+
+-- One limb of cswap2: with mask = 0 - b, both limbs stay if b is 0, and trade if b is 1.
+pub cswap-limb : (b mask x y d : ℕ) → b ≤ 1 → mask ≡ (0 + 2 ^ 64 - b) % 2 ^ 64 → x < 2 ^ 64 → y < 2 ^ 64
+    → d ≡ bit_and mask (bit_xor x y)
+    → (bit_xor x d ≡ cond (eqb b 1) y x) × (bit_xor y d ≡ cond (eqb b 1) x y)
+cswap-limb zero mask x y d hb hm hx hy hd =
+    let m0 : mask ≡ 0 = omega in
+    let d0 : d ≡ 0 = hd ∙ ap (λ k. bit_and k (bit_xor x y)) m0 ∙ zero-bit_and _ in
+    (ap (bit_xor x) d0 ∙ bit_xor-zero x, ap (bit_xor y) d0 ∙ bit_xor-zero y)
+cswap-limb (suc zero) mask x y d hb hm hx hy hd =
+    let m1 : mask ≡ 2 ^ 64 - 1 = omega in
+    let small : bit_xor x y < 2 ^ 64 = bit_xor-lt-two-pow 64 x y hx hy in
+    let dxy : d ≡ bit_xor x y =
+        hd ∙ ap (λ k. bit_and k (bit_xor x y)) m1 ∙ bit_and_comm _ _
+        ∙ bit_and-two-pow-sub-one 64 (bit_xor x y) ∙ mod-eq_of_lt small in
+    ( ap (bit_xor x) dxy ∙ bit_xor_cancel_left x y
+    , ap (bit_xor y) dxy ∙ ap (bit_xor y) (bit_xor_comm x y) ∙ bit_xor_cancel_left y x )
+cswap-limb (suc (suc b)) mask x y d hb hm hx hy hd = absurd omega
+
+choose5 : (c : Bool) (x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 : ℕ)
+    → [ cond c y0 x0, cond c y1 x1, cond c y2 x2, cond c y3 x3, cond c y4 x4 ]
+      ≡ cond c [ y0, y1, y2, y3, y4 ] [ x0, x1, x2, x3, x4 ]
+choose5 true x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 = refl
+choose5 false x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 = refl
+
+-- cswap2 on one half: the five limbs of l and m, each rewritten in place as the code does.
+pub cswap-list : (b mask x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 d0 d1 d2 d3 d4 : ℕ)
+    → b ≤ 1 → mask ≡ (0 + 2 ^ 64 - b) % 2 ^ 64
+    → x0 < 2 ^ 64 → x1 < 2 ^ 64 → x2 < 2 ^ 64 → x3 < 2 ^ 64 → x4 < 2 ^ 64
+    → y0 < 2 ^ 64 → y1 < 2 ^ 64 → y2 < 2 ^ 64 → y3 < 2 ^ 64 → y4 < 2 ^ 64
+    → d0 ≡ bit_and mask (bit_xor x0 y0) → d1 ≡ bit_and mask (bit_xor x1 y1) → d2 ≡ bit_and mask (bit_xor x2 y2)
+    → d3 ≡ bit_and mask (bit_xor x3 y3) → d4 ≡ bit_and mask (bit_xor x4 y4)
+    → (set (set (set (set (set [ x0, x1, x2, x3, x4 ] 0 (bit_xor x0 d0)) 1 (bit_xor x1 d1)) 2 (bit_xor x2 d2)) 3 (bit_xor x3 d3)) 4 (bit_xor x4 d4)
+        ≡ cond (eqb b 1) [ y0, y1, y2, y3, y4 ] [ x0, x1, x2, x3, x4 ])
+    × (set (set (set (set (set [ y0, y1, y2, y3, y4 ] 0 (bit_xor y0 d0)) 1 (bit_xor y1 d1)) 2 (bit_xor y2 d2)) 3 (bit_xor y3 d3)) 4 (bit_xor y4 d4)
+        ≡ cond (eqb b 1) [ x0, x1, x2, x3, x4 ] [ y0, y1, y2, y3, y4 ])
+cswap-list b mask x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 d0 d1 d2 d3 d4 hb hm hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4 e0 e1 e2 e3 e4 =
+    let c0 = cswap-limb b mask x0 y0 d0 hb hm hx0 hy0 e0 in
+    let c1 = cswap-limb b mask x1 y1 d1 hb hm hx1 hy1 e1 in
+    let c2 = cswap-limb b mask x2 y2 d2 hb hm hx2 hy2 e2 in
+    let c3 = cswap-limb b mask x3 y3 d3 hb hm hx3 hy3 e3 in
+    let c4 = cswap-limb b mask x4 y4 d4 hb hm hx4 hy4 e4 in
+    ( rw (c0.0, c1.0, c2.0, c3.0, c4.0) (choose5 (eqb b 1) x0 x1 x2 x3 x4 y0 y1 y2 y3 y4)
+    , rw (c0.1, c1.1, c2.1, c3.1, c4.1) (choose5 (eqb b 1) y0 y1 y2 y3 y4 x0 x1 x2 x3 x4) )
+
+pub cond-pair : (c : Bool) (a b a' b' : List ℕ)
+    → ◌≡◌ {A = List ℕ × List ℕ} (cond c a a', cond c b b') (cond c (a, b) (a', b'))
+cond-pair true a b a' b' = refl
+cond-pair false a b a' b' = refl

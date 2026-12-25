@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.x25519.crate.given use
+    curve25519_51-ecdh-given, curve25519_51-fsquare_times-given, curve25519_51-montgomery_ladder-given
+from Rattle.x25519.specs.Bytes use all_zero
+from native.List use get_or, length, take
+from std.Bool use cond
+from Rattle.x25519.specs.Field use feval, feval2, fits5
+from Rattle.x25519.specs.Ladder use ladder_start
+from Rattle.rfc7748.specs.Rfc7748 use ladder_step, prime, repeati
+from RattleGenerated.Prelude use ◌%◌, ◌+◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- Each squaring keeps the limbs within (1, 2, 1, 1, 1).
+abbrev pub curve25519_51-fsquare_times {𝓁} : curve25519_51-fsquare_times-given {𝓁, _}
+curve25519_51-fsquare_times = record {
+  loop-_i = λ now. fits5 now.o.old 1 2 1 1 1
+    × (feval now.o.old ≡ feval now.args.inp.now ^ (2 ^ (now._i + 1)) % prime);
+}
+
+-- The two points keep their limbs within (1, 2, 1, 1, 1), and swap is a bit.
+abbrev pub curve25519_51-montgomery_ladder {𝓁} : curve25519_51-montgomery_ladder-given {𝓁, _}
+curve25519_51-montgomery_ladder = record {
+  loop-i = λ now. fits5 now.nq.0 1 2 1 1 1 × fits5 now.nq.1 1 2 1 1 1
+    × fits5 now.nq_p1.0 1 2 1 1 1 × fits5 now.nq_p1.1 1 2 1 1 1 × (now.swap ≤ 1)
+    × ((feval2 now.nq, feval2 now.nq_p1, now.swap)
+       ≡ repeati now.i (ladder_step now.key.now (feval now.init.now.0, 1)) (ladder_start (feval now.init.now.0)));
+}
+
+-- res[0] is all ones while the bytes read so far are 0, and 0 once one is not.
+abbrev pub curve25519_51-ecdh {𝓁} : curve25519_51-ecdh-given {𝓁, _}
+curve25519_51-ecdh = record {
+  loop-i = λ now. (length now.res ≡ 1) × (get_or now.res 0 0 ≡ cond (all_zero (take now.i now.out.old)) 255 0);
+}

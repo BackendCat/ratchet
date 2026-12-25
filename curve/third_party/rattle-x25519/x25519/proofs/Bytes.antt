@@ -1,0 +1,86 @@
+-- Bytes and the numbers that they stand for: these lemmas cite no goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use drop, drop-drop, drop_of_length-le, length, take
+from native.Nat use add-mul-div_left, add-mul-mod_self_left, div-lt_iff_lt-mul, pow-suc, mul_assoc, mul_comm
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use nat_from_bytes_le, nat_to_bytes_le
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+
+-- Rattle's byte orders are the twin's.
+pub little_endian-is : (n x : ℕ) → little_endian n x ≡ nat_to_bytes_le n x
+little_endian-is zero x = refl
+little_endian-is (suc n) x = ap (λ t. x % 256 ∷ t) (little_endian-is n (x / 256))
+
+pub of_little_endian-is : (l : List ℕ) → of_little_endian l ≡ nat_from_bytes_le l
+of_little_endian-is [] = refl
+of_little_endian-is (b ∷ l) = ap (λ t. b + 256 * t) (of_little_endian-is l)
+
+-- Bytes of a + 256^m b are m bytes of a, then those of b.
+pub to_bytes-append : (m n a b : ℕ) → a < 256 ^ m
+    → nat_to_bytes_le (m + n) (a + 256 ^ m * b) ≡ nat_to_bytes_le m a ++ nat_to_bytes_le n b
+to_bytes-append zero n a b h =
+    let e1 : 0 + n ≡ n = omega in
+    let e2 : a + 256 ^ 0 * b ≡ b = omega in
+    ap₂ nat_to_bytes_le e1 e2
+to_bytes-append (suc m) n a b h =
+    let k = 256 ^ m * b in
+    let e256 : 256 ^ suc m * b ≡ 256 * k = rw pow-suc omega in
+    let es : suc m + n ≡ suc (m + n) = omega in
+    let h' : a < 256 ^ m * 256 = rw pow-suc at h in
+    let lt : a / 256 < 256 ^ m = (div-lt_iff_lt-mul {k = 256} {x = a} {y = 256 ^ m} omega).1 h' in
+    rw (es, e256)
+      (ap₂ (λ x t. x ∷ t) (add-mul-mod_self_left a 256 k)
+        (ap (nat_to_bytes_le (m + n)) (add-mul-div_left a k {y = 256} omega) ∙ to_bytes-append m n (a / 256) b lt))
+
+-- The number of l1 ++ l2.
+pub from_bytes-append : (l1 l2 : List ℕ)
+    → nat_from_bytes_le (l1 ++ l2) ≡ nat_from_bytes_le l1 + 256 ^ length l1 * nat_from_bytes_le l2
+from_bytes-append [] l2 = omega
+from_bytes-append (b ∷ l1) l2 = rw (from_bytes-append l1 l2, pow-suc) omega
+
+-- Four words, low first, are the bytes of their number.
+pub words-to-bytes : (w0 w1 w2 w3 : ℕ) → w0 < 2 ^ 64 → w1 < 2 ^ 64 → w2 < 2 ^ 64 → w3 < 2 ^ 64
+    → nat_to_bytes_le 32 (w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3)
+      ≡ little_endian 8 w0 ++ (little_endian 8 w1 ++ (little_endian 8 w2 ++ little_endian 8 w3))
+words-to-bytes w0 w1 w2 w3 h0 h1 h2 h3 =
+    let e : w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 ≡ w0 + 256 ^ 8 * (w1 + 256 ^ 8 * (w2 + 256 ^ 8 * w3)) = omega in
+    let a3 = to_bytes-append 8 8 w2 w3 omega in
+    let a2 = to_bytes-append 8 16 w1 (w2 + 256 ^ 8 * w3) omega in
+    let a1 = to_bytes-append 8 24 w0 (w1 + 256 ^ 8 * (w2 + 256 ^ 8 * w3)) omega in
+    ap (nat_to_bytes_le 32) e ∙ a1 ∙ ap (λ t. nat_to_bytes_le 8 w0 ++ t) (a2 ∙ ap (λ t. nat_to_bytes_le 8 w1 ++ t) a3)
+
+-- Four stores of 8 bytes, at 0, 8, 16 and 24, as encode_point makes them through
+-- `&mut o[k..]`: each lends the bytes from k on (P, N), and the whole is then the bytes
+-- before k and those lent.
+pub stores4 : (W0 W1 W2 W3 W4 P0 P1 P2 P3 N0 N1 N2 N3 : List ℕ) (w0 w1 w2 w3 : ℕ) → length W0 ≡ 32
+    → P0 ≡ drop 0 W0 → W1 ≡ take 0 W0 ++ N0 → N0 ≡ little_endian 8 w0 ++ drop 8 P0
+    → P1 ≡ drop 8 W1 → W2 ≡ take 8 W1 ++ N1 → N1 ≡ little_endian 8 w1 ++ drop 8 P1
+    → P2 ≡ drop 16 W2 → W3 ≡ take 16 W2 ++ N2 → N2 ≡ little_endian 8 w2 ++ drop 8 P2
+    → P3 ≡ drop 24 W3 → W4 ≡ take 24 W3 ++ N3 → N3 ≡ little_endian 8 w3 ++ drop 8 P3
+    → W4 ≡ little_endian 8 w0 ++ (little_endian 8 w1 ++ (little_endian 8 w2 ++ little_endian 8 w3))
+stores4 W0 W1 W2 W3 W4 P0 P1 P2 P3 N0 N1 N2 N3 w0 w1 w2 w3 hl p0 e1 n0 p1 e2 n1 p2 e3 n2 p3 e4 n3 =
+    let tail : drop 8 (drop 8 (drop 8 (drop 8 W0))) ≡ [] =
+        rw (drop-drop, drop-drop, drop-drop) (drop_of_length-le W0 {i = 8 + 8 + 8 + 8} omega) in
+    rw (e4, n3, p3, e3, n2, p2, e2, n1, p1, e1, n0, p0, tail) refl
+
+-- The number of a byte string is that of its first n bytes, plus 256^n times that of the rest.
+pub from_bytes-split : (n : ℕ) (l : List ℕ)
+    → nat_from_bytes_le l ≡ nat_from_bytes_le (take n l) + 256 ^ n * nat_from_bytes_le (drop n l)
+from_bytes-split zero l = omega
+from_bytes-split (suc n) [] = omega
+from_bytes-split (suc n) (b ∷ l) = rw (from_bytes-split n l, pow-suc) omega
+
+-- 32 bytes as four little-endian words of 8.
+pub from_bytes-32 : (l : List ℕ) → length l ≡ 32
+    → nat_from_bytes_le l
+      ≡ of_little_endian (take 8 (drop 0 l)) + 2 ^ 64 * of_little_endian (take 8 (drop 8 l))
+        + 2 ^ 128 * of_little_endian (take 8 (drop 16 l)) + 2 ^ 192 * of_little_endian (take 8 (drop 24 l))
+from_bytes-32 l h =
+    let s0 = from_bytes-split 8 l in
+    let s1 = rw drop-drop at (from_bytes-split 8 (drop 8 l)) in
+    let s2 = rw drop-drop at (from_bytes-split 8 (drop 16 l)) in
+    let s3 = rw drop-drop at (from_bytes-split 8 (drop 24 l)) in
+    let end : drop 32 l ≡ [] = drop_of_length-le l {i = 32} omega in
+    rw (of_little_endian-is, of_little_endian-is, of_little_endian-is, of_little_endian-is) (omega (s0, s1, s2, s3, ap nat_from_bytes_le end))

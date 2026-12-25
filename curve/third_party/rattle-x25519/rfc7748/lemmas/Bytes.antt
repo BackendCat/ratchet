@@ -1,0 +1,82 @@
+-- RFC 7748's byte strings as F*'s: decodeLittleEndian is nat_from_bytes_le, decodeUCoordinate
+-- in GF(p) is decodePoint, and encodeUCoordinate is nat_to_bytes_le 32.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use drop, drop-eq-get_or-cons, drop-set-add, drop_of_length-le, get_or, length, length-set, length-take_of_le, set, take, take-nil, take-set_of_le, take_of_length-le
+from native.Nat use div-div-eq-div-mul, div-one, mod-eq_of_lt, pow-add, pow-suc
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use decodePoint, decodeUCoordinate, encodeUCoordinate, nat_from_bytes_le, nat_to_bytes_le, prime, range_from, sum_below
+
+-- Byte i of the RFC's encoding is byte i of F*'s.
+enc-gen : (n k x : ℕ) → map (λ i. bit_and (x / 2 ^ (8 * i)) 255) (range_from k n) ≡ nat_to_bytes_le n (x / 2 ^ (8 * k))
+enc-gen zero k x = refl
+enc-gen (suc n) k x =
+    let step : x / 2 ^ (8 * k) / 256 ≡ x / 2 ^ (8 * suc k) =
+        div-div-eq-div-mul x (2 ^ (8 * k)) 256 ∙ ap (λ d. x / d) (sym (pow-add 2 (8 * k) 8) ∙ ap (λ e. 2 ^ e) (omega)) in
+    ap₂ (λ h t. h ∷ t) (bit_and-two-pow-sub-one 8 (x / 2 ^ (8 * k)))
+      (enc-gen n (suc k) x ∙ ap (nat_to_bytes_le n) (sym step))
+
+pub encode-is : (v : ℕ) → v < prime → encodeUCoordinate v ≡ nat_to_bytes_le 32 v
+encode-is v h = rw (mod-eq_of_lt h) (enc-gen 32 0 v ∙ ap (nat_to_bytes_le 32) (div-one v))
+
+-- One more byte of a string's number.
+nfb-take-suc : (v : List ℕ) (n : ℕ) → nat_from_bytes_le (take (suc n) v) ≡ nat_from_bytes_le (take n v) + 2 ^ (8 * n) * get_or v n 0
+nfb-take-suc [] n = rw (take-nil {A = ℕ} (suc n), take-nil {A = ℕ} n) omega
+nfb-take-suc (x ∷ v) zero = omega
+nfb-take-suc (x ∷ v) (suc m) =
+    let p : 2 ^ (8 * suc m) ≡ 2 ^ (8 * m) * 256 = ap (λ e. 2 ^ e) (omega) ∙ pow-add 2 (8 * m) 8 in
+    rw (nfb-take-suc v m, p) omega
+
+-- The RFC's decodeLittleEndian, a sum, is F*'s nat_from_bytes_le of the first n bytes.
+pub sum-nfb : (v : List ℕ) (n : ℕ) → sum_below n (λ i. get_or v i 0 * 2 ^ (8 * i)) ≡ nat_from_bytes_le (take n v)
+sum-nfb v zero = refl
+sum-nfb v (suc n) = rw (sum-nfb v n, nfb-take-suc v n) omega
+
+-- The number of a string of bytes is below 256^length.
+pub nfb-lt : (l : List ℕ) → ((i : ℕ) → get_or l i 0 < 256) → nat_from_bytes_le l < 256 ^ length l
+nfb-lt [] h = omega
+nfb-lt (b ∷ l) h =
+    let ih = nfb-lt l (λ i. h (suc i)) in
+    let b0 = h 0 in
+    rw pow-suc omega
+
+-- The number of a string of bytes is that of its first n bytes, plus 256^n times the rest's.
+pub from_bytes-split : (n : ℕ) (l : List ℕ)
+    → nat_from_bytes_le l ≡ nat_from_bytes_le (take n l) + 256 ^ n * nat_from_bytes_le (drop n l)
+from_bytes-split zero l = omega
+from_bytes-split (suc n) [] = omega
+from_bytes-split (suc n) (b ∷ l) = rw (from_bytes-split n l, pow-suc) omega
+
+-- A prefix of bytes is bytes.
+bytes-take : (n : ℕ) (l : List ℕ) → ((i : ℕ) → get_or l i 0 < 256) → (i : ℕ) → get_or (take n l) i 0 < 256
+bytes-take zero l h i = omega
+bytes-take (suc n) [] h i = omega
+bytes-take (suc n) (b ∷ l) h zero = h 0
+bytes-take (suc n) (b ∷ l) h (suc i) = bytes-take n l (λ j. h (suc j)) i
+
+-- RFC 7748's decodeUCoordinate, as an element of GF(p), is F*'s decodePoint.
+pub decodeU-is : (u : List ℕ) → length u ≡ 32 → ((i : ℕ) → get_or u i 0 < 256)
+    → decodeUCoordinate u % prime ≡ decodePoint u
+decodeU-is u hl hb =
+    let u31 = get_or u 31 0 in
+    let m = bit_and u31 127 in
+    let v = set u 31 m in
+    let lv : length v ≡ 32 = length-set u 31 m ∙ hl in
+    let d1 : decodeUCoordinate u ≡ nat_from_bytes_le v =
+        sum-nfb v 32 ∙ ap nat_from_bytes_le (take_of_length-le v {i = 32} omega) in
+    let t31 : take 31 v ≡ take 31 u = take-set_of_le 31 u 31 m omega in
+    let du : drop 31 u ≡ [ u31 ] =
+        drop-eq-get_or-cons u 31 0 omega ∙ ap (λ r. u31 ∷ r) (drop_of_length-le u {i = 32} omega) in
+    let dv : drop 31 v ≡ [ m ] = drop-set-add 31 u 0 m ∙ ap (λ r. set r 0 m) du in
+    let mm : m ≡ u31 % 128 = bit_and-two-pow-sub-one 7 u31 in
+    let T = nat_from_bytes_le (take 31 u) in
+    let lt : length (take 31 u) ≡ 31 = length-take_of_le 31 u omega in
+    let hT : T < 256 ^ 31 = rw lt at (nfb-lt (take 31 u) (bytes-take 31 u hb)) in
+    let b31 : u31 < 256 = hb 31 in
+    let ev : nat_from_bytes_le v ≡ T + 256 ^ 31 * (u31 % 128) =
+        from_bytes-split 31 v ∙ rw (t31, dv, mm) omega in
+    let eu : nat_from_bytes_le u ≡ T + 256 ^ 31 * u31 = from_bytes-split 31 u ∙ rw du omega in
+    let low : T + 256 ^ 31 * (u31 % 128) ≡ (T + 256 ^ 31 * u31) % 2 ^ 255 = omega in
+    ap (λ x. x % prime) (d1 ∙ ev ∙ low ∙ ap (λ x. x % 2 ^ 255) (sym eu))

@@ -1,0 +1,103 @@
+// Ported from Cryspen's libcrux, crates/utils/hacl-rs/src/fstar/uint128.rs, fstar/uint64.rs
+// and fstar/uint8.rs (libcrux ba253df469d8), helpers of the Rust that KaRaMeL generated from
+// HACL*. Copyright the HACL* and libcrux authors. Licensed under the Apache License,
+// Version 2.0. Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! The helpers of `fstar::uint128`, `fstar::uint64` and `fstar::uint8` that the X25519 code
+//! calls. The additions of `uint128` are checked, and `uint128_to_uint64` truncates by a mask
+//! (docs/PORTING.md).
+
+pub mod uint128 {
+    pub type uint128 = u128;
+
+    #[inline(always)]
+    pub fn add(x: uint128, y: uint128) -> uint128
+        requires { x + y < 2 ^ 128 }
+        ensures { result ≡ x + y }
+    {
+        x + y
+    }
+
+    #[inline(always)]
+    pub fn shift_right(x: uint128, y: u32) -> uint128
+        requires { y < 128 }
+        ensures { result ≡ x / 2 ^ y }
+    {
+        x >> y
+    }
+
+    #[inline(always)]
+    pub fn uint64_to_uint128(x: u64) -> uint128
+        ensures { result ≡ x }
+    {
+        x as u128
+    }
+
+    /// The low 64 bits.
+    #[inline(always)]
+    pub fn uint128_to_uint64(x: uint128) -> u64
+        ensures { result ≡ x % 2 ^ 64 }
+    {
+        (x & 0xffff_ffff_ffff_ffff) as u64
+    }
+
+    #[inline(always)]
+    pub fn mul_wide(x: u64, y: u64) -> uint128
+        ensures { result ≡ x * y }
+    {
+        (x as u128) * (y as u128)
+    }
+}
+
+pub mod uint64 {
+    /// All ones if a = b, and 0 if not, with no branch.
+    // libcrux's comment, about its Rust build: "Not inlined, so that LLVM cannot turn the mask
+    // back into a comparison and a branch." Rattle has its own backend, and claims nothing
+    // about timing.
+    #[inline(never)]
+    pub fn eq_mask(a: u64, b: u64) -> u64
+        ensures { result ≡ cond (eqb a b) (2 ^ 64 - 1) 0 }
+    {
+        let x = a ^ b;
+        let minus_x = (!x).wrapping_add(1u64);
+        let x_or_minus_x = x | minus_x;
+        let xnx = x_or_minus_x.wrapping_shr(63);
+        xnx.wrapping_sub(1u64)
+    }
+
+    /// All ones if a ≥ b, and 0 if not, with no branch.
+    // libcrux's comment, about its Rust build: "Not inlined, so that LLVM cannot turn the mask
+    // back into a comparison and a branch." Rattle has its own backend, and claims nothing
+    // about timing.
+    #[inline(never)]
+    pub fn gte_mask(a: u64, b: u64) -> u64
+        ensures { result ≡ cond (leb b a) (2 ^ 64 - 1) 0 }
+    {
+        let x = a;
+        let y = b;
+        let x_xor_y = x ^ y;
+        let x_sub_y = x.wrapping_sub(y);
+        let x_sub_y_xor_y = x_sub_y ^ y;
+        let q = x_xor_y | x_sub_y_xor_y;
+        let x_xor_q = x ^ q;
+        let x_xor_q_ = x_xor_q.wrapping_shr(63);
+        x_xor_q_.wrapping_sub(1u64)
+    }
+}
+
+pub mod uint8 {
+    /// All ones if a = b, and 0 if not, with no branch.
+    // libcrux's comment, about its Rust build: "Not inlined, so that LLVM cannot turn the mask
+    // back into a comparison and a branch." Rattle has its own backend, and claims nothing
+    // about timing.
+    #[inline(never)]
+    pub fn eq_mask(a: u8, b: u8) -> u8
+        ensures { result ≡ cond (eqb a b) 255 0 }
+    {
+        let x = a ^ b;
+        let minus_x = (!x).wrapping_add(1u8);
+        let x_or_minus_x = x | minus_x;
+        let xnx = x_or_minus_x.wrapping_shr(7);
+        xnx.wrapping_sub(1u8)
+    }
+}

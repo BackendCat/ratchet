@@ -1,0 +1,169 @@
+-- RFC 7748 §5's loop, step by step, is HACL*'s ladder: one step of the RFC's loop is a
+-- ladder_step, its steps from t = 253 down to 3 are HACL*'s repeati, and its last three steps,
+-- with the scalar's bits 0, are three doublings. These lemmas cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_xor-zero
+from native.Bool use eqb
+from native.Nat use add_comm, mod-lt, mul_comm
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use
+    LadderState, ProjPoint, RfcState, a24, add_and_double, cswap, cswap2, double, fadd, fmul, fsub,
+    rfc_loop, rfc_step, prime, ith_bit, ladder_step, repeati, x25519, scalarmult, decodeUCoordinate,
+    decodePoint, decodeScalar25519, encodeUCoordinate, nat_to_bytes_le, one_elem, zero_elem, fpow, fdiv,
+    montgomery_ladder, encodePoint
+
+pub fmul-comm : (a b : ℕ) → fmul a b ≡ fmul b a
+fmul-comm a b = ap (λ x. x % prime) (mul_comm a b)
+
+pub fadd-comm : (a b : ℕ) → fadd a b ≡ fadd b a
+fadd-comm a b = ap (λ x. x % prime) (add_comm a b)
+
+-- HACL*'s ladder_step, for a given bit.
+pub fstep : ℕ → ProjPoint → LadderState → LadderState
+fstep b q s =
+    let sw = bit_xor s.2 b in
+    let p = cswap2 sw s.0 s.1 in
+    let r = add_and_double q p.0 p.1 in
+    (r.0, r.1, b)
+
+-- The RFC's five variables as HACL*'s two points and swap.
+pub conv : RfcState → LadderState
+conv s = ((s.0, s.1), (s.2, s.3), s.4)
+
+-- The RFC's loop body is add_and_double, up to the order of two products and a sum.
+body : (x1 x2 z2 x3 z3 b : ℕ)
+    → let A = fadd x2 z2 in let AA = fmul A A in let B = fsub x2 z2 in let BB = fmul B B in
+      let E = fsub AA BB in let C = fadd x3 z3 in let D = fsub x3 z3 in
+      let DA = fmul D A in let CB = fmul C B in
+      ◌≡◌ {A = LadderState}
+        ((fmul AA BB, fmul E (fadd AA (fmul a24 E))), (fmul (fadd DA CB) (fadd DA CB), fmul x1 (fmul (fsub DA CB) (fsub DA CB))), b)
+        (let r = add_and_double (x1, 1) (x2, z2) (x3, z3) in (r.0, r.1, b))
+body x1 x2 z2 x3 z3 b =
+    let A = fadd x2 z2 in let AA = fmul A A in let B = fsub x2 z2 in let BB = fmul B B in
+    let E = fsub AA BB in let C = fadd x3 z3 in let D = fsub x3 z3 in
+    let DA = fmul D A in let CB = fmul C B in
+    let W = fmul (fsub DA CB) (fsub DA CB) in
+    let X = fmul (fadd DA CB) (fadd DA CB) in
+    let e1 : fadd AA (fmul a24 E) ≡ fadd (fmul E 121665) AA =
+        fadd-comm AA (fmul a24 E) ∙ ap (λ y. fadd y AA) (fmul-comm a24 E) in
+    let mk : ℕ → ℕ → LadderState = λ u v. ((fmul AA BB, fmul E u), (X, v), b) in
+    ap₂ mk e1 (fmul-comm x1 W)
+
+-- One step of the RFC's loop is one step of HACL*'s, with the bit k_t.
+pub step-conv : (k x1 t : ℕ) (s : RfcState)
+    → conv (rfc_step k x1 t s) ≡ fstep (bit_and (k / 2 ^ t) 1) (x1, 1) (conv s)
+unfolding conv fstep
+step-conv k x1 t s = go (eqb (bit_xor s.4 (bit_and (k / 2 ^ t) 1)) 1) refl
+  where
+    go : (c : Bool) → eqb (bit_xor s.4 (bit_and (k / 2 ^ t) 1)) 1 ≡ c
+        → conv (rfc_step k x1 t s) ≡ fstep (bit_and (k / 2 ^ t) 1) (x1, 1) (conv s)
+    go true e = rw e (body x1 s.2 s.3 s.0 s.1 (bit_and (k / 2 ^ t) 1))
+    go false e = rw e (body x1 s.0 s.1 s.2 s.3 (bit_and (k / 2 ^ t) 1))
+
+-- The steps t = n + m − 1 down to m, and no further.
+pub rfc_seg : ℕ → ℕ → ℕ → ℕ → RfcState → RfcState
+rfc_seg k x1 zero m s = s
+rfc_seg k x1 (suc n) m s = rfc_seg k x1 n m (rfc_step k x1 (n + m) s)
+
+-- The loop from n + m is the steps down to m, then the loop from m.
+pub loop-split : (k x1 n m : ℕ) (s : RfcState) → rfc_loop k x1 (n + m) s ≡ rfc_loop k x1 m (rfc_seg k x1 n m s)
+unfolding rfc_seg
+loop-split k x1 zero m s = let e : 0 + m ≡ m = omega in ap (λ t. rfc_loop k x1 t s) e
+loop-split k x1 (suc n) m s =
+    let e : suc n + m ≡ suc (n + m) = omega in
+    ap (λ t. rfc_loop k x1 t s) e ∙ loop-split k x1 n m (rfc_step k x1 (n + m) s)
+
+-- The last of a run of steps is the one at m.
+pub seg-last : (k x1 n m : ℕ) (s : RfcState) → rfc_seg k x1 (suc n) m s ≡ rfc_step k x1 m (rfc_seg k x1 n (suc m) s)
+unfolding rfc_seg
+seg-last k x1 zero m s = let e : 0 + m ≡ m = omega in ap (λ t. rfc_step k x1 t s) e
+seg-last k x1 (suc n) m s =
+    let e : suc n + m ≡ n + suc m = omega in
+    seg-last k x1 n m (rfc_step k x1 (suc n + m) s) ∙ ap (λ t. rfc_step k x1 m (rfc_seg k x1 n (suc m) (rfc_step k x1 t s))) e
+
+-- HACL*'s ladder_step is fstep at the scalar's bit 253 − i.
+ladder_step-is : (k : List ℕ) (q : ProjPoint) (i : ℕ) (s : LadderState) → ladder_step k q i s ≡ fstep (ith_bit k (253 - i)) q s
+unfolding fstep
+ladder_step-is k q i s = refl
+
+-- The 251 steps from t = 253 down to 3 are HACL*'s repeati, given the scalar's bits there.
+pub middle : (K : ℕ) (k : List ℕ) (x1 : ℕ)
+    → ((t : ℕ) → 3 ≤ t → t ≤ 253 → bit_and (K / 2 ^ t) 1 ≡ ith_bit k t)
+    → (j : ℕ) (s : RfcState) → j ≤ 251
+    → conv (rfc_seg K x1 j (254 - j) s) ≡ repeati j (ladder_step k (x1, 1)) (conv s)
+unfolding rfc_seg
+middle K k x1 hb zero s h = refl
+middle K k x1 hb (suc j) s h =
+    let e1 : suc (254 - suc j) ≡ 254 - j = omega in
+    let e2 : 254 - suc j ≡ 253 - j = omega in
+    ap conv (seg-last K x1 j (254 - suc j) s)
+    ∙ ap (λ m. conv (rfc_step K x1 (254 - suc j) (rfc_seg K x1 j m s))) e1
+    ∙ step-conv K x1 (254 - suc j) (rfc_seg K x1 j (254 - j) s)
+    ∙ ap (λ b. fstep b (x1, 1) (conv (rfc_seg K x1 j (254 - j) s))) (hb (254 - suc j) omega omega ∙ ap (ith_bit k) e2)
+    ∙ ap (fstep (ith_bit k (253 - j)) (x1, 1)) (middle K k x1 hb j s omega)
+    ∙ sym (ladder_step-is k (x1, 1) j (repeati j (ladder_step k (x1, 1)) (conv s)))
+
+-- A step with bit 0 from a state whose swap is w doubles (x_2 : z_2) after swapping by w, and
+-- leaves swap 0.
+step0 : (K x1 t : ℕ) (s : RfcState) → bit_and (K / 2 ^ t) 1 ≡ 0
+    → ◌≡◌ {A = ProjPoint} ((rfc_step K x1 t s).0, (rfc_step K x1 t s).1) (double (cswap2 s.4 (s.0, s.1) (s.2, s.3)).0)
+      × ((rfc_step K x1 t s).4 ≡ 0)
+unfolding conv fstep
+step0 K x1 t s h =
+    let c = step-conv K x1 t s in
+    (ap (λ x. x.0) c ∙ rw (h, bit_xor-zero) refl, h)
+
+-- The last three steps, t = 2, 1 and 0, with the scalar's bits there 0, and the final swap.
+pub tail : (K x1 : ℕ) (s : RfcState)
+    → bit_and (K / 2 ^ 2) 1 ≡ 0 → bit_and (K / 2 ^ 1) 1 ≡ 0 → bit_and (K / 2 ^ 0) 1 ≡ 0
+    → ◌≡◌ {A = ProjPoint}
+        ((cswap (rfc_loop K x1 3 s).4 (rfc_loop K x1 3 s).0 (rfc_loop K x1 3 s).2).0,
+         (cswap (rfc_loop K x1 3 s).4 (rfc_loop K x1 3 s).1 (rfc_loop K x1 3 s).3).0)
+        (double (double (double (cswap2 s.4 (s.0, s.1) (s.2, s.3)).0)))
+tail K x1 s h2 h1 h0 =
+    let S2 = rfc_step K x1 2 s in
+    let S1 = rfc_step K x1 1 S2 in
+    let a2 = step0 K x1 2 s h2 in
+    let a1 = step0 K x1 1 S2 h1 in
+    let a0 = step0 K x1 0 S1 h0 in
+    let S0 = rfc_step K x1 0 S1 in
+    let L0 : ◌≡◌ {A = ProjPoint} ((cswap S0.4 S0.0 S0.2).0, (cswap S0.4 S0.1 S0.3).0) (S0.0, S0.1) = rw a0.1 refl in
+    let e1 : ◌≡◌ {A = ProjPoint} (cswap2 S1.4 (S1.0, S1.1) (S1.2, S1.3)).0 (S1.0, S1.1) = rw a1.1 refl in
+    let e2 : ◌≡◌ {A = ProjPoint} (cswap2 S2.4 (S2.0, S2.1) (S2.2, S2.3)).0 (S2.0, S2.1) = rw a2.1 refl in
+    L0 ∙ a0.0 ∙ ap double (e1 ∙ a1.0 ∙ ap double (e2 ∙ a2.0))
+
+-- The RFC's X25519 is HACL*'s, given what decoding the point and the scalar, and encoding the
+-- result, come to.
+pub x25519-of : (k u : List ℕ)
+    → decodeUCoordinate u % prime ≡ decodePoint u
+    → ((t : ℕ) → 3 ≤ t → t ≤ 253 → bit_and (decodeScalar25519 k / 2 ^ t) 1 ≡ ith_bit k t)
+    → bit_and (decodeScalar25519 k / 2 ^ 254) 1 ≡ 1
+    → bit_and (decodeScalar25519 k / 2 ^ 2) 1 ≡ 0 → bit_and (decodeScalar25519 k / 2 ^ 1) 1 ≡ 0
+    → bit_and (decodeScalar25519 k / 2 ^ 0) 1 ≡ 0
+    → ((v : ℕ) → v < prime → encodeUCoordinate v ≡ nat_to_bytes_le 32 v)
+    → x25519 k u ≡ scalarmult k u
+unfolding x25519 scalarmult conv rfc_seg fstep
+x25519-of k u hu hmid h254 h2 h1 h0 henc =
+    let K = decodeScalar25519 k in
+    let x1 = decodeUCoordinate u % prime in
+    let start : RfcState = (one_elem, zero_elem, x1, one_elem, 0) in
+    let S1 = rfc_step K x1 254 start in
+    let S2 = rfc_seg K x1 251 3 S1 in
+    let f = ladder_step k (x1, 1) in
+    let e1 : conv S1 ≡ fstep 1 (x1, 1) (conv start) =
+        step-conv K x1 254 start ∙ ap (λ b. fstep b (x1, 1) (conv start)) h254 in
+    let e3 : conv S2 ≡ repeati 251 f (fstep 1 (x1, 1) (conv start)) =
+        middle K k x1 hmid 251 S1 omega ∙ ap (repeati 251 f) e1 in
+    let H : ProjPoint → List ℕ = λ pr. encodeUCoordinate (fmul pr.0 (fpow pr.1 (prime - 2))) in
+    let G : RfcState → List ℕ = λ s. H ((cswap s.4 s.0 s.2).0, (cswap s.4 s.1 s.3).0) in
+    let M = montgomery_ladder x1 k in
+    let ladder : ◌≡◌ {A = ProjPoint} (double (double (double (cswap2 S2.4 (S2.0, S2.1) (S2.2, S2.3)).0))) M =
+        ap (λ c. double (double (double (cswap2 c.2 c.0 c.1).0))) e3 in
+    let small : fdiv M.0 M.1 < prime = mod-lt _ {m = prime} omega in
+    ap G (loop-split K x1 251 3 S1)
+    ∙ ap H (tail K x1 S2 h2 h1 h0 ∙ ladder)
+    ∙ henc (fdiv M.0 M.1) small
+    ∙ ap (λ v. encodePoint (montgomery_ladder v k)) hu

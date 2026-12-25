@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The twin: RFC 7748's X25519 in AnTT (specs/), transliterated from HACL*'s
+# Spec.Curve25519.fst, which the contracts of //x25519 cite.
+rattle_library(
+    name = "rfc7748",
+    deps = ["@rattle//library/std"],
+    visibility = ["//visibility:public"],
+)

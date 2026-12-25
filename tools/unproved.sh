@@ -2,7 +2,7 @@
 # Compiles a program and the packages that it uses without proofs, optimized, into `.scratch/unproved/`.
 # That is for tests only: in a build without proofs, even safe code can corrupt memory. Nobody's keys should meet it.
 # Usage: tools/unproved.sh FOLDER
-# The compiler's checkout is `.cache/upstream`, where `bazel build --output_groups=code` has built the library.
+# The compiler's checkout is `.cache/upstream`. Its built library is there too, or in the folder $RATTLE_LIBRARY.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ mkdir -p $out
 
 interfaces=()
 for crate in "${library[@]}"; do
-  interfaces+=("$crate=$upstream/bazel-bin/library/$crate/$crate.rti")
+  interfaces+=("$crate=${RATTLE_LIBRARY:-$upstream/bazel-bin/library}/$crate/$crate.rti")
 done
 
 folder=$1

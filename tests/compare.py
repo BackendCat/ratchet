@@ -241,18 +241,26 @@ class Theirs:
         return self.session.session_id
 
 
+def ratchet_key_of(kind, message):
+    # Version, then three keys and the length of the later message, which begins with its version.
+    later = message[1 + 3 * 34:] if kind == 0 else message
+    start = later.index(b"\x03\x0a\x20") + 3
+    return later[start:start + 32]
+
+
 def compare_conversations(rounds, length):
     for number in range(rounds):
         alice, bob = [(Ours, Theirs), (Theirs, Ours), (Ours, Ours)][number % 3]
         alice, bob = alice(), bob()
         alice.begin(bob.identity, bob.one_time_key())
         plain = some_bytes()
-        check(bob.accept(alice.identity, *alice.encrypt(plain)), plain, "first message")
+        kind, message = alice.encrypt(plain)
+        check(bob.accept(alice.identity, kind, message), plain, "first message")
         check(alice.session_id(), bob.session_id(), "session id")
 
-        # What is on its way to each side. A message there is late at most by a few chains and few messages, so it has to be
-        # read, once.
+        # What is on its way to each side. A message has to be read once, unless five newer ratchet keys were read since.
         ways = {alice: [], bob: []}
+        chains = {alice: [], bob: [ratchet_key_of(kind, message)]}
         other = {alice: bob, bob: alice}
         for _ in range(length):
             writer = dice.choice([alice, bob])
@@ -266,10 +274,16 @@ def compare_conversations(rounds, length):
                 chance = dice.random()
                 if chance < 0.1:
                     continue
-                # An existing session of vodozemac does not look at the keys around the first messages.
-                if chance < 0.3 and (kind == 1 or isinstance(reader, Ours)):
+                # vodozemac authenticates what it understood of a message, so it reads some that were changed.
+                if chance < 0.3 and isinstance(reader, Ours):
                     check(reader.decrypt(kind, flipped(message)), None, "changed message")
                     check(reader.decrypt(kind, message[:dice.randrange(len(message))]), None, "cut message")
+                known, ratchet_key = chains[reader], ratchet_key_of(kind, message)
+                if ratchet_key in known[:-5]:
+                    check(reader.decrypt(kind, message), None, "message of a dropped chain")
+                    continue
+                if ratchet_key not in known:
+                    known.append(ratchet_key)
                 check(reader.decrypt(kind, message), plain, "decrypt")
                 if chance < 0.5:
                     check(reader.decrypt(kind, message), None, "repeated message")

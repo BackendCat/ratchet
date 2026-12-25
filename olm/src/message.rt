@@ -51,7 +51,8 @@ impl Beginning {
     }
 }
 
-/// `None` if the bytes are not what `first_message` gives for some keys and some message.
+/// `None` if the bytes are not what `first_message` gives for some keys and some message. The highest bit of the base key has
+/// to be 0, as in every public key: X25519 would ignore it, and no authentication code covers it.
 pub(crate) fn first_parts(message: &[u8]) -> Option<(Beginning, &[u8])> {
     let (_, fields) = message.split_first()?;
     let (one_time, rest) = read_field(fields);
@@ -60,7 +61,11 @@ pub(crate) fn first_parts(message: &[u8]) -> Option<(Beginning, &[u8])> {
     let (later, _) = read_field(rest);
     let beginning =
         Beginning { identity: *identity.as_array()?, base: *base.as_array()?, one_time: *one_time.as_array()? };
-    if beginning.first_message(later).as_slice() == message { Some((beginning, later)) } else { None }
+    if beginning.base[31] < 128 && beginning.first_message(later).as_slice() == message {
+        Some((beginning, later))
+    } else {
+        None
+    }
 }
 
 /// What the authentication code of a later message is made of.

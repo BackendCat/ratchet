@@ -1,0 +1,99 @@
+//! Two devices and a room in one process. Alice gives the key of the room to Bob, and then the network is as bad as it can be:
+//! one message is late, one is lost, one comes twice, and one is changed on the way.
+
+#![targets("x86_64-linux")]
+
+use ratchet::megolm::{GroupSession, InboundGroupSession};
+use ratchet::olm::{Account, Message};
+use ratchet::verify;
+
+/// What a server knows of a device. The signature covers the other two keys.
+#[derive(Clone, Copy)]
+struct Published {
+    identity: [u8; 32],
+    one_time: [u8; 32],
+    signing: [u8; 32],
+    signature: [u8; 64],
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match conversation() {
+        Some(()) => 0,
+        None => {
+            eprintln!("something went wrong");
+            1
+        }
+    }
+}
+
+#[unconfined]
+fn conversation() -> Option<()> {
+    let (mut alice, mut bob) = (Account::new().ok()?, Account::new().ok()?);
+    let published = publish(&mut bob)?;
+
+    let mut room = GroupSession::new().ok()?;
+    let carrier = send_room_key(&alice, &published, &room)?;
+    let mut reader = receive_room_key(&mut bob, &alice.identity_key(), &carrier)?;
+
+    let mut sent = Vec::new();
+    for text in ["first", "late", "third", "lost", "twice", "changed"] {
+        sent.push(room.encrypt(text.as_bytes())?);
+    }
+    let mut seen = Vec::new();
+    for at in [0, 2, 1, 4, 4] {
+        show(&reader, &mut seen, sent.get(at)?);
+    }
+    let mut changed = sent.pop()?;
+    if let Some(byte) = changed.get_mut(20) {
+        *byte ^= 1;
+    }
+    show(&reader, &mut seen, &changed);
+    Some(())
+}
+
+/// Bob's keys, as they go to the server.
+#[unconfined]
+fn publish(account: &mut Account) -> Option<Published> {
+    account.generate_one_time_key().ok()?;
+    let one_time = *account.one_time_keys().first()?;
+    account.mark_keys_as_published();
+    let identity = account.identity_key();
+    let signature = account.sign(&signed(&identity, &one_time));
+    Some(Published { identity, one_time, signing: account.signing_key(), signature })
+}
+
+fn signed(identity: &[u8; 32], one_time: &[u8; 32]) -> Vec<u8> {
+    let mut bytes = identity.to_vec();
+    bytes.extend_from_slice(one_time);
+    bytes
+}
+
+/// The key of the room, in the first message of a session between the two devices. That `signing` really is Bob's key is what
+/// people compare emoji for.
+#[unconfined]
+fn send_room_key(account: &Account, to: &Published, room: &GroupSession) -> Option<Message> {
+    if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
+        return None;
+    }
+    let mut session = account.begin_session(&to.identity, &to.one_time).ok()?;
+    session.encrypt(&room.session_key()).ok()
+}
+
+fn receive_room_key(account: &mut Account, from: &[u8; 32], message: &Message) -> Option<InboundGroupSession> {
+    let (_, key) = account.accept_session(from, &message.bytes).ok()?;
+    InboundGroupSession::new(&key).ok()
+}
+
+/// A room's session reads a message as often as it comes, so the reader remembers which ones it has seen.
+#[unconfined]
+fn show(reader: &InboundGroupSession, seen: &mut Vec<u32>, message: &[u8]) {
+    match reader.decrypt(message) {
+        Ok(it) if seen.contains(&it.index) => println!("{}: seen already", it.index),
+        Ok(it) => {
+            println!("{}: {}", it.index, String::from_utf8_lossy(&it.plain));
+            seen.push(it.index);
+        }
+        Err(error) => println!("not read: {error:?}"),
+    }
+}

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "driver",
+    proved = False,
+    deps = [
+        "//curve/ed25519",
+        "//curve/third_party/rattle-x25519/x25519",
+        "//encoding",
+        "//hashing/sha512",
+        "//keys",
+        "//megolm",
+        "//olm",
+        "//sealing/aes",
+        "@rattle//library/std",
+    ],
+)

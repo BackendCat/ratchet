@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "ratchet",
+    deps = [
+        "//curve/ed25519",
+        "//encoding",
+        "//megolm",
+        "//olm",
+        "//randomness",
+        "@rattle//library/std",
+    ],
+)

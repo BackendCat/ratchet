@@ -1,11 +1,14 @@
--- One more digit at the end of a number, carried from the last place to the first.
+-- The digits of a number are the only ones that give it, and what one more digit at the end makes of them.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.secret_storage.specs.Digits use number
-from native.List use length
-from native.Nat use add-mul, div-add-mod', mul_assoc, mul_comm, pow-suc
-from std.List use List, [], ◌∷◌
-from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.secret_storage.specs.Digits use AreBelow, digits, number
+from native.List use get_elem?, length, length-append, replicate
+from native.Nat use
+    add-mul, add-mul-div_right, add-mul-mod_self_right, div-add-mod', div-eq_of_lt, div-lt_iff_lt-mul, mod-add-div',
+    mod-add-mod, mod-eq_of_lt, mod-lt, mod-mul-mod, mul-le-mul, mul-le-mul_right, mul_assoc, mul_comm,
+    one-le-pow, pow-suc, zero-div, zero-mod
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The digits after `old * from + digit`, and what is carried out of the first place.
 abbrev pub pushed : (from to : ℕ) (old : List ℕ) (digit : ℕ) → List ℕ × ℕ
@@ -42,3 +45,137 @@ pushed-number from to (first ∷ rest) digit =
     let sum = first * from + carry in
     ap₂ (λ n m. sum % to * to ^ n + number to after + sum / to * m) size (pow-suc to (length rest))
     ∙ place from to (to ^ length rest) first carry (number to after) (number to rest) digit sum refl behind
+
+pub pushed-below : (from to : ℕ) (old : List ℕ) (digit : ℕ) → 0 < to → AreBelow to (pushed from to old digit).0
+pushed-below from to [] digit some_base i value is = absurd (cc is)
+pushed-below from to (first ∷ rest) digit some_base zero value is =
+    let sum = first * from + (pushed from to rest digit).1 in
+    let same : sum % to ≡ value = cc is in subst (λ n. n < to) same (mod-lt sum some_base)
+pushed-below from to (first ∷ rest) digit some_base (suc i) value is = pushed-below from to rest digit some_base i value is
+
+-- What lies above the last `count` digits does not count.
+digits-above : (base count n more : ℕ) → 0 < base → digits base count (n + more * base ^ count) ≡ digits base count n
+digits-above base zero n more some_base = refl
+digits-above base (suc count) n more some_base =
+    let shifted : n + more * base ^ suc count ≡ n + more * base * base ^ count =
+      ap (λ m. n + more * m) (pow-suc base count) ∙ grind (mul_assoc, mul_comm) in
+    let some_power : 0 < base ^ count = one-le-pow count base some_base in
+    let first : (n + more * base * base ^ count) / base ^ count % base ≡ n / base ^ count % base =
+      ap (λ m. m % base) (add-mul-div_right n (more * base) some_power) ∙ add-mul-mod_self_right (n / base ^ count) more base in
+    ap (digits base (suc count)) shifted
+    ∙ ap₂ (λ digit rest. digit ∷ rest) first (digits-above base count n (more * base) some_base)
+
+pub digits-wrap : (base count n : ℕ) → 0 < base → digits base count (n % base ^ count) ≡ digits base count n
+digits-wrap base count n some_base =
+    sym (digits-above base count (n % base ^ count) (n / base ^ count) some_base)
+    ∙ ap (digits base count) (mod-add-div' n (base ^ count))
+
+pub number-small : (base : ℕ) (items : List ℕ) → 0 < base → AreBelow base items → number base items < base ^ length items
+number-small base [] some_base below = grind
+number-small base (first ∷ rest) some_base below =
+    let behind = number-small base rest some_base (λ i. below (suc i)) in
+    let power = base ^ length rest in
+    let fits : (first + 1) * power ≤ base * power = mul-le-mul_right power (omega (below 0 first refl)) in
+    let apart : (first + 1) * power ≡ first * power + power = grind (add-mul) in
+    let whole : base ^ suc (length rest) ≡ base * power = pow-suc base (length rest) ∙ mul_comm power base in
+    omega only (behind, fits, apart, whole)
+
+pub digits-of : (base : ℕ) (items : List ℕ) → 0 < base → AreBelow base items → digits base (length items) (number base items) ≡ items
+digits-of base [] some_base below = refl
+digits-of base (first ∷ rest) some_base below =
+    let behind : AreBelow base rest = λ i. below (suc i) in
+    let power = base ^ length rest in
+    let small = number-small base rest some_base behind in
+    let some_power : 0 < power = one-le-pow (length rest) base some_base in
+    let turned : first * power + number base rest ≡ number base rest + first * power = omega in
+    let front : (first * power + number base rest) / power % base ≡ first =
+      let none : number base rest / power + first ≡ first = let zero = div-eq_of_lt small in omega only zero in
+      ap (λ n. n / power % base) turned
+      ∙ ap (λ n. n % base) (add-mul-div_right (number base rest) first some_power ∙ none)
+      ∙ mod-eq_of_lt (below 0 first refl) in
+    ap₂ (λ digit rest. digit ∷ rest) front
+      (ap (digits base (length rest)) turned
+        ∙ digits-above base (length rest) (number base rest) first some_base
+        ∙ digits-of base rest some_base behind)
+
+pub digits-length : (base count n : ℕ) → length (digits base count n) ≡ count
+digits-length base zero n = refl
+digits-length base (suc count) n = ap suc (digits-length base count n)
+
+pub digits-below : (base count n : ℕ) → 0 < base → AreBelow base (digits base count n)
+digits-below base zero n some_base i digit is = absurd (cc is)
+digits-below base (suc count) n some_base zero digit is =
+    let same : n / base ^ count % base ≡ digit = cc is in subst (λ m. m < base) same (mod-lt (n / base ^ count) some_base)
+digits-below base (suc count) n some_base (suc i) digit is = digits-below base count n some_base i digit is
+
+pub digits-number : (base count n : ℕ) → 0 < base → n < base ^ count → number base (digits base count n) ≡ n
+digits-number base zero n some_base small = omega only small
+digits-number base (suc count) n some_base small =
+    let power = base ^ count in
+    let some_power : 0 < power = one-le-pow count base some_base in
+    let bound : n < base * power = subst (λ m. n < m) (pow-suc base count ∙ mul_comm power base) small in
+    let first : n / power % base ≡ n / power = mod-eq_of_lt ((div-lt_iff_lt-mul some_power).1 bound) in
+    let rest : number base (digits base count n) ≡ n % power =
+      ap (number base) (sym (digits-wrap base count n some_base))
+      ∙ digits-number base count (n % power) some_base (mod-lt n some_power) in
+    ap₂ (λ size digit. digit * base ^ size + number base (digits base count n)) (digits-length base count n) first
+    ∙ ap (λ m. n / power * power + m) rest
+    ∙ div-add-mod' n power
+
+pub pushed-is : (from to : ℕ) (old : List ℕ) (digit : ℕ) → 0 < to
+    → (pushed from to old digit).0 ≡ digits to (length old) (number to old * from + digit)
+pushed-is from to old digit some_base =
+    let (after, carry) = pushed from to old digit in
+    let size = pushed-length from to old digit in
+    sym (digits-of to after some_base (pushed-below from to old digit some_base))
+    ∙ ap (λ count. digits to count (number to after)) size
+    ∙ sym (digits-above to (length old) (number to after) carry some_base)
+    ∙ ap (digits to (length old)) (pushed-number from to old digit)
+
+pub one-more-digit : (base : ℕ) (front : List ℕ) (digit : ℕ) → number base (front ++ [ digit ]) ≡ number base front * base + digit
+one-more-digit base [] digit = grind
+one-more-digit base (first ∷ rest) digit =
+    let behind = one-more-digit base rest digit in
+    let power = base ^ length rest in
+    let size : base ^ length (rest ++ [ digit ]) ≡ power * base =
+      ap (λ n. base ^ n) (length-append rest [ digit ] ∙ omega) ∙ pow-suc base (length rest) in
+    let apart : (first * power + number base rest) * base ≡ first * (power * base) + number base rest * base =
+      grind (add-mul, mul_assoc) in
+    ap (λ p. first * p + number base (rest ++ [ digit ])) size ∙ omega only (behind, apart)
+
+pub digits-zero : (base count : ℕ) → digits base count 0 ≡ replicate count 0
+unfolding replicate
+digits-zero base zero = refl
+digits-zero base (suc count) =
+    let first : 0 / base ^ count % base ≡ 0 = ap (λ n. n % base) (zero-div (base ^ count)) ∙ zero-mod base in
+    ap₂ (λ digit rest. digit ∷ rest) first (digits-zero base count)
+
+-- As many digits as there is room for, and then one more behind them.
+pub next-digits : (from to count : ℕ) (front : List ℕ) (digit : ℕ) → 0 < to
+    → digits to count (number to (digits to count (number from front)) * from + digit)
+      ≡ digits to count (number from (front ++ [ digit ]))
+next-digits from to count front digit some_base =
+    let n = number from front in
+    let power = to ^ count in
+    let some_power : 0 < power = one-le-pow count to some_base in
+    let kept : number to (digits to count n) ≡ n % power =
+      ap (number to) (sym (digits-wrap to count n some_base))
+      ∙ digits-number to count (n % power) some_base (mod-lt n some_power) in
+    let same : (n % power * from + digit) % power ≡ (n * from + digit) % power =
+      sym (mod-add-mod (n % power * from) power digit)
+      ∙ ap (λ m. (m + digit) % power) (mod-mul-mod n from power)
+      ∙ mod-add-mod (n * from) power digit in
+    ap (λ m. digits to count (m * from + digit)) kept
+    ∙ sym (digits-wrap to count (n % power * from + digit) some_base)
+    ∙ ap (digits to count) same
+    ∙ digits-wrap to count (n * from + digit) some_base
+    ∙ ap (digits to count) (sym (one-more-digit from front digit))
+
+pub small-carry : (value from to carry sum : ℕ) → value < 2 ^ 8 → from ≤ 256 → 1 < to → carry < 2 ^ 17
+    → sum ≡ value * from + carry → sum / to < 2 ^ 17
+small-carry value from to carry sum byte low some_base before is =
+    let most : value ≤ 255 = omega only byte in
+    let product : value * from ≤ 255 * 256 = mul-le-mul most low in
+    let room : 2 ^ 17 * 2 ≤ 2 ^ 17 * to = omega only some_base in
+    let some_to : 0 < to = omega only some_base in
+    (div-lt_iff_lt-mul some_to).1 (omega only (product, room, before, is))

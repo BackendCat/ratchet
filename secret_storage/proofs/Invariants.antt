@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.secret_storage.crate.given use digits-converted-given, digits-push-given
+from Rattle.secret_storage.specs use digits, number
+from Rattle.secret_storage.specs.Lemmas.Digits use pushed
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- The digits that were read are written, and the others are left.
+abbrev pub digits-converted {𝓁} : (generics : _) → digits-converted-given {𝓁, _} generics
+digits-converted generics = record {
+  loop-digit = λ now.
+      (read : List ℕ) × (read ++ now.digit-iterator ≡ now.digits.now)
+      × (now.output ≡ digits now.to generics.M (number now.from read));
+}
+
+-- The places from `place` on are done.
+abbrev pub digits-push {𝓁} : (generics : _) → digits-push-given {𝓁, _} generics
+digits-push generics = record {
+  loop-place = λ now.
+      let old = now.args.output.old in
+      (now.place ≤ generics.M)
+      × (now.carry < 2 ^ 17)
+      × (pushed now.from now.to (drop now.place old) now.args.digit ≡ (drop now.place now.output.old, now.carry))
+      × (take now.place now.output.old ≡ take now.place old);
+  loop-place-measure = λ now. now.place;
+}

@@ -2,20 +2,27 @@
 
 /// The last `M` digits in the base `to` of a number whose digits in the base `from` are given.
 pub(crate) fn converted<const M: usize>(digits: &[u8], from: u32, to: u32) -> [u8; M]
-    requires bases { (1 < from) × (from ≤ 256) × (1 < to) × (to ≤ 256) }
-    requires digits { specs.AreBelow from digits.now }
+    requires { (from ≤ 256) × (1 < to) × (to ≤ 256) }
     ensures { result ≡ specs.digits to M (specs.number from digits.now) }
 {
     let mut output = [0; M];
     for &digit in digits {
-        let mut carry = digit as u32;
-        let mut place = M;
-        while place > 0 {
-            place -= 1;
-            let sum = output[place] as u32 * from + carry;
-            output[place] = (sum % to) as u8;
-            carry = sum / to;
-        }
+        push(&mut output, from, to, digit);
     }
     output
+}
+
+/// Puts one more digit of the base `from` behind a number that is written in the base `to`.
+fn push<const M: usize>(output: &mut [u8; M], from: u32, to: u32, digit: u8)
+    requires { (from ≤ 256) × (1 < to) × (to ≤ 256) }
+    ensures { output.new ≡ specs.digits to M (specs.number to output.old * from + digit) }
+{
+    let mut carry = digit as u32;
+    let mut place = M;
+    while place > 0 {
+        place -= 1;
+        let sum = output[place] as u32 * from + carry;
+        output[place] = (sum % to) as u8;
+        carry = sum / to;
+    }
 }

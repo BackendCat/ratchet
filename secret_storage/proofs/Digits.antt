@@ -1,0 +1,88 @@
+-- The loops over places and digits.
+from RattleGenerated.Prelude use ThisTarget
+mod Digits ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_take, drop_next
+from Rattle.secret_storage.crate.needs use
+    digits-converted-loop-digit-init-goal, digits-converted-loop-digit-preserved-goal, digits-push-loop-place-preserved-goal,
+    digits-push-returns-goal
+from Rattle.secret_storage.specs use digits, number
+from Rattle.secret_storage.specs.Lemmas.Digits use digits-zero, next-digits, pushed, pushed-is, small-carry
+from native.List use drop, drop-set_of_lt, elements, get_elem?, length, lengths, set, take, take-set_of_le, take-take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+one-place : (from to digit : ℕ) (old now : List ℕ) (i carry value sum : ℕ)
+    → get_elem? now i ≡ some value
+    → pushed from to (drop (i + 1) old) digit ≡ (drop (i + 1) now, carry)
+    → take (i + 1) now ≡ take (i + 1) old
+    → sum ≡ value * from + carry
+    → (pushed from to (drop i old) digit ≡ (drop i (set now i (sum % to)), sum / to))
+      × (take i (set now i (sum % to)) ≡ take i old)
+one-place from to digit old now i carry value sum is behind front is_sum =
+    let written = sum % to in
+    let inside : i < length now = grind only (is, elements, lengths) in
+    let held : get_elem? old i ≡ some value =
+      sym (at_take old (i + 1) i omega) ∙ ap (λ l. get_elem? l i) (sym front) ∙ at_take now (i + 1) i omega ∙ is in
+    let last : drop i (set now i written) ≡ written ∷ drop (i + 1) now =
+      drop_next (set now i written) i (at_set_same now i written inside)
+      ∙ ap (λ l. written ∷ l) (drop-set_of_lt (i + 1) now i written omega) in
+    let least : min i (i + 1) ≡ i = grind in
+    let shorter : (l : List ℕ) → take i (take (i + 1) l) ≡ take i l =
+      λ l. take-take i (i + 1) l ∙ ap (λ n. take n l) least in
+    ( ap (λ l. pushed from to l digit) (drop_next old i held)
+      ∙ ap (λ (it : List ℕ × ℕ). ((value * from + it.1) % to ∷ it.0, (value * from + it.1) / to)) behind
+      ∙ ap (λ n. (n % to ∷ drop (i + 1) now, n / to)) (sym is_sum)
+      ∙ ap (λ l. (l, sum / to)) (sym last)
+    , take-set_of_le i now i written omega ∙ sym (shorter now) ∙ ap (take i) front ∙ shorter old )
+
+pub digits-push-loop-place-preserved {𝓁} : digits-push-loop-place-preserved-goal {𝓁}
+digits-push-loop-place-preserved generics known =
+    let (inside, small, behind, front) = known.loop-place.invariant in
+    let i = known.place.result in
+    let next : known.loop-place.place ≡ i + 1 = omega only (known.place.is, known.loop-place-test.is) in
+    let old = known.args.output.old in
+    let now = known.loop-place.output in
+    let (done, left) = one-place known.args.from known.args.to known.args.digit old now i known.loop-place.carry
+      known.element-output.value known.sum.result known.element-output.is
+      (ap (λ n. pushed known.args.from known.args.to (drop n old) known.args.digit) (sym next) ∙ behind
+        ∙ ap (λ n. (drop n now, known.loop-place.carry)) next)
+      (ap (λ n. take n now) (sym next) ∙ front ∙ ap (λ n. take n old) next) known.sum.is in
+    ( omega only (inside, next)
+    , subst (λ n. n < 2 ^ 17) (sym known.carry-2.is)
+        (small-carry known.element-output.value known.args.from known.args.to known.loop-place.carry known.sum.result
+          known.ranges-output.value known.requires.0 known.requires.1 small known.sum.is)
+    , done ∙ ap (λ n. (drop i (set now i (known.sum.result % known.args.to)), n)) (sym known.carry-2.is)
+    , left )
+
+pub digits-push-returns {𝓁} : digits-push-returns-goal {𝓁}
+digits-push-returns generics known =
+    let (_, _, all, _) = known.loop-place.invariant in
+    let old = known.args.output.old in
+    let start : known.loop-place.place ≡ 0 = omega only known.loop-place-test.is in
+    let some_base : 0 < known.args.to = omega only known.requires in
+    known.end-output
+    ∙ ap (λ n. drop n known.loop-place.output) (sym start)
+    ∙ ap (λ (it : List ℕ × ℕ). it.0) (sym all)
+    ∙ ap (λ n. (pushed known.args.from known.args.to (drop n old) known.args.digit).0) start
+    ∙ pushed-is known.args.from known.args.to old known.args.digit some_base
+    ∙ ap (λ n. digits known.args.to n (number known.args.to old * known.args.from + known.args.digit)) known.ranges.output-length
+
+pub digits-converted-loop-digit-init {𝓁} : digits-converted-loop-digit-init-goal {𝓁}
+digits-converted-loop-digit-init generics known = ([], grind, sym (digits-zero known.args.to generics.M))
+
+pub digits-converted-loop-digit-preserved {𝓁} : digits-converted-loop-digit-preserved-goal {𝓁}
+digits-converted-loop-digit-preserved generics known =
+    let (read, all, so_far) = known.loop-digit.invariant in
+    let digit = known.in-Some.field-0.now in
+    let from = known.args.from in
+    let to = known.args.to in
+    let count = generics.M in
+    let next : digit ∷ known.borrow-next.new ≡ known.loop-digit.digit-iterator =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    ( read ++ [ digit ]
+    , append_assoc read [ digit ] known.borrow-next.new ∙ ap (λ l. read ++ l) next ∙ all
+    , known.push.ensures.value
+      ∙ ap (λ l. digits to count (number to l * from + digit)) so_far
+      ∙ next-digits from to count read digit (omega only known.requires) )

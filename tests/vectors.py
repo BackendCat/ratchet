@@ -19,6 +19,14 @@ def check(got, wanted, what):
         raise SystemExit(f"{what}: got {got}, wanted {wanted}")
 
 
+def check_refused(names, what, *words, unchanged=()):
+    global checks
+    checks += 1
+    name = driver.refusal(*words, unchanged=unchanged)
+    if name not in names:
+        raise SystemExit(f"{what}: refused with {name}, wanted one of {names}")
+
+
 def from_text(text):
     return base64.b64decode(text + "=" * (-len(text) % 4))
 
@@ -119,9 +127,9 @@ key = driver.bytes("session_key", sender)
 reader = driver.call("new_reader", key)
 message = driver.bytes("write", sender, b"a message of a room")
 for changed in damaged(message):
-    check(driver.call("read", reader, changed)[0].isdigit(), False, "damaged message of a room")
+    check_refused(["Malformed", "Signature"], "damaged message of a room", "read", reader, changed)
 for changed in damaged(key):
-    check(driver.call("new_reader", changed), "SessionKeyError", "damaged session key")
+    check_refused(["SessionKeyError"], "damaged session key", "new_reader", changed)
 
 alice, bob = driver.call("new_account"), driver.call("new_account")
 identities = [driver.bytes("identity_key", it) for it in (alice, bob)]
@@ -129,14 +137,14 @@ driver.call("new_one_time", bob)
 outbound = driver.call("begin", alice, identities[1], driver.bytes("one_time_keys", bob))
 _, first = driver.call("encrypt", outbound, b"hello").split(" ")
 for changed in damaged(bytes.fromhex(first)):
-    check(" " in driver.call("accept", bob, identities[0], changed), False, "damaged first message")
+    check_refused(["Message(Malformed)", "OtherIdentity", "UnknownKey", "Message(Code)", "Message(Gap)"],
+                  "damaged first message", "accept", bob, identities[0], changed, unchanged=[("account", bob)])
 inbound, plain = driver.call("accept", bob, identities[0], first).split(" ")
 check(plain, b"hello".hex(), "first message")
 _, answer = driver.call("encrypt", inbound, b"hello yourself").split(" ")
-before = driver.call("save_session", outbound)
 for changed in damaged(bytes.fromhex(answer)):
-    check(driver.call("decrypt", outbound, 1, changed).isalpha(), True, "damaged answer")
-check(driver.call("save_session", outbound), before, "session after damaged messages")
+    check_refused(["Malformed", "Code", "Gap"], "damaged answer", "decrypt", outbound, 1, changed,
+                  unchanged=[("session", outbound)])
 check(driver.call("decrypt", outbound, 1, answer), b"hello yourself".hex(), "answer")
 
 # ---- What damage alone does not reach
@@ -146,11 +154,11 @@ seed = driver.bytes("save_sender", sender)[-32:]
 signed = bytearray(message[:-64])
 check(driver.call("read", reader, bytes(signed) + driver.bytes("sign", seed, bytes(signed))).split(" ")[0], "0", "signed again")
 signed[-1] ^= 1
-check(driver.call("read", reader, bytes(signed) + driver.bytes("sign", seed, bytes(signed))), "Code", "signed wrong code")
+check_refused(["Code"], "signed wrong code", "read", reader, bytes(signed) + driver.bytes("sign", seed, bytes(signed)))
 
 # What the sender saves for itself is no key for a reader, and the other way round.
-check(driver.call("import", driver.bytes("save_sender", sender)), "SessionKeyError", "saved sender as an export")
-check(driver.call("restore_sender", driver.bytes("export", reader, 0)), "none", "export as a saved sender")
+check_refused(["SessionKeyError"], "saved sender as an export", "import", driver.bytes("save_sender", sender))
+check_refused(["None"], "export as a saved sender", "restore_sender", driver.bytes("export", reader, 0))
 
 # A session keeps five chains. A late message of the sixth-last is lost, and one of the fifth-last is read.
 _, late = driver.call("encrypt", inbound, b"late").split(" ")
@@ -160,14 +168,17 @@ for newer in range(1, 6):
     _, reply = driver.call("encrypt", inbound, b"!").split(" ")
     check(driver.call("decrypt", outbound, 1, reply), b"!".hex(), "reply")
     copy = driver.call("restore_session", driver.bytes("save_session", outbound))
-    check(driver.call("decrypt", copy, 1, late), b"late".hex() if newer < 5 else "UnknownChain", f"message {newer} chains back")
+    if newer < 5:
+        check(driver.bytes("decrypt", copy, 1, late), b"late", f"message {newer} chains back")
+    else:
+        check_refused(["UnknownChain"], "message of a dropped chain", "decrypt", copy, 1, late, unchanged=[("session", copy)])
 
 for save, restore, it in (("save_session", "restore_session", outbound), ("save_account", "restore_account", bob),
                           ("save_sender", "restore_sender", sender)):
     saved = driver.bytes(save, it)
     check(driver.bytes(save, driver.call(restore, saved)), saved, "saved again")
     for length in range(len(saved)):
-        check(driver.call(restore, saved[:length]), "none", "cut save")
-    check(driver.call(restore, saved + b"\0"), "none", "save with one byte more")
+        check_refused(["None"], "cut save", restore, saved[:length])
+    check_refused(["None"], "save with one byte more", restore, saved + b"\0")
 
 print(f"{checks} results are right")

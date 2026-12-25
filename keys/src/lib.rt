@@ -1,0 +1,86 @@
+//! Keys out of secrets, and messages under these keys: what Olm and Megolm have in common.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use aes::{aes256_cbc_decrypt, aes256_cbc_encrypt};
+use kdf::hmac_sha256;
+
+/// `count` bytes by HKDF with SHA-256, RFC 5869.
+pub fn hkdf(salt: &[u8], secret: &[u8], info: &[u8], count: usize) -> Vec<u8>
+    requires { count ≤ 255 * 32 }
+    ensures length { length result ≡ count }
+    ensures value { result ≡ specs.hkdf salt.now secret.now info.now count }
+{
+    let key = hmac_sha256(salt, secret);
+    let mut output = Vec::new();
+    let mut previous = Vec::new();
+    for number in 1..count.div_ceil(32) + 1 {
+        previous.extend_from_slice(info);
+        previous.push(number as u8);
+        previous = hmac_sha256(&key, &previous).to_vec();
+        output.extend_from_slice(&previous);
+    }
+    output.truncate(count);
+    output
+}
+
+/// The three keys of one message.
+#[derive(Clone, Copy)]
+pub struct MessageKeys {
+    cipher: [u8; 32],
+    code: [u8; 32],
+    iv: [u8; 16],
+}
+
+impl MessageKeys {
+    /// `info` tells the uses of a secret apart.
+    pub fn new(secret: &[u8], info: &[u8]) -> MessageKeys
+        ensures { result ≡ specs.message_keys secret.now info.now }
+    {
+        let bytes = hkdf(&[0], secret, info, 80);
+        let (mut cipher, mut code, mut iv) = ([0; 32], [0; 32], [0; 16]);
+        cipher.copy_from_slice(&bytes[..32]);
+        code.copy_from_slice(&bytes[32..64]);
+        iv.copy_from_slice(&bytes[64..]);
+        MessageKeys { cipher, code, iv }
+    }
+
+    pub fn encrypted(&self, plain: &[u8]) -> Vec<u8>
+        ensures { result ≡ specs.encrypted self.now plain.now }
+    {
+        aes256_cbc_encrypt(&self.cipher, &self.iv, plain)
+    }
+
+    /// `None` if the text is no encryption under these keys.
+    pub fn decrypted(&self, text: &[u8]) -> Option<Vec<u8>>
+        ensures read { (plain : _) → result ≡ Some plain → specs.encrypted self.now plain ≡ text.now }
+        ensures complete {
+            (plain : List ℕ) → specs.AreBytes plain → specs.encrypted self.now plain ≡ text.now → result ≡ Some plain
+        }
+    {
+        aes256_cbc_decrypt(&self.cipher, &self.iv, text)
+    }
+
+    /// The authentication code, cut to the eight bytes that the messages carry.
+    pub fn code_of(&self, body: &[u8]) -> [u8; 8]
+        ensures { result ≡ specs.code_of self.now body.now }
+    {
+        let mut short = [0; 8];
+        short.copy_from_slice(&hmac_sha256(&self.code, body)[..8]);
+        short
+    }
+
+    /// Whether `code` is the code of `body`. The time that this takes says nothing about where two codes differ, but that is not
+    /// proved.
+    pub fn accepts(&self, body: &[u8], code: &[u8; 8]) -> bool
+        ensures { result ≡ true ↔ specs.code_of self.now body.now ≡ code.now }
+    {
+        let expected = self.code_of(body);
+        let mut difference = 0;
+        for i in 0..8 {
+            difference |= expected[i] ^ code[i];
+        }
+        difference == 0
+    }
+}

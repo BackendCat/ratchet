@@ -1,0 +1,16 @@
+"""The end-to-end encryption of Matrix, Olm and Megolm, in Rattle."""
+
+module(name = "ratchet")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = ".cache/upstream/rattle",  # .bazelrc has this path too.
+)
+
+# SHA-256 and HMAC.
+bazel_dep(name = "passhash")
+local_path_override(
+    module_name = "passhash",
+    path = ".cache/passhash",
+)

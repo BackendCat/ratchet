@@ -1,0 +1,43 @@
+-- What holds of every account and every session that this library made, and what `restore` checks. That each step keeps it is
+-- proved in `lemmas/Invariants.antt`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.olm.specs.Agreement use public_key
+from Rattle.olm.types use
+    account-Account as Account, account-OneTimeKey as OneTimeKey, received-Received as Received, received-Skipped as Skipped,
+    session-Session as Session
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+abbrev pub All : {A : Type 0} (P : A → Type 0) (items : List A) → Type 0
+All P [] = ⊤
+All P (item ∷ rest) = P item × All P rest
+
+-- The secrets that are kept stand in the order of their messages, from this index on and before that one.
+abbrev pub Ordered : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Type 0
+Ordered from [] to = from ≤ to
+Ordered from (item ∷ rest) to = (from ≤ item.index) × Ordered (item.index + 1) rest to
+
+abbrev pub IsOrdered : Received → Type 0
+IsOrdered it = Ordered 0 it.skipped it.chain.index
+
+abbrev pub IsChain : Received → Type 0
+IsChain it = (length it.skipped ≤ 40) × IsOrdered it
+
+-- The chains have ratchet keys of their own.
+abbrev pub Distinct : List Received → Type 0
+Distinct [] = ⊤
+Distinct (item ∷ rest) = All (λ (other : Received). other.ratchet_key ≢ item.ratchet_key) rest × Distinct rest
+
+abbrev pub IsSession : Session → Type 0
+IsSession session = (length session.received ≤ 5) × Distinct session.received × All IsChain session.received
+
+abbrev pub IsPair : OneTimeKey → Type 0
+IsPair key = key.public ≡ public_key key.secret
+
+abbrev pub IsAccount : Account → Type 0
+IsAccount account =
+    (length account.one_time ≤ 1000) × (length account.fallback ≤ 2) × All IsPair account.one_time × All IsPair account.fallback

@@ -8,9 +8,10 @@ from Rattle.keys.specs.Lemmas.Lengths use code-length
 from Rattle.olm.specs.Agreement use agreed, first_fork, is_zero, next_fork, public_key
 from Rattle.olm.specs.Chains use after, last, message_keys, message_secret, missing, new_chain, next_chain, waiting
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
+from Rattle.olm.specs.Invariants use IsOrdered
 from Rattle.olm.specs.Lemmas.Chains use after-index, after-none, missing-at, missing-length
 from Rattle.olm.specs.Lemmas.Keys use public_key-length, public_key-top
-from Rattle.olm.specs.Lemmas.Once use IsOrdered, only-secret, takes-ordered
+from Rattle.olm.specs.Lemmas.Once use only-secret, takes-ordered
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, Opens, Takes, fresh
 from Rattle.olm.specs.Sessions use
     IsWritten, Reads, answered, chain_key, if_all, inbound, letter_by, message_by, outbound, prepared_from

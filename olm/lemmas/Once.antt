@@ -1,25 +1,24 @@
 -- No chain takes a message twice, in whatever order messages come.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.olm.specs.Agreement use next_fork
 from Rattle.olm.specs.Chains use after, last, missing, next_chain, waiting
 from Rattle.olm.specs.Format use Letter
+from Rattle.olm.specs.Invariants use All, Distinct, IsChain, IsOrdered, IsSession, Ordered
 from Rattle.olm.specs.Lemmas.Chains use after-index
+from Rattle.olm.specs.Lemmas.Lists use last-length
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, NoneBefore, Takes, fresh, skipped_index, without
 from Rattle.olm.specs.Sessions use Reads, ReadsKnown, ReadsNew, chain_key
 from Rattle.olm.types use
     chain-Chain as Chain, received-Received as Received, received-Skipped as Skipped, session-Session as Session
 from RattleGenerated.Prelude use ⊤
-from native.List use drop, get_elem?, length, set, take
+from native.List use drop, get_elem?, length, length-append, length-drop, length-set, length-take, set, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Something holds of each item
-
-abbrev pub All : {A : Type 0} (P : A → Type 0) (items : List A) → Type 0
-All P [] = ⊤
-All P (item ∷ rest) = P item × All P rest
 
 all-append : {A : Type 0} (P : A → Type 0) (front back : List A) → All P front → All P back → All P (front ++ back)
 all-append P [] back _ all = all
@@ -66,11 +65,6 @@ absent key_of key [] none = _
 absent key_of key (item ∷ rest) none = (none 0 item refl, absent key_of key rest (λ at. none (suc at)))
 
 -- ---- One chain
-
--- The secrets that are kept stand in the order of their messages, from this index on and before that one.
-abbrev Ordered : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Type 0
-Ordered from [] to = from ≤ to
-Ordered from (item ∷ rest) to = (from ≤ item.index) × Ordered (item.index + 1) rest to
 
 ordered-from : (from later : ℕ) (skipped : List Skipped) (to : ℕ) → from ≤ later → Ordered later skipped to → Ordered from skipped to
 ordered-from from later [] to low order = omega only (low, order)
@@ -150,10 +144,6 @@ missing-before index chain zero low = _
 missing-before index chain (suc count) low =
     ((λ same. absurd (omega only (low, same))), missing-before index (next_chain chain) count (omega only low))
 
--- What holds of every chain of a session.
-abbrev pub IsOrdered : Received → Type 0
-IsOrdered it = Ordered 0 it.skipped it.chain.index
-
 -- There is no secret for the message at this index any more.
 abbrev pub Spent : (index : ℕ) (it : Received) → Type 0
 Spent index it = (index < it.chain.index) × All (λ (kept : Skipped). kept.index ≢ index) it.skipped
@@ -224,13 +214,8 @@ only-secret it at kept order is = (kept-first 0 it.skipped it.chain.index at kep
 
 -- ---- A session
 
-abbrev pub Distinct : List Received → Type 0
-Distinct [] = ⊤
-Distinct (item ∷ rest) = All (λ (other : Received). other.ratchet_key ≢ item.ratchet_key) rest × Distinct rest
-
--- What holds of every session: its chains have keys of their own, and each is in order.
-abbrev pub IsSession : Session → Type 0
-IsSession session = Distinct session.received × All IsOrdered session.received
+abbrev InOrder : Session → Type 0
+InOrder session = Distinct session.received × All IsOrdered session.received
 
 -- The session has no secret for the message at this index of this chain, if it knows the chain at all.
 abbrev pub Refuses : (ratchet_key : List ℕ) (index : ℕ) (session : Session) → Type 0
@@ -276,10 +261,9 @@ only-one key index (first ∷ rest) (suc at) old new (here, all) is has spent =
     let differs = all-at _ rest at old here is in
     ((λ is_key. absurd (differs (has ∙ sym is_key))), only-one key index rest at old new all is has spent)
 
--- Reading keeps a session in order, and afterwards the session has no secret for that message.
-pub read-once : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → IsSession old → Reads old letter plain new
-    → IsSession new × Refuses letter.ratchet_key letter.index new
-read-once old letter plain new (distinct, ordered) (inl (at, chain, now, (is, has, _), takes, there)) =
+spends : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → InOrder old → Reads old letter plain new
+    → InOrder new × Refuses letter.ratchet_key letter.index new
+spends old letter plain new (distinct, ordered) (inl (at, chain, now, (is, has, _), takes, there)) =
     let order = all-at _ old.received at chain ordered is in
     let received = ap (λ (s : Session). s.received) there in
     ( ( subst Distinct (sym received) (distinct-set old.received at chain now is (takes-key chain letter plain now takes) distinct)
@@ -288,7 +272,7 @@ read-once old letter plain new (distinct, ordered) (inl (at, chain, now, (is, ha
     , subst (All _) (sym received)
         (only-one letter.ratchet_key letter.index old.received at chain now distinct is has
           (takes-spends chain letter plain now order takes)) )
-read-once old letter plain new (distinct, ordered) (inr (none, _, _, _, now, _, _, (takes, there))) =
+spends old letter plain new (distinct, ordered) (inr (none, _, _, _, now, _, _, (takes, there))) =
     let empty : 0 ≤ 0 = omega in
     let key = takes-key _ letter plain now takes in
     let differ = absent chain_key letter.ratchet_key old.received none in
@@ -302,6 +286,47 @@ read-once old letter plain new (distinct, ordered) (inr (none, _, _, _, now, _, 
         (all-drop _ _ _ (all-append _ old.received [ now ]
           (all-of _ _ old.received (λ other differs same. absurd (differs same)) differ)
           ((λ _. takes-spends _ letter plain now empty takes), _))) )
+
+-- A chain keeps at most 40 secrets.
+pub takes-few : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → length old.skipped ≤ 40
+    → Takes old letter plain new → length new.skipped ≤ 40
+takes-few old letter plain new few (inl (_, at, _, _, _, is)) =
+    let size : length (without at old.skipped) ≡ length (take at old.skipped) + length (drop (at + 1) old.skipped) =
+      length-append (take at old.skipped) (drop (at + 1) old.skipped) in
+    let front = length-take at old.skipped in
+    let back = length-drop (at + 1) old.skipped in
+    subst (λ (it : Received). length it.skipped ≤ 40) (sym is) (omega only (few, size, front, back))
+takes-few old letter plain new few (inr (_, _, _, _, is)) =
+    subst (λ (it : Received). length it.skipped ≤ 40) (sym is)
+      (last-length 40 (old.skipped ++ missing old.chain (letter.index - old.chain.index)))
+
+takes-chain : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → IsChain old → Takes old letter plain new
+    → IsChain new
+takes-chain old letter plain new (few, order) takes =
+    (takes-few old letter plain new few takes, takes-ordered old letter plain new order takes)
+
+-- Reading keeps the invariant of a session, and afterwards the session has no secret for that message.
+pub read-once : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → IsSession old → Reads old letter plain new
+    → IsSession new × Refuses letter.ratchet_key letter.index new
+read-once old letter plain new (few, distinct, chains) reads =
+    let ((distinct', _), refuses) =
+      spends old letter plain new (distinct, all-of _ _ old.received (λ it chain. chain.1) chains) reads in
+    let (few', chains') = kept reads in
+    ((few', distinct', chains'), refuses)
+  where
+    kept : Reads old letter plain new → (length new.received ≤ 5) × All IsChain new.received
+    kept (inl (at, chain, now, (is, _, _), takes, there)) =
+        let received = ap (λ (s : Session). s.received) there in
+        ( subst (λ l. length l ≤ 5) (sym received) (omega only (length-set old.received at now, few))
+        , subst (All IsChain) (sym received)
+            (all-set _ old.received at now chains
+              (takes-chain chain letter plain now (all-at _ old.received at chain chains is) takes)) )
+    kept (inr (_, _, shared, _, now, _, _, (takes, there))) =
+        let received = ap (λ (s : Session). s.received) there in
+        let empty : IsChain (fresh letter.ratchet_key (next_fork old.root shared).chain) = (omega, omega) in
+        ( subst (λ l. length l ≤ 5) (sym received) (last-length 5 (old.received ++ [ now ]))
+        , subst (All IsChain) (sym received)
+            (all-drop _ _ _ (all-append _ old.received [ now ] chains (takes-chain _ letter plain now empty takes, _))) )
 
 -- Such a message is not read again by the chain that it belongs to.
 pub not-again : (session : Session) (letter : Letter) (plain : List ℕ) (new : Session)

@@ -1,0 +1,154 @@
+//! The long-lived keys of a device, and the one-time keys that others begin sessions with.
+
+use super::agreement::public_key;
+use super::message::{first_parts, parts};
+use super::session::{ReadError, Session};
+use randomness::{NoRandomness, random_key};
+
+/// So many one-time keys are kept, and the oldest goes first.
+pub const KEPT_KEYS: usize = 100;
+
+#[derive(Drop)]
+pub struct Account {
+    pub(crate) identity_secret: [u8; 32],
+    pub(crate) signing_seed: [u8; 32],
+    /// The oldest is in front.
+    pub(crate) one_time: Vec<OneTimeKey>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct OneTimeKey {
+    pub(crate) secret: [u8; 32],
+    pub(crate) public: [u8; 32],
+    pub(crate) is_published: bool,
+}
+
+/// Why no session begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionError {
+    NoRandomness,
+    /// One of the other side's keys makes a shared secret the same for everyone.
+    WeakKey,
+    /// The message names another identity key than the one that the caller expects.
+    OtherIdentity,
+    /// The account does not have the one-time key: it was used, or it is another account's.
+    UnknownKey,
+    /// The message itself is not read.
+    Message(ReadError),
+}
+
+impl Account {
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn new() -> Result<Account, NoRandomness> {
+        Ok(Account::from_secrets(random_key()?, random_key()?))
+    }
+
+    /// For tests: an account out of secrets that the caller chose.
+    pub fn from_secrets(identity_secret: [u8; 32], signing_seed: [u8; 32]) -> Account {
+        Account { identity_secret, signing_seed, one_time: Vec::new() }
+    }
+
+    /// The public key by which others begin sessions, Curve25519.
+    pub fn identity_key(&self) -> [u8; 32] {
+        public_key(&self.identity_secret)
+    }
+
+    /// The public key of the signatures, Ed25519.
+    pub fn signing_key(&self) -> [u8; 32] {
+        ed25519::public_key(&self.signing_seed)
+    }
+
+    /// Matrix signs the identity keys and the one-time keys before they are published.
+    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
+        ed25519::sign(&self.signing_seed, message)
+    }
+
+    /// Adds a one-time key.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn generate_one_time_key(&mut self) -> Result<(), NoRandomness> {
+        let secret = random_key()?;
+        self.add_one_time_key(secret);
+        Ok(())
+    }
+
+    /// For tests: adds a one-time key that the caller chose.
+    pub fn add_one_time_key(&mut self, secret: [u8; 32]) {
+        if self.one_time.len() == KEPT_KEYS {
+            self.one_time.remove(0);
+        }
+        self.one_time.push(OneTimeKey { secret, public: public_key(&secret), is_published: false });
+    }
+
+    /// The public keys that are not published yet.
+    pub fn one_time_keys(&self) -> Vec<[u8; 32]> {
+        let mut keys = Vec::new();
+        for key in &self.one_time {
+            if !key.is_published {
+                keys.push(key.public);
+            }
+        }
+        keys
+    }
+
+    pub fn mark_keys_as_published(&mut self) {
+        for at in 0..self.one_time.len() {
+            self.one_time[at].is_published = true;
+        }
+    }
+
+    /// A session with a device whose keys the caller has checked. This side writes first.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn begin_session(&self, their_identity: &[u8; 32], their_one_time: &[u8; 32]) -> Result<Session, SessionError> {
+        let (Ok(base), Ok(ratchet)) = (random_key(), random_key()) else { return Err(SessionError::NoRandomness) };
+        self.begin_session_with_secrets(their_identity, their_one_time, &base, &ratchet)
+    }
+
+    /// For tests: `begin_session` with secret keys that the caller chose.
+    pub fn begin_session_with_secrets(&self, their_identity: &[u8; 32], their_one_time: &[u8; 32], base: &[u8; 32],
+        ratchet: &[u8; 32]) -> Result<Session, SessionError>
+    {
+        match Session::outbound(&self.identity_secret, base, ratchet, their_identity, their_one_time) {
+            Some(session) => Ok(session),
+            None => Err(SessionError::WeakKey),
+        }
+    }
+
+    /// The session that a first message begins, and what it says. The one-time key is gone afterwards. After an error, the
+    /// account is as before.
+    pub fn accept_session(&mut self, their_identity: &[u8; 32], message: &[u8]) -> Result<(Session, Vec<u8>), SessionError> {
+        let malformed = SessionError::Message(ReadError::Malformed);
+        let Some((beginning, later)) = first_parts(message) else { return Err(malformed) };
+        let Some(it) = parts(later) else { return Err(malformed) };
+        if beginning.identity != *their_identity {
+            return Err(SessionError::OtherIdentity);
+        }
+
+        let Some(at) = position(&self.one_time, &beginning.one_time) else { return Err(SessionError::UnknownKey) };
+        let one_time = self.one_time[at].secret;
+        let Some(mut session) = Session::inbound(&self.identity_secret, &one_time, &beginning, it.ratchet_key) else {
+            return Err(SessionError::WeakKey);
+        };
+        match session.decrypt_parts(&it) {
+            Ok(plain) => {
+                self.one_time.remove(at);
+                Ok((session, plain))
+            }
+            Err(error) => Err(SessionError::Message(error)),
+        }
+    }
+}
+
+fn position(keys: &[OneTimeKey], public: &[u8; 32]) -> Option<usize> {
+    for at in 0..keys.len() {
+        if keys[at].public == *public {
+            return Some(at);
+        }
+    }
+    None
+}

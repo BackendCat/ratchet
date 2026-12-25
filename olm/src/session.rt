@@ -1,0 +1,173 @@
+//! The double ratchet between two devices.
+
+use super::agreement::{Fork, agreed, first_fork, next_fork, public_key};
+use super::chain::{Chain, message_keys};
+use super::message::{Beginning, Kind, Message, Parts, body, first_parts, parts};
+use super::received::Received;
+use randomness::{NoRandomness, random_key};
+
+/// So many chains of the other side are kept, and the oldest goes first.
+pub(crate) const KEPT_CHAINS: usize = 5;
+
+/// What the next message is written with.
+#[derive(Clone, Copy)]
+pub(crate) enum Sending {
+    /// The other side wrote last, under this ratchet key. The next message makes a new key of our own.
+    Answer { theirs: [u8; 32] },
+    /// The chain of our own ratchet key.
+    Chain { secret: [u8; 32], chain: Chain },
+}
+
+#[derive(Drop)]
+pub struct Session {
+    pub(crate) beginning: Beginning,
+    pub(crate) root: [u8; 32],
+    pub(crate) sending: Sending,
+    /// The oldest is in front.
+    pub(crate) received: Vec<Received>,
+}
+
+/// Why a message is not written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EncryptError {
+    NoRandomness,
+    /// The other side's key makes the shared secret the same for everyone.
+    WeakKey,
+    /// The chain has no index left. An answer from the other side begins a new one.
+    Exhausted,
+}
+
+/// Why a message is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// The bytes are no message of this kind and version.
+    Malformed,
+    /// It begins another session.
+    OtherSession,
+    /// Its ratchet key is neither one that this session still knows nor one that can come next.
+    UnknownChain,
+    /// The other side's key makes the shared secret the same for everyone.
+    WeakKey,
+    /// It was read before, or its secret is no longer kept.
+    Used,
+    /// Too many messages are missing in front of it.
+    Gap,
+    /// The authentication code is wrong.
+    Code,
+    /// The text is no encryption under the message's keys.
+    Text,
+}
+
+impl Session {
+    /// The side that writes first.
+    pub(crate) fn outbound(identity: &[u8; 32], base: &[u8; 32], ratchet: &[u8; 32], their_identity: &[u8; 32],
+        their_one_time: &[u8; 32]) -> Option<Session>
+    {
+        let first = agreed(identity, their_one_time)?;
+        let second = agreed(base, their_identity)?;
+        let third = agreed(base, their_one_time)?;
+        let Fork { root, chain } = first_fork(&first, &second, &third);
+        let beginning = Beginning { identity: public_key(identity), base: public_key(base), one_time: *their_one_time };
+        let sending = Sending::Chain { secret: *ratchet, chain: Chain::new(chain) };
+        Some(Session { beginning, root, sending, received: Vec::new() })
+    }
+
+    /// The side that reads first. `ratchet_key` is that of the first message.
+    pub(crate) fn inbound(identity: &[u8; 32], one_time: &[u8; 32], beginning: &Beginning, ratchet_key: &[u8; 32])
+        -> Option<Session>
+    {
+        let first = agreed(one_time, &beginning.identity)?;
+        let second = agreed(identity, &beginning.base)?;
+        let third = agreed(one_time, &beginning.base)?;
+        let Fork { root, chain } = first_fork(&first, &second, &third);
+        let received = vec![Received::new(*ratchet_key, chain)];
+        Some(Session { beginning: *beginning, root, sending: Sending::Answer { theirs: *ratchet_key }, received })
+    }
+
+    /// Both sides give the same. Matrix writes it in Base64.
+    pub fn session_id(&self) -> [u8; 32] {
+        self.beginning.session_id()
+    }
+
+    /// Writes the next message. After an error, the session is as before.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn encrypt(&mut self, plain: &[u8]) -> Result<Message, EncryptError> {
+        let secret = match self.sending {
+            // Nothing new is drawn while a chain goes on.
+            Sending::Chain { secret, .. } => secret,
+            Sending::Answer { .. } => match random_key() {
+                Ok(secret) => secret,
+                Err(NoRandomness) => return Err(EncryptError::NoRandomness),
+            },
+        };
+        self.encrypt_with_secret(plain, &secret)
+    }
+
+    /// For tests: `encrypt` with a secret key that the caller chose. It is used only for an answer.
+    pub fn encrypt_with_secret(&mut self, plain: &[u8], secret: &[u8; 32]) -> Result<Message, EncryptError> {
+        let (root, secret, chain) = match self.sending {
+            Sending::Chain { secret, chain } => (self.root, secret, chain),
+            Sending::Answer { theirs } => {
+                let Some(shared) = agreed(secret, &theirs) else { return Err(EncryptError::WeakKey) };
+                let Fork { root, chain } = next_fork(&self.root, &shared);
+                (root, *secret, Chain::new(chain))
+            }
+        };
+        if chain.index == u32::MAX {
+            return Err(EncryptError::Exhausted);
+        }
+
+        let keys = message_keys(&chain.secret());
+        let mut bytes = body(&public_key(&secret), chain.index, &keys.encrypted(plain));
+        let code = keys.code_of(&bytes);
+        bytes.extend_from_slice(&code);
+
+        self.root = root;
+        self.sending = Sending::Chain { secret, chain: chain.next() };
+        Ok(if self.received.is_empty() {
+            Message { kind: Kind::First, bytes: self.beginning.first_message(&bytes) }
+        } else {
+            Message { kind: Kind::Later, bytes }
+        })
+    }
+
+    /// Reads a message, in any order and once. After an error, the session is as before.
+    pub fn decrypt(&mut self, kind: Kind, message: &[u8]) -> Result<Vec<u8>, ReadError> {
+        let later = match kind {
+            Kind::Later => message,
+            Kind::First => {
+                let Some((beginning, later)) = first_parts(message) else { return Err(ReadError::Malformed) };
+                if beginning != self.beginning {
+                    return Err(ReadError::OtherSession);
+                }
+                later
+            }
+        };
+        let Some(it) = parts(later) else { return Err(ReadError::Malformed) };
+        self.decrypt_parts(&it)
+    }
+
+    pub(crate) fn decrypt_parts(&mut self, message: &Parts<'_>) -> Result<Vec<u8>, ReadError> {
+        for at in 0..self.received.len() {
+            if self.received[at].ratchet_key == *message.ratchet_key {
+                return self.received[at].decrypt(message);
+            }
+        }
+
+        let Sending::Chain { secret, .. } = self.sending else { return Err(ReadError::UnknownChain) };
+        let Some(shared) = agreed(&secret, message.ratchet_key) else { return Err(ReadError::WeakKey) };
+        let Fork { root, chain } = next_fork(&self.root, &shared);
+        let mut received = Received::new(*message.ratchet_key, chain);
+        let plain = received.decrypt(message)?;
+
+        if self.received.len() == KEPT_CHAINS {
+            self.received.remove(0);
+        }
+        self.received.push(received);
+        self.root = root;
+        self.sending = Sending::Answer { theirs: *message.ratchet_key };
+        Ok(plain)
+    }
+}

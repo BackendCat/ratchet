@@ -1,0 +1,27 @@
+//! Olm: two devices that agree on a secret and then change it with every message and with every answer.
+//!
+//! Ported from `vodozemac`, version 0.12.0, commit 1ae990d5c646668b9b19ff9e7602d14f1be15b9e, files `src/olm/*.rs`, licensed
+//! Apache-2.0. The contracts are from the public description, https://gitlab.matrix.org/matrix-org/olm, `docs/olm.md`.
+//!
+//! What differs, and why:
+//! - Only messages with the short authentication code, version 3, which are those that Matrix sends.
+//! - A message with a new ratchet key is refused while the last one is not answered. The other side makes a new key only for
+//!   an answer, so no honest message is lost, and reading needs no random bytes.
+//! - The first messages of a session are refused if they name other keys than the session's.
+//! - An account keeps 100 one-time keys instead of 5000, and has no fallback key.
+//! - A message is refused if its fields are not written as the sender writes them.
+//! - An index has 32 bits instead of 64, and the last one is not used.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod account;
+mod agreement;
+mod chain;
+mod message;
+mod received;
+mod session;
+
+pub use account::{Account, KEPT_KEYS, SessionError};
+pub use message::{Kind, Message};
+pub use session::{EncryptError, ReadError, Session};

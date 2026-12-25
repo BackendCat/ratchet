@@ -1,0 +1,101 @@
+//! The bytes of messages. One of the first messages of a session holds a later one and the keys that begin the session.
+
+use encoding::{push_field, push_number, read_field, read_number};
+use sha256::sha256;
+
+const VERSION: u8 = 3;
+
+/// What Matrix calls the type of a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Type 0. The sender has no answer yet, so the message holds what is needed to begin the session.
+    First,
+    /// Type 1.
+    Later,
+}
+
+#[derive(Drop, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub kind: Kind,
+    pub bytes: Vec<u8>,
+}
+
+/// The public keys that a session begins with. Whoever wrote first owns `identity` and `base`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Beginning {
+    pub(crate) identity: [u8; 32],
+    pub(crate) base: [u8; 32],
+    pub(crate) one_time: [u8; 32],
+}
+
+impl Beginning {
+    pub(crate) fn session_id(&self) -> [u8; 32]
+        ensures { result ≡ specs.session_id self.now }
+    {
+        let mut keys = self.identity.to_vec();
+        keys.extend_from_slice(&self.base);
+        keys.extend_from_slice(&self.one_time);
+        sha256(&keys)
+    }
+
+    /// The first message that holds this later one.
+    pub(crate) fn first_message(&self, later: &[u8]) -> Vec<u8>
+        ensures { result ≡ specs.first_message self.now later.now }
+    {
+        let mut bytes = vec![VERSION];
+        push_field(&mut bytes, 0x0a, &self.one_time);
+        push_field(&mut bytes, 0x12, &self.base);
+        push_field(&mut bytes, 0x1a, &self.identity);
+        push_field(&mut bytes, 0x22, later);
+        bytes
+    }
+}
+
+/// `None` if the bytes are not what `first_message` gives for some keys and some message.
+pub(crate) fn first_parts(message: &[u8]) -> Option<(Beginning, &[u8])> {
+    let (_, fields) = message.split_first()?;
+    let (one_time, rest) = read_field(fields);
+    let (base, rest) = read_field(rest);
+    let (identity, rest) = read_field(rest);
+    let (later, _) = read_field(rest);
+    let beginning =
+        Beginning { identity: *identity.as_array()?, base: *base.as_array()?, one_time: *one_time.as_array()? };
+    if beginning.first_message(later).as_slice() == message { Some((beginning, later)) } else { None }
+}
+
+/// What the authentication code of a later message is made of.
+pub(crate) fn body(ratchet_key: &[u8; 32], index: u32, text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.body ratchet_key.now index text.now }
+{
+    let mut bytes = vec![VERSION];
+    push_field(&mut bytes, 0x0a, ratchet_key);
+    bytes.push(0x10);
+    push_number(&mut bytes, index as u64);
+    push_field(&mut bytes, 0x22, text);
+    bytes
+}
+
+/// A later message taken apart.
+#[derive(Clone, Copy)]
+pub(crate) struct Parts<'a> {
+    pub(crate) ratchet_key: &'a [u8; 32],
+    pub(crate) index: u32,
+    pub(crate) text: &'a [u8],
+    pub(crate) body: &'a [u8],
+    pub(crate) code: &'a [u8; 8],
+}
+
+/// `None` if the bytes are not what a sender writes for some key, index, text and code.
+pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>> {
+    let (body, code) = message.split_last_chunk::<8>()?;
+    let (_, fields) = body.split_first()?;
+    let (ratchet_key, rest) = read_field(fields);
+    let (_, rest) = rest.split_first()?;
+    let (index, rest) = read_number(rest);
+    let (text, _) = read_field(rest);
+    let ratchet_key = ratchet_key.as_array::<32>()?;
+    if index > u32::MAX as u64 || self::body(ratchet_key, index as u32, text).as_slice() != body {
+        return None;
+    }
+    Some(Parts { ratchet_key, index: index as u32, text, body, code })
+}

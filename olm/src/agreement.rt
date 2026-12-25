@@ -1,0 +1,54 @@
+//! Secrets that two sides compute from their own secret keys and the other's public ones.
+
+use keys::hkdf;
+use x25519::{ecdh, secret_to_public};
+
+/// The secret from which the next one comes, and the start of a chain.
+#[derive(Clone, Copy)]
+pub(crate) struct Fork {
+    pub(crate) root: [u8; 32],
+    pub(crate) chain: [u8; 32],
+}
+
+pub(crate) fn public_key(secret: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ specs.public_key secret.now }
+{
+    let mut public = [0; 32];
+    secret_to_public(&mut public, secret);
+    public
+}
+
+/// `None` if the other key makes the result the same for every secret.
+pub(crate) fn agreed(secret: &[u8; 32], theirs: &[u8; 32]) -> Option<[u8; 32]>
+    ensures { result ≡ specs.agreed secret.now theirs.now }
+{
+    let mut shared = [0; 32];
+    if ecdh(&mut shared, secret, theirs) { Some(shared) } else { None }
+}
+
+/// The start of a session, out of its three agreements.
+pub(crate) fn first_fork(first: &[u8; 32], second: &[u8; 32], third: &[u8; 32]) -> Fork
+    ensures { result ≡ specs.first_fork first.now second.now third.now }
+{
+    let mut secret = first.to_vec();
+    secret.extend_from_slice(second);
+    secret.extend_from_slice(third);
+    fork(&[0], &secret, b"OLM_ROOT")
+}
+
+/// A new chain, out of the root and a new agreement.
+pub(crate) fn next_fork(root: &[u8; 32], shared: &[u8; 32]) -> Fork
+    ensures { result ≡ specs.next_fork root.now shared.now }
+{
+    fork(root, shared, b"OLM_RATCHET")
+}
+
+fn fork(salt: &[u8], secret: &[u8], info: &[u8]) -> Fork
+    ensures { result ≡ specs.fork salt.now secret.now info.now }
+{
+    let bytes = hkdf(salt, secret, info, 64);
+    let (mut root, mut chain) = ([0; 32], [0; 32]);
+    root.copy_from_slice(&bytes[..32]);
+    chain.copy_from_slice(&bytes[32..]);
+    Fork { root, chain }
+}

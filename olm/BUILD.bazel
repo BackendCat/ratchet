@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "olm",
+    deps = [
+        "//curve/ed25519",
+        "//curve/third_party/rattle-x25519/x25519",
+        "//encoding",
+        "//keys",
+        "//randomness",
+        "@passhash//hashing/kdf",
+        "@passhash//hashing/sha256",
+        "@rattle//library/std",
+    ],
+)

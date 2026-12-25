@@ -1,0 +1,38 @@
+//! A chain of message secrets. Each step forgets how to come back.
+
+use kdf::hmac_sha256;
+use keys::MessageKeys;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Chain {
+    pub(crate) key: [u8; 32],
+    pub(crate) index: u32,
+}
+
+impl Chain {
+    pub(crate) fn new(key: [u8; 32]) -> Chain
+        ensures { result ≡ specs.new_chain key }
+    {
+        Chain { key, index: 0 }
+    }
+
+    /// The secret of the message at this index.
+    pub(crate) fn secret(&self) -> [u8; 32]
+        ensures { result ≡ specs.message_secret self.now }
+    {
+        hmac_sha256(&self.key, &[1])
+    }
+
+    pub(crate) fn next(&self) -> Chain
+        requires { self.now.index + 1 < 2 ^ 32 }
+        ensures { result ≡ specs.next_chain self.now }
+    {
+        Chain { key: hmac_sha256(&self.key, &[2]), index: self.index + 1 }
+    }
+}
+
+pub(crate) fn message_keys(secret: &[u8; 32]) -> MessageKeys
+    ensures { result ≡ specs.message_keys secret.now }
+{
+    MessageKeys::new(secret, b"OLM_KEYS")
+}

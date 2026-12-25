@@ -2,6 +2,7 @@
 
 pub mod Digits
 pub mod KeyText
+pub mod Secrets
 -- What each function may do besides computing.
 pub mod Allows
 -- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
@@ -9,3 +10,7 @@ pub mod Lemmas
 
 unfoldable pub from Digits use *
 unfoldable pub from KeyText use *
+unfoldable pub from Secrets use *
+pub from Rattle.randomness.specs use AreDrawn, Refused
+pub from Rattle.matrix_encoding.specs use AreBytes, IsBase64
+pub use Rattle.ed25519.specs as ed25519

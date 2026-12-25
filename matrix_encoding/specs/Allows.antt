@@ -10,6 +10,7 @@ allowances = [
   ("", no_more),
   ("base64::to_base64", allocations),
   ("base64::from_base64", allocations),
+  ("base64::from_base64_bytes", allocations),
   ("base64::parsed", allocations),
   ("fields::push_number", allocations),
   ("fields::push_field", allocations),

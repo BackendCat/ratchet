@@ -6,3 +6,8 @@
 
 mod digits;
 mod key_text;
+mod signing;
+mod storage;
+
+pub use signing::SigningKey;
+pub use storage::{KeyCheck, KeyError, OpenError, Sealed, StorageKey};

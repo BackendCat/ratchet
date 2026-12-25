@@ -1,0 +1,297 @@
+-- What the storage key takes, opens and seals.
+from RattleGenerated.Prelude use ThisTarget
+mod Storage ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.aes_cbc.specs.Counter use ctr
+from Rattle.aes_cbc.specs.Lemmas.Twice use ctr-twice
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.keys.specs use hkdf
+from Rattle.secret_storage.crate.needs use
+    storage-impl-SecretKeys-new-returns-goal, storage-impl-StorageKey-check-returns-goal,
+    storage-impl-StorageKey-from_bytes-returns-clause-complete-goal,
+    storage-impl-StorageKey-from_bytes-returns-clause-failed-goal,
+    storage-impl-StorageKey-from_bytes-returns-clause-read-goal,
+    storage-impl-StorageKey-from_bytes-returns-else-clause-complete-goal,
+    storage-impl-StorageKey-from_text-returns-clause-failed-goal, storage-impl-StorageKey-new-io-returns-goal,
+    storage-impl-StorageKey-open-returns-clause-complete-goal,
+    storage-impl-StorageKey-open-returns-clause-read-goal,
+    storage-impl-StorageKey-open-returns-else-clause-complete-goal,
+    storage-impl-StorageKey-open-returns-then-not-are_equal-clause-failed-goal
+from Rattle.secret_storage.specs use AreBytes, AreDrawn, CannotOpen, HasGoodCheck, IsBase64, IsCheck, IsCode, IsIv, IsRefused, IsSealed, IsWellFormed, Passes, code_of, encrypted, secret_keys
+from Rattle.secret_storage.types use storage-Sealed as Sealed, storage-SecretKeys as SecretKeys
+from Rattle.secret_storage.types.storage-KeyError use OtherKey
+from Rattle.secret_storage.types.storage-OpenError use Code
+from native.List use drop, length, replicate, take
+from RattleGenerated.Prelude use None, Ok, Option, Some, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same-some : {A : Type 0} {it : Option A} (left right : A) → it ≡ Some left → it ≡ Some right → left ≡ right
+same-some left right first second = cc only (first, second)
+
+code-is : (keys : SecretKeys) (key name iv secret text message code : List ℕ)
+    → keys ≡ secret_keys key name
+    → text ≡ ctr keys.cipher iv secret
+    → message ≡ text
+    → code ≡ hmac keys.code message
+    → code ≡ code_of key name (encrypted key name iv secret)
+code-is keys key name iv secret text message code is_keys is_text same is_code =
+    is_code
+    ∙ ap (hmac keys.code) (same ∙ is_text)
+    ∙ ap (λ (it : SecretKeys). hmac it.code (ctr it.cipher iv secret)) is_keys
+
+-- What is taken out of the Base64, `iv`, `text` and `mac`, is all that it says. So the code fits, and the text is opened.
+opened : (keys : SecretKeys) (key name secret : List ℕ) (it : Sealed) (iv text mac code : List ℕ)
+    → keys ≡ secret_keys key name
+    → code ≡ hmac keys.code text
+    → ((bytes : List ℕ) → IsIv bytes → IsBase64 bytes it.iv → iv ≡ bytes)
+    → ((bytes : List ℕ) → AreBytes bytes → IsBase64 bytes it.ciphertext → text ≡ bytes)
+    → ((bytes : List ℕ) → IsCode bytes → IsBase64 bytes it.mac → mac ≡ bytes)
+    → IsSealed key name secret it
+    → (code ≡ mac) × (ctr keys.cipher iv text ≡ secret)
+opened keys key name secret it iv text mac code is_keys is_code only_iv only_text only_mac
+    (real_iv, real_text, real_code, (is_iv, says_iv, is_text, says_text, is_mac, says_mac), sealed_text, sealed_code) =
+    let same_iv = only_iv real_iv is_iv says_iv in
+    let same_text = only_text real_text is_text says_text in
+    let same_mac = only_mac real_code is_mac says_mac in
+    let same_code : hmac keys.code text ≡ code_of key name real_text =
+      ap₂ (λ (it : SecretKeys) text. hmac it.code text) is_keys same_text in
+    let start : ctr keys.cipher iv text ≡ ctr keys.cipher iv (ctr keys.cipher iv secret) =
+      ap (ctr keys.cipher iv)
+        (same_text ∙ sealed_text ∙ ap₂ (λ (it : SecretKeys) iv. ctr it.cipher iv secret) (sym is_keys) (sym same_iv)) in
+    (is_code ∙ same_code ∙ sym sealed_code ∙ sym same_mac, start ∙ ctr-twice keys.cipher iv secret)
+
+pub storage-impl-StorageKey-new-io-returns {𝓁} : storage-impl-StorageKey-new-io-returns-goal {𝓁}
+storage-impl-StorageKey-new-io-returns known =
+    let key = known.in_ok-random_key.field-0 in
+    let drawn : AreDrawn [ key ] known.io.old known.random_key.io = known.random_key.ensures.io key known.in_ok-random_key.is in
+    record {
+      plain = record { failed = λ error is. absurd (cc is) };
+      io = λ made is.
+        let same : key ≡ made.bytes = cc only is in
+        subst (λ (it : List ℕ). AreDrawn [ it ] known.io.old known.random_key.io) same drawn;
+    }
+
+pub storage-impl-StorageKey-from_text-returns-clause-failed {𝓁} : storage-impl-StorageKey-from_text-returns-clause-failed-goal {𝓁}
+storage-impl-StorageKey-from_text-returns-clause-failed known error is =
+    let key = known.in-Some.field-0 in
+    inr
+      ( key
+      , (known.ranges-bytes.bytes-items, known.ranges-bytes.bytes-length)
+      , known.from_text-bytes.ensures.read key known.in-Some.is
+      , known.from_bytes.ensures.failed error is )
+
+pub storage-impl-StorageKey-from_bytes-returns-else-clause-complete {𝓁}
+    : storage-impl-StorageKey-from_bytes-returns-else-clause-complete-goal {𝓁}
+storage-impl-StorageKey-from_bytes-returns-else-clause-complete known passes =
+    let (iv, code, says, _) = subst (Passes known.args.bytes) known.in-Some.is passes in
+    let (is_iv, says_iv, is_code, says_code) = says in
+    let first : known.exactly.result ≡ Some iv =
+      known.exactly.ensures.complete iv is_iv.0 is_iv.1 (subst (IsBase64 iv) (sym known.deref.ensures.value) says_iv) in
+    let second : known.exactly-2.result ≡ Some code =
+      known.exactly-2.ensures.complete code is_code.0 is_code.1
+        (subst (IsBase64 code) (sym known.deref-2.ensures.value) says_code) in
+    elim known.not-in-Some-2.branch [
+      | inl way ↦ absurd (cc only (first, way.in-None-2.is))
+      | inr way ↦ absurd (cc only (second, way.in-None-3.is)) ]
+
+pub storage-impl-StorageKey-from_bytes-returns-clause-read {𝓁} : storage-impl-StorageKey-from_bytes-returns-clause-read-goal {𝓁}
+unfolding replicate
+storage-impl-StorageKey-from_bytes-returns-clause-read known key is =
+    let iv = known.in-Some-2.field-0 in
+    let mac = known.in-Some-3.field-0 in
+    let says_iv : IsBase64 iv known.in-Some.field-0.now.iv =
+      subst (IsBase64 iv) known.deref.ensures.value (known.exactly.ensures.read iv known.in-Some-2.is) in
+    let says_mac : IsBase64 mac known.in-Some.field-0.now.mac =
+      subst (IsBase64 mac) known.deref-2.ensures.value (known.exactly-2.ensures.read mac known.in-Some-3.is) in
+    elim known.if-are_equal.branch [
+      | inl way ↦
+          let code =
+            code-is known.new-keys.result known.args.bytes [] iv (replicate 32 0) known.aes256_ctr.result known.deref-3.result.now
+              known.hmac_sha256-code.result known.new-keys.ensures.value known.aes256_ctr.ensures.value known.deref-3.ensures.value
+              known.hmac_sha256-code.ensures.value in
+          let right : mac ≡ code_of known.args.bytes [] (encrypted known.args.bytes [] iv (replicate 32 0)) =
+            sym (known.are_equal.ensures.value.0 way.if-are_equal.is) ∙ code in
+          ( cc only (is, way.value-is)
+          , subst (Passes known.args.bytes) (sym known.in-Some.is)
+              ( iv
+              , mac
+              , ( (known.ranges-value-field-0-field-0.iv-items, known.ranges-value-field-0-field-0.iv-length)
+                , says_iv
+                , (known.ranges-value-field-1-field-0.mac-items, known.ranges-value-field-1-field-0.mac-length)
+                , says_mac )
+              , right ) )
+      | inr way ↦ absurd (cc only (is, way.value-is)) ]
+
+pub storage-impl-StorageKey-from_bytes-returns-clause-complete {𝓁}
+    : storage-impl-StorageKey-from_bytes-returns-clause-complete-goal {𝓁}
+unfolding replicate
+storage-impl-StorageKey-from_bytes-returns-clause-complete known passes =
+    let (iv, code, says, right) = subst (Passes known.args.bytes) known.in-Some.is passes in
+    let (is_iv, says_iv, is_code, says_code) = says in
+    let same_iv : known.in-Some-2.field-0 ≡ iv =
+      same-some _ _ known.in-Some-2.is
+        (known.exactly.ensures.complete iv is_iv.0 is_iv.1 (subst (IsBase64 iv) (sym known.deref.ensures.value) says_iv)) in
+    let same_mac : known.in-Some-3.field-0 ≡ code =
+      same-some _ _ known.in-Some-3.is
+        (known.exactly-2.ensures.complete code is_code.0 is_code.1
+          (subst (IsBase64 code) (sym known.deref-2.ensures.value) says_code)) in
+    let made =
+      code-is known.new-keys.result known.args.bytes [] known.in-Some-2.field-0 (replicate 32 0) known.aes256_ctr.result
+        known.deref-3.result.now known.hmac_sha256-code.result known.new-keys.ensures.value known.aes256_ctr.ensures.value
+        known.deref-3.ensures.value known.hmac_sha256-code.ensures.value in
+    let equal : known.are_equal.result ≡ true =
+      known.are_equal.ensures.value.1
+        (made
+          ∙ ap (λ iv. code_of known.args.bytes [] (encrypted known.args.bytes [] iv (replicate 32 0))) same_iv
+          ∙ sym right ∙ sym same_mac) in
+    elim known.if-are_equal.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ absurd (cc only (equal, way.if-are_equal.is)) ]
+
+pub storage-impl-StorageKey-from_bytes-returns-clause-failed {𝓁}
+    : storage-impl-StorageKey-from_bytes-returns-clause-failed-goal {𝓁}
+storage-impl-StorageKey-from_bytes-returns-clause-failed known error is =
+    let iv = known.in-Some-2.field-0 in
+    let mac = known.in-Some-3.field-0 in
+    let check = known.in-Some.field-0 in
+    elim known.if-are_equal.branch [
+      | inl way ↦ absurd (cc only (is, way.value-is))
+      | inr way ↦
+          let good : HasGoodCheck known.args.check =
+            subst HasGoodCheck (sym known.in-Some.is)
+              ( iv
+              , mac
+              , ( (known.ranges-value-field-0-field-0.iv-items, known.ranges-value-field-0-field-0.iv-length)
+                , subst (IsBase64 iv) known.deref.ensures.value (known.exactly.ensures.read iv known.in-Some-2.is)
+                , (known.ranges-value-field-1-field-0.mac-items, known.ranges-value-field-1-field-0.mac-length)
+                , subst (IsBase64 mac) known.deref-2.ensures.value (known.exactly-2.ensures.read mac known.in-Some-3.is) ) ) in
+          let other : ¬ (Passes known.args.bytes known.args.check) =
+            λ passes.
+              let taken = storage-impl-StorageKey-from_bytes-returns-clause-complete known passes in
+              cc only (taken, way.value-is) in
+          let same : OtherKey ≡ error = cc only (is, way.value-is) in
+          subst (IsRefused known.args.bytes known.args.check) same (good, other) ]
+
+pub storage-impl-StorageKey-check-returns {𝓁} : storage-impl-StorageKey-check-returns-goal {𝓁}
+unfolding replicate
+storage-impl-StorageKey-check-returns known check is =
+    let zeros = known.in_ok-zeros.field-0 in
+    let (iv, text, code, says, is_text, is_code) = known.seal-zeros.ensures.opens zeros known.in_ok-zeros.is in
+    let (is_iv, says_iv, _, _, code_bytes, says_code) = says in
+    let key = known.args.self.now.bytes in
+    let same : record { iv = zeros.iv; mac = zeros.mac } ≡ check = cc only is in
+    subst (IsCheck key) same
+      (iv, code, (is_iv, says_iv, code_bytes, says_code), is_code ∙ ap (code_of key []) is_text)
+
+pub storage-impl-StorageKey-open-returns-else-clause-complete {𝓁} : storage-impl-StorageKey-open-returns-else-clause-complete-goal {𝓁}
+storage-impl-StorageKey-open-returns-else-clause-complete known secret
+    (iv, text, code, (is_iv, says_iv, is_text, says_text, is_code, says_code), _, _) =
+    let first : known.exactly.result ≡ Some iv =
+      known.exactly.ensures.complete iv is_iv.0 is_iv.1 (subst (IsBase64 iv) (sym known.deref.ensures.value) says_iv) in
+    let second : known.from_base64.result ≡ Some text =
+      known.from_base64.ensures.complete text is_text (subst (IsBase64 text) (sym known.deref-2.ensures.value) says_text) in
+    let third : known.exactly-2.result ≡ Some code =
+      known.exactly-2.ensures.complete code is_code.0 is_code.1
+        (subst (IsBase64 code) (sym known.deref-3.ensures.value) says_code) in
+    elim known.not-in-Some.branch [
+      | inl way ↦ absurd (cc only (first, way.in-None.is))
+      | inr (inl way) ↦ absurd (cc only (second, way.in-None-2.is))
+      | inr (inr way) ↦ absurd (cc only (third, way.in-None-3.is)) ]
+
+pub storage-impl-StorageKey-open-returns-then-not-are_equal-clause-failed {𝓁}
+    : storage-impl-StorageKey-open-returns-then-not-are_equal-clause-failed-goal {𝓁}
+storage-impl-StorageKey-open-returns-then-not-are_equal-clause-failed known error is =
+    let key = known.args.self.now.bytes in
+    let name = known.args.name.now in
+    let it = known.args.sealed.now in
+    let iv = known.in-Some.field-0 in
+    let text = known.in-Some-2.field-0 in
+    let mac = known.in-Some-3.field-0 in
+    let good : IsWellFormed it =
+      ( iv
+      , text
+      , mac
+      , ( (known.ranges-value-field-0-field-0.iv-items, known.ranges-value-field-0-field-0.iv-length)
+        , subst (IsBase64 iv) known.deref.ensures.value (known.exactly.ensures.read iv known.in-Some.is)
+        , known.ranges-value-field-1-field-0.text-facts.1
+        , subst (IsBase64 text) known.deref-2.ensures.value (known.from_base64.ensures.read text known.in-Some-2.is)
+        , (known.ranges-value-field-2-field-0.mac-items, known.ranges-value-field-2-field-0.mac-length)
+        , subst (IsBase64 mac) known.deref-3.ensures.value (known.exactly-2.ensures.read mac known.in-Some-3.is) ) ) in
+    let closed : (secret : List ℕ) → ¬ (IsSealed key name secret it) =
+      λ secret sealed.
+        let fits =
+          opened known.new-keys.result key name secret it iv text mac known.hmac_sha256.result known.new-keys.ensures.value
+            (known.hmac_sha256.ensures.value ∙ ap (hmac known.new-keys.result.code) known.deref-4.ensures.value)
+            (λ bytes is says.
+              same-some _ _ known.in-Some.is
+                (known.exactly.ensures.complete bytes is.0 is.1 (subst (IsBase64 bytes) (sym known.deref.ensures.value) says)))
+            (λ bytes is says.
+              same-some _ _ known.in-Some-2.is
+                (known.from_base64.ensures.complete bytes is (subst (IsBase64 bytes) (sym known.deref-2.ensures.value) says)))
+            (λ bytes is says.
+              same-some _ _ known.in-Some-3.is
+                (known.exactly-2.ensures.complete bytes is.0 is.1 (subst (IsBase64 bytes) (sym known.deref-3.ensures.value) says)))
+            sealed in
+        let equal = known.are_equal.ensures.value.1 fits.0 in cc only (equal, known.if-not-are_equal.is) in
+    let same : Code ≡ error = cc only is in subst (CannotOpen key name it) same (good, closed)
+
+pub storage-impl-StorageKey-open-returns-clause-read {𝓁} : storage-impl-StorageKey-open-returns-clause-read-goal {𝓁}
+storage-impl-StorageKey-open-returns-clause-read known secret is =
+    let key = known.args.self.now.bytes in
+    let name = known.args.name.now in
+    let iv = known.in-Some.field-0 in
+    let text = known.in-Some-2.field-0 in
+    let mac = known.in-Some-3.field-0 in
+    let keys = known.new-keys.result in
+    let is_secret : ctr keys.cipher iv text ≡ secret =
+      let made : known.aes256_ctr.result ≡ secret = cc only is in
+      ap (ctr keys.cipher iv) (sym known.deref-5.ensures.value) ∙ sym known.aes256_ctr.ensures.value ∙ made in
+    ( iv
+    , text
+    , mac
+    , ( (known.ranges-value-field-0-field-0.iv-items, known.ranges-value-field-0-field-0.iv-length)
+      , subst (IsBase64 iv) known.deref.ensures.value (known.exactly.ensures.read iv known.in-Some.is)
+      , known.ranges-value-field-1-field-0.text-facts.1
+      , subst (IsBase64 text) known.deref-2.ensures.value (known.from_base64.ensures.read text known.in-Some-2.is)
+      , (known.ranges-value-field-2-field-0.mac-items, known.ranges-value-field-2-field-0.mac-length)
+      , subst (IsBase64 mac) known.deref-3.ensures.value (known.exactly-2.ensures.read mac known.in-Some-3.is) )
+    , sym (ctr-twice keys.cipher iv text)
+      ∙ ap₂ (λ (it : SecretKeys) l. ctr it.cipher iv l) known.new-keys.ensures.value is_secret
+    , sym (known.are_equal.ensures.value.0 known.if-not-are_equal.is)
+      ∙ known.hmac_sha256.ensures.value
+      ∙ ap₂ (λ (it : SecretKeys) l. hmac it.code l) known.new-keys.ensures.value known.deref-4.ensures.value )
+
+pub storage-impl-StorageKey-open-returns-clause-complete {𝓁} : storage-impl-StorageKey-open-returns-clause-complete-goal {𝓁}
+storage-impl-StorageKey-open-returns-clause-complete known secret sealed =
+    let fits =
+      opened known.new-keys.result known.args.self.now.bytes known.args.name.now secret known.args.sealed.now
+        known.in-Some.field-0 known.in-Some-2.field-0 known.in-Some-3.field-0 known.hmac_sha256.result
+        known.new-keys.ensures.value
+        (known.hmac_sha256.ensures.value ∙ ap (hmac known.new-keys.result.code) known.deref-4.ensures.value)
+        (λ bytes is says.
+          same-some _ _ known.in-Some.is
+            (known.exactly.ensures.complete bytes is.0 is.1 (subst (IsBase64 bytes) (sym known.deref.ensures.value) says)))
+        (λ bytes is says.
+          same-some _ _ known.in-Some-2.is
+            (known.from_base64.ensures.complete bytes is (subst (IsBase64 bytes) (sym known.deref-2.ensures.value) says)))
+        (λ bytes is says.
+          same-some _ _ known.in-Some-3.is
+            (known.exactly-2.ensures.complete bytes is.0 is.1 (subst (IsBase64 bytes) (sym known.deref-3.ensures.value) says)))
+        sealed in
+    ap Ok
+      (known.aes256_ctr.ensures.value ∙ ap (ctr known.new-keys.result.cipher known.in-Some.field-0) known.deref-5.ensures.value
+        ∙ fits.1)
+
+pub storage-impl-SecretKeys-new-returns {𝓁} : storage-impl-SecretKeys-new-returns-goal {𝓁}
+unfolding replicate
+storage-impl-SecretKeys-new-returns known =
+    let bytes = known.hkdf-bytes.result in
+    let front : known.borrow-copy_from_slice.new ≡ take 32 bytes = grind with_lists in
+    let back : known.borrow-copy_from_slice-2.new ≡ drop 32 bytes = grind with_lists in
+    let same : bytes ≡ hkdf (replicate 32 0) known.args.key.now known.args.name.now 64 =
+      known.hkdf-bytes.ensures.value ∙ ap (λ info. hkdf (replicate 32 0) known.args.key.now info 64) known.as_bytes.ensures.same in
+    ap₂ (λ front back. record { cipher = front; code = back }) front back
+    ∙ ap (λ (l : List ℕ). record { cipher = take 32 l; code = drop 32 l }) same

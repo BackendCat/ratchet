@@ -25,6 +25,21 @@ pub fn hkdf(salt: &[u8], secret: &[u8], info: &[u8], count: usize) -> Vec<u8>
     output
 }
 
+/// Whether two secrets, or two codes, are the same. The time that this takes says nothing about where they differ, but that is not
+/// proved.
+pub fn are_equal(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ true ↔ left.now ≡ right.now }
+{
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0;
+    for i in 0..left.len() {
+        difference |= left[i] ^ right[i];
+    }
+    difference == 0
+}
+
 /// The three keys of one message.
 #[derive(Clone, Copy)]
 pub struct MessageKeys {
@@ -71,16 +86,10 @@ impl MessageKeys {
         short
     }
 
-    /// Whether `code` is the code of `body`. The time that this takes says nothing about where two codes differ, but that is not
-    /// proved.
+    /// Whether `code` is the code of `body`.
     pub fn accepts(&self, body: &[u8], code: &[u8; 8]) -> bool
         ensures { result ≡ true ↔ specs.code_of self.now body.now ≡ code.now }
     {
-        let expected = self.code_of(body);
-        let mut difference = 0;
-        for i in 0..8 {
-            difference |= expected[i] ^ code[i];
-        }
-        difference == 0
+        are_equal(&self.code_of(body), code)
     }
 }

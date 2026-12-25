@@ -1,0 +1,190 @@
+//! The key of a secret storage, and secrets under it.
+
+use super::key_text;
+use aes_cbc::aes256_ctr;
+use kdf::hmac_sha256;
+use keys::{are_equal, hkdf};
+use matrix_encoding::{from_base64, to_base64};
+use randomness::{NoRandomness, random_key};
+
+/// The key that opens every secret of a person. It is what they write down as "recovery key" or "security key".
+#[derive(Drop)]
+pub struct StorageKey {
+    pub(crate) bytes: [u8; 32],
+}
+
+/// What the account data `m.secret_storage.key.[key ID]` says to recognize the key by: its fields `iv` and `mac`.
+#[derive(Drop, Debug, PartialEq, Eq)]
+pub struct KeyCheck {
+    pub iv: String,
+    pub mac: String,
+}
+
+/// A secret as it stands in the account data under `encrypted.[key ID]`: the fields of the same names.
+#[derive(Drop, Debug, PartialEq, Eq)]
+pub struct Sealed {
+    pub iv: String,
+    pub ciphertext: String,
+    pub mac: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyError {
+    /// The text is no key: a symbol is wrong, missing or too much.
+    Text,
+    /// The check is not what the specification describes, so it says nothing about the key.
+    Check,
+    /// A key, but not that of this storage.
+    OtherKey,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// This is no sealed secret.
+    Malformed,
+    /// The code is wrong: the text was damaged, or sealed under another name or another key.
+    Code,
+}
+
+/// The two keys of one secret.
+#[derive(Clone, Copy)]
+pub(crate) struct SecretKeys {
+    cipher: [u8; 32],
+    code: [u8; 32],
+}
+
+impl StorageKey {
+    /// A key for a new storage.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn new() -> Result<StorageKey, NoRandomness>
+        ensures io { (key : _) → result ≡ Ok key → specs.AreDrawn [ key.bytes ] io.old io.new }
+        ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+    {
+        Ok(StorageKey { bytes: random_key()? })
+    }
+
+    /// Reads what a person wrote down. White space counts nowhere. Without a check, one mistyped symbol in 256 gives another key.
+    pub fn from_text(text: &str, check: Option<&KeyCheck>) -> Result<StorageKey, KeyError>
+        ensures read { (key : _) → result ≡ Ok key → specs.SaysKey text.now key.bytes × specs.Passes key.bytes check }
+        ensures complete {
+            (bytes : List ℕ) → specs.IsKey bytes → specs.SaysKey text.now bytes → specs.Passes bytes check
+                → result ≡ Ok (record { bytes = bytes })
+        }
+        ensures failed { (error : _) → result ≡ Err error → specs.IsNoKey text.now check error }
+    {
+        let Some(bytes) = key_text::from_text(text) else { return Err(KeyError::Text) };
+        StorageKey::from_bytes(bytes, check)
+    }
+
+    /// Never gives `KeyError::Text`.
+    pub fn from_bytes(bytes: [u8; 32], check: Option<&KeyCheck>) -> Result<StorageKey, KeyError>
+        ensures read { (key : _) → result ≡ Ok key → (key.bytes ≡ bytes) × specs.Passes bytes check }
+        ensures complete { specs.Passes bytes check → result ≡ Ok (record { bytes = bytes }) }
+        ensures failed { (error : _) → result ≡ Err error → specs.IsRefused bytes check error }
+    {
+        let key = StorageKey { bytes };
+        let Some(check) = check else { return Ok(key) };
+        let (Some(iv), Some(mac)) = (exactly::<16>(&check.iv), exactly::<32>(&check.mac)) else {
+            return Err(KeyError::Check);
+        };
+        let keys = SecretKeys::new(&bytes, "");
+        let code = hmac_sha256(&keys.code, &aes256_ctr(&keys.cipher, &iv, &[0; 32]));
+        if are_equal(&code, &mac) { Ok(key) } else { Err(KeyError::OtherKey) }
+    }
+
+    /// The key for a person to write down.
+    pub fn to_text(&self) -> String
+        ensures { result ≡ specs.key_text self.now.bytes }
+    {
+        key_text::to_text(&self.bytes)
+    }
+
+    /// What a new storage has to say about its key.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn check(&self) -> Result<KeyCheck, NoRandomness>
+        ensures { (check : _) → result ≡ Ok check → specs.IsCheck self.now.bytes check }
+        ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+    {
+        let zeros = self.seal("", &[0; 32])?;
+        Ok(KeyCheck { iv: zeros.iv, mac: zeros.mac })
+    }
+
+    /// The secret that was sealed under this name, such as `m.cross_signing.self_signing`. Nothing of it comes out before its code
+    /// was compared.
+    pub fn open(&self, name: &str, sealed: &Sealed) -> Result<Vec<u8>, OpenError>
+        ensures read { (secret : _) → result ≡ Ok secret → specs.IsSealed self.now.bytes name.now secret sealed.now }
+        ensures complete {
+            (secret : List ℕ) → specs.IsSealed self.now.bytes name.now secret sealed.now → result ≡ Ok secret
+        }
+        ensures failed { (error : _) → result ≡ Err error → specs.CannotOpen self.now.bytes name.now sealed.now error }
+    {
+        let (Some(iv), Some(text), Some(mac)) =
+            (exactly::<16>(&sealed.iv), from_base64(&sealed.ciphertext), exactly::<32>(&sealed.mac))
+        else {
+            return Err(OpenError::Malformed);
+        };
+        let keys = SecretKeys::new(&self.bytes, name);
+        if !are_equal(&hmac_sha256(&keys.code, &text), &mac) {
+            return Err(OpenError::Code);
+        }
+        Ok(aes256_ctr(&keys.cipher, &iv, &text))
+    }
+
+    /// Only `open` with the same key and the same name gives the secret back.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn seal(&self, name: &str, secret: &[u8]) -> Result<Sealed, NoRandomness>
+        ensures opens { (sealed : _) → result ≡ Ok sealed → specs.IsSealed self.now.bytes name.now secret.now sealed }
+        ensures io {
+            (sealed : _) → result ≡ Ok sealed
+                → (drawn : List ℕ) × specs.AreDrawn [ drawn ] io.old io.new
+                  × (sealed ≡ specs.sealed self.now.bytes name.now secret.now (specs.iv_of drawn))
+        }
+        ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+    {
+        let drawn = random_key()?;
+        let mut iv = [0; 16];
+        iv.copy_from_slice(&drawn[..16]);
+        iv[8] %= 128;
+        Ok(self.seal_with_iv(name, secret, iv))
+    }
+
+    /// For tests: `seal` with an initialization vector that the caller chose. Two secrets of one name under the same vector give
+    /// each other away.
+    pub fn seal_with_iv(&self, name: &str, secret: &[u8], iv: [u8; 16]) -> Sealed
+        ensures value { result ≡ specs.sealed self.now.bytes name.now secret.now iv }
+        ensures opens { specs.IsSealed self.now.bytes name.now secret.now result }
+    {
+        let keys = SecretKeys::new(&self.bytes, name);
+        let text = aes256_ctr(&keys.cipher, &iv, secret);
+        let mac = hmac_sha256(&keys.code, &text);
+        Sealed { iv: to_base64(&iv), ciphertext: to_base64(&text), mac: to_base64(&mac) }
+    }
+}
+
+impl SecretKeys {
+    fn new(key: &[u8; 32], name: &str) -> SecretKeys
+        ensures { result ≡ specs.secret_keys key.now name.now }
+    {
+        let bytes = hkdf(&[0; 32], key, name.as_bytes(), 64);
+        let (mut cipher, mut code) = ([0; 32], [0; 32]);
+        cipher.copy_from_slice(&bytes[..32]);
+        code.copy_from_slice(&bytes[32..]);
+        SecretKeys { cipher, code }
+    }
+}
+
+/// `None` also for Base64 of more or fewer than `N` bytes.
+fn exactly<const N: usize>(text: &str) -> Option<[u8; N]>
+    ensures read { (bytes : _) → result ≡ Some bytes → specs.IsBase64 bytes text.now }
+    ensures complete {
+        (bytes : List ℕ) → specs.AreBytes bytes → length bytes ≡ N → specs.IsBase64 bytes text.now → result ≡ Some bytes
+    }
+{
+    from_base64(text)?.as_array::<N>().copied()
+}

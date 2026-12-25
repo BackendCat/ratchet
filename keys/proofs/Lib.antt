@@ -1,15 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.keys.crate.needs use
-    hkdf-loop-number-preserved-goal, hkdf-returns-goal, impl-MessageKeys-accepts-loop-i-preserved-goal
+    hkdf-loop-number-preserved-goal, hkdf-returns-goal, are_equal-loop-i-preserved-goal, are_equal-returns-goal
 from Rattle.keys.specs use blocks
 from Rattle.keys.specs.Lemmas.Blocks use next-blocks, no-blocks
 from Rattle.keys.specs.Lemmas.Bytes use one_more
 from RattleLanguage.Target use address_space
-from native.List use length, length-append, take
+from native.List use length, length-append, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
@@ -62,10 +62,26 @@ hkdf-returns known =
     ∙ ap (take known.args.count) whole
     ∙ ap (λ key. take known.args.count (blocks key info [] 1 all)) known.hmac_sha256-key.ensures.value
 
-pub impl-MessageKeys-accepts-loop-i-preserved {𝓁} : impl-MessageKeys-accepts-loop-i-preserved-goal {𝓁}
-impl-MessageKeys-accepts-loop-i-preserved known =
+pub are_equal-loop-i-preserved {𝓁} : are_equal-loop-i-preserved-goal {𝓁}
+are_equal-loop-i-preserved known =
     let i = known.loop-i.i in
     let next : (i + 1) % (address_space known.target) ≡ i + 1 = grind in
     rw (known.difference.is, next)
-      (one_more known.code_of-expected.result known.args.code.now i known.element-expected.value known.element-code.value
-        known.loop-i.difference known.element-expected.is known.element-code.is known.loop-i.invariant)
+      (one_more known.args.left.now known.args.right.now i known.element-left.value known.element-right.value
+        known.loop-i.difference known.element-left.is known.element-right.is known.loop-i.invariant)
+
+pub are_equal-returns {𝓁} : are_equal-returns-goal {𝓁}
+are_equal-returns known =
+    let i = known.loop-i.i in
+    let left = known.args.left.now in
+    let right = known.args.right.now in
+    let end : length left ≤ i = omega only (known.loop-i-test.is, known.len-3.ensures.value) in
+    let same_length : length right ≡ length left =
+      omega only (known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value) in
+    let end_right : length right ≤ i = omega only (end, same_length) in
+    let all_left : take i left ≡ left = take_of_length-le left end in
+    let all_right : take i right ≡ right = take_of_length-le right end_right in
+    (λ is. sym all_left ∙ known.loop-i.invariant.0 (grind only is) ∙ all_right,
+      λ same.
+        let none = known.loop-i.invariant.1 (all_left ∙ same ∙ sym all_right) in
+        grind only none)

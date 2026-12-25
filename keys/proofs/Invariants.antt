@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
-from Rattle.keys.crate.given use hkdf-given, impl-MessageKeys-accepts-given
+from Rattle.keys.crate.given use hkdf-given, are_equal-given
 from Rattle.keys.specs use blocks
 from native.List use length, take
 from std.List use List, [], ◌++◌
@@ -18,7 +18,7 @@ hkdf = record {
           ≡ blocks now.key now.info.now [] 1 all);
 }
 
-abbrev pub impl-MessageKeys-accepts {𝓁} : impl-MessageKeys-accepts-given {𝓁, _}
-impl-MessageKeys-accepts = record {
-  loop-i = λ now. (now.difference ≡ 0) ↔ (take now.i now.expected ≡ take now.i now.code.now);
+abbrev pub are_equal {𝓁} : are_equal-given {𝓁, _}
+are_equal = record {
+  loop-i = λ now. (now.difference ≡ 0) ↔ (take now.i now.left.now ≡ take now.i now.right.now);
 }

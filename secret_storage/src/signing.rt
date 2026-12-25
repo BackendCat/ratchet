@@ -1,0 +1,35 @@
+//! A signing key that a secret storage keeps, such as those of cross-signing.
+
+use ed25519::{public_key, sign};
+use matrix_encoding::from_base64_bytes;
+
+/// The secret half of an Ed25519 key.
+#[derive(Drop)]
+pub struct SigningKey {
+    pub(crate) seed: [u8; 32],
+}
+
+impl SigningKey {
+    /// Out of what `StorageKey::open` gave for `m.cross_signing.self_signing` and the like: Base64 of thirty-two bytes. `None` for
+    /// anything else. Whether it is the published key, only a comparison with `public_key` says.
+    pub fn from_secret(secret: &[u8]) -> Option<SigningKey>
+        ensures { (key : _) → result ≡ Some key ↔ specs.IsStoredKey key.seed secret.now }
+    {
+        let seed = *from_base64_bytes(secret)?.as_array::<32>()?;
+        Some(SigningKey { seed })
+    }
+
+    /// In Base64, this is the key that `keys` holds in the person's published key, `m.cross_signing.self_signing` for one.
+    pub fn public_key(&self) -> [u8; 32]
+        ensures { result ≡ specs.ed25519.public_key self.now.seed }
+    {
+        public_key(&self.seed)
+    }
+
+    /// For an object of Matrix, the message is its canonical JSON without `signatures` and `unsigned`.
+    pub fn sign(&self, message: &[u8]) -> [u8; 64]
+        ensures { result ≡ specs.ed25519.sign self.now.seed message.now }
+    {
+        sign(&self.seed, message)
+    }
+}

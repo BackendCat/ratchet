@@ -4,5 +4,13 @@ package(default_visibility = ["//visibility:public"])
 
 rattle_library(
     name = "secret_storage",
-    deps = ["@rattle//library/std"],
+    deps = [
+        "//curve/ed25519",
+        "//keys",
+        "//matrix_encoding",
+        "//randomness",
+        "//sealing/aes_cbc",
+        "@passhash//hashing/kdf",
+        "@rattle//library/std",
+    ],
 )

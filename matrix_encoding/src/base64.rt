@@ -41,7 +41,15 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>>
     ensures read { (bytes : _) → result ≡ Some bytes → specs.IsBase64 bytes text.now }
     ensures complete { (bytes : List ℕ) → specs.AreBytes bytes → specs.IsBase64 bytes text.now → result ≡ Some bytes }
 {
-    let plain = without_padding(text.as_bytes());
+    from_base64_bytes(text.as_bytes())
+}
+
+/// The same for a text that nobody has checked to be UTF-8.
+pub fn from_base64_bytes(text: &[u8]) -> Option<Vec<u8>>
+    ensures read { (bytes : _) → result ≡ Some bytes → specs.IsBase64 bytes text.now }
+    ensures complete { (bytes : List ℕ) → specs.AreBytes bytes → specs.IsBase64 bytes text.now → result ≡ Some bytes }
+{
+    let plain = without_padding(text);
     let bytes = parsed(plain);
     if to_base64(&bytes).as_bytes() == plain { Some(bytes) } else { None }
 }

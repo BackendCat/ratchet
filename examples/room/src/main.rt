@@ -1,20 +1,14 @@
-//! Two devices and a room in one process. Alice gives the key of the room to Bob, and then the network is as bad as it can be:
-//! one message is late, one is lost, one comes twice, and one is changed on the way.
+//! Two devices and a room in one process, on a bad network. Alice and Bob begin a session with each other at the same time, Alice
+//! gives Bob the key of the room, and messages are late, lost, repeated and changed on the way.
+//!
+//! Matrix wraps each of these steps in signed JSON, which is not here: the bytes go from one device to the other as they are.
 
 #![targets("x86_64-linux")]
 
-use ratchet::megolm::{GroupSession, InboundGroupSession};
-use ratchet::olm::{Account, Message};
-use ratchet::verify;
+mod device;
 
-/// What a server knows of a device. The signature covers the other two keys.
-#[derive(Clone, Copy)]
-struct Published {
-    identity: [u8; 32],
-    one_time: [u8; 32],
-    signing: [u8; 32],
-    signature: [u8; 64],
-}
+use device::{Device, Published};
+use ratchet::megolm::{GroupSession, InboundGroupSession};
 
 #[unconfined]
 fn main() -> u8 {
@@ -29,12 +23,21 @@ fn main() -> u8 {
 
 #[unconfined]
 fn conversation() -> Option<()> {
-    let (mut alice, mut bob) = (Account::new().ok()?, Account::new().ok()?);
-    let published = publish(&mut bob)?;
-
+    let (mut alice, mut bob) = (Device::new()?, Device::new()?);
+    let (alices, bobs): (Published, Published) = (alice.publish()?, bob.publish()?);
     let mut room = GroupSession::new().ok()?;
-    let carrier = send_room_key(&alice, &published, &room)?;
-    let mut reader = receive_room_key(&mut bob, &alice.identity_key(), &carrier)?;
+
+    // Both write before they have read anything, and Alice twice.
+    let hello = alice.first_message(&bobs, b"hello")?;
+    let key = alice.message(&room.session_key())?;
+    let greeting = bob.first_message(&alices, b"hi there")?;
+
+    // Her second message overtakes the first.
+    let shared = bob.receive(&alices.identity, &key)?;
+    let mut reader = InboundGroupSession::new(&shared).ok()?;
+    println!("to Bob: {}", String::from_utf8_lossy(&bob.receive(&alices.identity, &hello)?));
+    println!("to Alice: {}", String::from_utf8_lossy(&alice.receive(&bobs.identity, &greeting)?));
+    println!("again to Alice: {}", if alice.receive(&bobs.identity, &greeting).is_none() { "refused" } else { "read" });
 
     let mut sent = Vec::new();
     for text in ["first", "late", "third", "lost", "twice", "changed"] {
@@ -49,40 +52,11 @@ fn conversation() -> Option<()> {
         *byte ^= 1;
     }
     show(&reader, &mut seen, &changed);
+
+    // Whoever gets Bob's copy from now on reads nothing before this message.
+    reader.advance_to(5);
+    show(&reader, &mut seen, sent.first()?);
     Some(())
-}
-
-/// Bob's keys, as they go to the server.
-#[unconfined]
-fn publish(account: &mut Account) -> Option<Published> {
-    account.generate_one_time_key().ok()?;
-    let one_time = *account.one_time_keys().first()?;
-    account.mark_keys_as_published();
-    let identity = account.identity_key();
-    let signature = account.sign(&signed(&identity, &one_time));
-    Some(Published { identity, one_time, signing: account.signing_key(), signature })
-}
-
-fn signed(identity: &[u8; 32], one_time: &[u8; 32]) -> Vec<u8> {
-    let mut bytes = identity.to_vec();
-    bytes.extend_from_slice(one_time);
-    bytes
-}
-
-/// The key of the room, in the first message of a session between the two devices. That `signing` really is Bob's key is what
-/// people compare emoji for.
-#[unconfined]
-fn send_room_key(account: &Account, to: &Published, room: &GroupSession) -> Option<Message> {
-    if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
-        return None;
-    }
-    let mut session = account.begin_session(&to.identity, &to.one_time).ok()?;
-    session.encrypt(&room.session_key()).ok()
-}
-
-fn receive_room_key(account: &mut Account, from: &[u8; 32], message: &Message) -> Option<InboundGroupSession> {
-    let (_, key) = account.accept_session(from, &message.bytes).ok()?;
-    InboundGroupSession::new(&key).ok()
 }
 
 /// A room's session reads a message as often as it comes, so the reader remembers which ones it has seen.

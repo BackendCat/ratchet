@@ -1,0 +1,86 @@
+//! A device, with its account and its sessions with one other device.
+
+use ratchet::olm::{Account, Kind, Message, Session};
+use ratchet::verify;
+
+/// What a server knows of a device. The signature covers the other two keys. That `signing` really is the key of that person is
+/// what people compare emoji for.
+#[derive(Clone, Copy)]
+pub struct Published {
+    pub identity: [u8; 32],
+    pub one_time: [u8; 32],
+    pub signing: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+/// The session that read or began last is at the end, and writes. Two sides that begin at once have two sessions, and both keep
+/// both.
+#[derive(Drop)]
+pub struct Device {
+    account: Account,
+    sessions: Vec<Session>,
+}
+
+impl Device {
+    #[unconfined]
+    pub fn new() -> Option<Device> {
+        Some(Device { account: Account::new().ok()?, sessions: Vec::new() })
+    }
+
+    #[unconfined]
+    pub fn publish(&mut self) -> Option<Published> {
+        self.account.generate_one_time_key().ok()?;
+        let keys = self.account.one_time_keys();
+        let one_time = *keys.first()?;
+        // A program does this when the server has answered.
+        self.account.mark_keys_as_published(&keys);
+        let identity = self.account.identity_key();
+        let signature = self.account.sign(&signed(&identity, &one_time));
+        Some(Published { identity, one_time, signing: self.account.signing_key(), signature })
+    }
+
+    #[unconfined]
+    pub fn first_message(&mut self, to: &Published, plain: &[u8]) -> Option<Message> {
+        if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
+            return None;
+        }
+        self.sessions.push(self.account.begin_session(&to.identity, &to.one_time).ok()?);
+        self.message(plain)
+    }
+
+    #[unconfined]
+    pub fn message(&mut self, plain: &[u8]) -> Option<Message> {
+        self.sessions.last_mut()?.encrypt(plain).ok()
+    }
+
+    /// A first message can belong to a session that is there already, since the other side writes only such until it has an answer.
+    pub fn receive(&mut self, from: &[u8; 32], message: &Message) -> Option<Vec<u8>> {
+        for at in 0..self.sessions.len() {
+            let Some(session) = self.sessions.get_mut(at) else { break };
+            if message.kind == Kind::First && !session.is_begun_by(&message.bytes) {
+                continue;
+            }
+            match session.decrypt(message.kind, &message.bytes) {
+                Ok(plain) => {
+                    let session = self.sessions.remove(at);
+                    self.sessions.push(session);
+                    return Some(plain);
+                }
+                Err(_) if message.kind == Kind::First => return None,
+                Err(_) => {}
+            }
+        }
+        if message.kind == Kind::Later {
+            return None;
+        }
+        let (session, plain) = self.account.accept_session(from, &message.bytes).ok()?;
+        self.sessions.push(session);
+        Some(plain)
+    }
+}
+
+fn signed(identity: &[u8; 32], one_time: &[u8; 32]) -> Vec<u8> {
+    let mut bytes = identity.to_vec();
+    bytes.extend_from_slice(one_time);
+    bytes
+}

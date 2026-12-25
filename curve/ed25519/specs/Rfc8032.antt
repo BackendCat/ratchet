@@ -1,0 +1,163 @@
+-- Ed25519 as RFC 8032 states it, section 5.1, on numbers. A reader has to trust this file.
+--
+-- An element of the field is a number below p. A point is (X, Y, Z, T) with x = X / Z, y = Y / Z and x * y = T / Z.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+pub from Rattle.rfc7748.specs.Rfc7748 use nat_from_bytes_le as number, nat_to_bytes_le as bytes_in
+from Rattle.sha512.specs use sha512
+from native.Bool use eqb, ltb
+from native.List use drop, get_or, set, take
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The numbers of section 5.1
+
+abbrev pub p : ℕ
+p = 2 ^ 255 - 19
+
+abbrev pub order : ℕ
+order = 2 ^ 252 + 27742317777372353535851937790883648493
+
+-- -121665 / 121666
+abbrev pub d : ℕ
+d = 37095705934669439343138083508754565189542113879843219016388785533085940283555
+
+-- 2 ^ ((p - 1) / 4), whose square is -1.
+abbrev pub sqrt_minus_one : ℕ
+sqrt_minus_one = 19681161376707505956807079304988542015446066515923890162744021073123829784752
+
+-- ---- The field
+
+abbrev pub plus : ℕ → ℕ → ℕ
+plus a b = (a + b) % p
+
+-- For b below p.
+abbrev pub minus : ℕ → ℕ → ℕ
+minus a b = (a + (p - b)) % p
+
+abbrev pub times : ℕ → ℕ → ℕ
+times a b = a * b % p
+
+abbrev pub power : ℕ → ℕ → ℕ
+power a n = a ^ n % p
+
+-- ---- Section 5.1.2: numbers are little-endian
+
+-- `number` is the number of some bytes, and `bytes_in count n` are the low `count` bytes of a number. Both are RFC 7748's,
+-- which orders bytes in the same way.
+
+abbrev pub bytes_of : ℕ → List ℕ
+bytes_of = bytes_in 32
+
+-- ---- Section 5.1.4: the group
+
+abbrev pub Point : Type 0
+Point = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub neutral : Point
+neutral = (0, 1, 1, 0)
+
+abbrev pub basepoint : Point
+basepoint =
+    ( 15112221349535400772501151409588531511454012693041857206046113283949847762202
+    , 46316835694926478169428394003475163141307993866256225615783033603165251855960
+    , 1
+    , 46827403850823179245072216630277197565144205554125654976674165829533817101731 )
+
+abbrev pub add : Point → Point → Point
+add (x, y, z, t) (x', y', z', t') =
+    let a = times (minus y x) (minus y' x') in
+    let b = times (plus y x) (plus y' x') in
+    let c = times (times t (plus d d)) t' in
+    let dd = plus (times z z') (times z z') in
+    let e = minus b a in
+    let f = minus dd c in
+    let g = plus dd c in
+    let h = plus b a in
+    (times e f, times g h, times f g, times e h)
+
+abbrev pub double : Point → Point
+double (x, y, z, _) =
+    let a = times x x in
+    let b = times y y in
+    let c = plus (times z z) (times z z) in
+    let h = plus a b in
+    let e = minus h (times (plus x y) (plus x y)) in
+    let g = minus a b in
+    let f = plus c g in
+    (times e f, times g h, times f g, times e h)
+
+-- `sum` and as many times `point` as the low `count` bits of `n` say.
+unfoldable pub add_multiple : (count n : ℕ) (point sum : Point) → Point
+add_multiple zero n point sum = sum
+add_multiple (suc more) n point sum =
+    add_multiple more (n / 2) (double point) (cond (eqb (n % 2) 1) (add sum point) sum)
+
+unfoldable pub multiply : (scalar : List ℕ) (point : Point) → Point
+multiply scalar point = add_multiple 256 (number scalar) point neutral
+
+-- ---- Sections 5.1.2 and 5.1.3: points as bytes. The top bit is the lowest one of x.
+
+unfoldable pub encode : Point → List ℕ
+encode (x, y, z, _) =
+    let inverse = power z (p - 2) in
+    let bytes = bytes_of (times y inverse) in
+    set bytes 31 (bit_or (get_or bytes 31 0) (128 * (times x inverse % 2)))
+
+unfoldable pub square_root : (u v : ℕ) → Option ℕ
+square_root u v =
+    let v3 = times (times v v) v in
+    let v7 = times (times v3 v3) v in
+    let root = times (times u v3) (power (times u v7) ((p - 5) / 8)) in
+    let square = times v (times root root) in
+    cond (eqb square u) (some root)
+      (cond (eqb square (minus 0 u)) (some (times root sqrt_minus_one)) none)
+
+abbrev pub with_sign : (sign y : ℕ) → Option ℕ → Option Point
+with_sign sign y none = none
+with_sign sign y (some x) =
+    cond (eqb x 0 && eqb sign 1) none
+      (let x = cond (eqb (x % 2) sign) x (minus 0 x) in some (x, y, 1, times x y))
+
+unfoldable pub decode : List ℕ → Option Point
+decode bytes =
+    let y = number bytes % 2 ^ 255 in
+    let sign = number bytes / 2 ^ 255 in
+    cond (ltb y p) (with_sign sign y (square_root (minus (times y y) 1) (plus (times d (times y y)) 1))) none
+
+-- ---- Sections 5.1.5 and 5.1.6: keys and signatures
+
+unfoldable pub secret_scalar : (seed : List ℕ) → List ℕ
+secret_scalar seed =
+    let half = take 32 (sha512 seed) in
+    let half = set half 0 (bit_and (get_or half 0 0) 248) in
+    set half 31 (bit_or (bit_and (get_or half 31 0) 63) 64)
+
+unfoldable pub public_key : (seed : List ℕ) → List ℕ
+public_key seed = encode (multiply (secret_scalar seed) basepoint)
+
+unfoldable pub sign : (seed message : List ℕ) → List ℕ
+sign seed message =
+    let nonce = number (sha512 (drop 32 (sha512 seed) ++ message)) % order in
+    let commitment = encode (multiply (bytes_of nonce) basepoint) in
+    let challenge = number (sha512 (commitment ++ public_key seed ++ message)) % order in
+    commitment ++ bytes_of ((challenge * number (secret_scalar seed) + nonce) % order)
+
+-- ---- Section 5.1.7, without the cofactor. That points of small order are refused is not in the RFC: ed25519-dalek calls it
+-- strict, and vodozemac relies on it.
+
+unfoldable pub is_of_small_order : Point → Bool
+is_of_small_order point =
+    let eightfold = double (double (double point)) in
+    eqb eightfold.0 0 && eqb eightfold.1 eightfold.2
+
+abbrev pub Accepts : (public message signature : List ℕ) → Type 0
+Accepts public message signature =
+    let response = drop 32 signature in
+    let challenge = bytes_of (number (sha512 (take 32 signature ++ public ++ message)) % order) in
+    (key commitment : Point) × (decode public ≡ some key) × (decode (take 32 signature) ≡ some commitment)
+    × (is_of_small_order key ≡ false) × (is_of_small_order commitment ≡ false)
+    × (number response < order)
+    × (encode (multiply response basepoint) ≡ encode (add commitment (multiply challenge key)))

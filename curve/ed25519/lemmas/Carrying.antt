@@ -1,0 +1,179 @@
+-- Products and carries of five limbs modulo 2^255 - 19.
+--
+-- From safdafang/rattle-crypto, commit c3fed3c169c9b2f185ebbb58f5051003135e67b4, file `x25519/proofs/Lib.antt`, Apache-2.0,
+-- with other names.
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs.Limbs use IsCarried, value
+from Rattle.ed25519.specs.Rfc8032 use p
+from Rattle.ed25519.types use field-Element
+from native.Bits use bit_and-two-pow-sub-one
+from native.Nat use add-mul, add-mul-mod_self_right, mul-add, mul_assoc, mul_comm
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- Since 2^255 = p + 19, replacing q * 2^255 with q * 19 preserves remainder mod p.
+pub mod_255 : (r q : ℕ) → (r + q * 2 ^ 255) % p ≡ (r + q * 19) % p
+mod_255 r q =
+    let split : 2 ^ 255 ≡ 19 + p = omega in
+    let eq : r + q * 2 ^ 255 ≡ (r + q * 19) + q * p =
+        ap (λ x. r + q * x) split
+        ∙ ap (λ x. r + x) (mul-add q 19 p)
+        ∙ omega in
+    ap (λ x. x % p) eq ∙ add-mul-mod_self_right (r + q * 19) q p
+
+-- Generalized carry-and-wrap chain mod p shared by fe_mul and fe_mul_small.
+pub carry_wrap_mod : (t0 t1 t2 t3 t4 : ℕ) →
+    let c0 = t0 / 2 ^ 51 in
+    let r0 = bit_and t0 2251799813685247 in
+    let t1' = t1 + c0 in
+    let c1 = t1' / 2 ^ 51 in
+    let r1 = bit_and t1' 2251799813685247 in
+    let t2' = t2 + c1 in
+    let c2 = t2' / 2 ^ 51 in
+    let r2 = bit_and t2' 2251799813685247 in
+    let t3' = t3 + c2 in
+    let c3 = t3' / 2 ^ 51 in
+    let r3 = bit_and t3' 2251799813685247 in
+    let t4' = t4 + c3 in
+    let c4 = t4' / 2 ^ 51 in
+    let r4 = bit_and t4' 2251799813685247 in
+    let wrap0 = r0 + c4 * 19 in
+    let out0 = bit_and wrap0 2251799813685247 in
+    let out1 = r1 + wrap0 / 2 ^ 51 in
+    value out0 out1 r2 r3 r4 % p ≡ value t0 t1 t2 t3 t4 % p
+carry_wrap_mod t0 t1 t2 t3 t4 =
+    let c0 = t0 / 2 ^ 51 in
+    let r0 = bit_and t0 2251799813685247 in
+    let t1' = t1 + c0 in
+    let c1 = t1' / 2 ^ 51 in
+    let r1 = bit_and t1' 2251799813685247 in
+    let t2' = t2 + c1 in
+    let c2 = t2' / 2 ^ 51 in
+    let r2 = bit_and t2' 2251799813685247 in
+    let t3' = t3 + c2 in
+    let c3 = t3' / 2 ^ 51 in
+    let r3 = bit_and t3' 2251799813685247 in
+    let t4' = t4 + c3 in
+    let c4 = t4' / 2 ^ 51 in
+    let r4 = bit_and t4' 2251799813685247 in
+    let wrap0 = r0 + c4 * 19 in
+    let out0 = bit_and wrap0 2251799813685247 in
+    let out1 = r1 + wrap0 / 2 ^ 51 in
+    let m0 = bit_and-two-pow-sub-one 51 t0 in
+    let m1 = bit_and-two-pow-sub-one 51 t1' in
+    let m2 = bit_and-two-pow-sub-one 51 t2' in
+    let m3 = bit_and-two-pow-sub-one 51 t3' in
+    let m4 = bit_and-two-pow-sub-one 51 t4' in
+    let mw = bit_and-two-pow-sub-one 51 wrap0 in
+    let base = value r0 r1 r2 r3 r4 in
+    let lhs_eq : value out0 out1 r2 r3 r4 ≡ base + c4 * 19 = omega only mw in
+    let rhs_eq : value t0 t1 t2 t3 t4 ≡ base + c4 * 2 ^ 255 =
+        omega only (m0, m1, m2, m3, m4) in
+    ap (λ x. x % p) lhs_eq
+    ∙ sym (mod_255 base c4)
+    ∙ sym (ap (λ x. x % p) rhs_eq)
+
+pub mul_scaled : (a b s : ℕ) → a * (b * s) ≡ (a * b) * s
+mul_scaled a b s = sym (mul_assoc a b s)
+
+mul_pair_scaled : (a sa b sb : ℕ) → (a * sa) * (b * sb) ≡ (a * b) * (sa * sb)
+mul_pair_scaled a sa b sb =
+    mul_assoc a sa (b * sb)
+    ∙ ap (λ x. a * x) (sym (mul_assoc sa b sb) ∙ ap (λ y. y * sb) (mul_comm sa b) ∙ mul_assoc b sa sb)
+    ∙ sym (mul_assoc a b (sa * sb))
+
+pub poly5_mul_expand : (a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 : ℕ) →
+    let p00 = a0 * b0 in let p01 = a0 * b1 in let p02 = a0 * b2 in let p03 = a0 * b3 in let p04 = a0 * b4 in
+    let p10 = a1 * b0 in let p11 = a1 * b1 in let p12 = a1 * b2 in let p13 = a1 * b3 in let p14 = a1 * b4 in
+    let p20 = a2 * b0 in let p21 = a2 * b1 in let p22 = a2 * b2 in let p23 = a2 * b3 in let p24 = a2 * b4 in
+    let p30 = a3 * b0 in let p31 = a3 * b1 in let p32 = a3 * b2 in let p33 = a3 * b3 in let p34 = a3 * b4 in
+    let p40 = a4 * b0 in let p41 = a4 * b1 in let p42 = a4 * b2 in let p43 = a4 * b3 in let p44 = a4 * b4 in
+    let t0 = p00 + p14 * 19 + p23 * 19 + p32 * 19 + p41 * 19 in
+    let t1 = p01 + p10 + p24 * 19 + p33 * 19 + p42 * 19 in
+    let t2 = p02 + p11 + p20 + p34 * 19 + p43 * 19 in
+    let t3 = p03 + p12 + p21 + p30 + p44 * 19 in
+    let t4 = p04 + p13 + p22 + p31 + p40 in
+    value t0 t1 t2 t3 t4 % p
+    ≡ (value a0 a1 a2 a3 a4 * value b0 b1 b2 b3 b4) % p
+poly5_mul_expand a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 =
+    let R1 = 2 ^ 51 in let R2 = 2 ^ 102 in let R3 = 2 ^ 153 in let R4 = 2 ^ 204 in
+    let B = value b0 b1 b2 b3 b4 in
+    let row = λ (x : ℕ).
+        mul-add x (b0 + b1 * R1 + b2 * R2 + b3 * R3) (b4 * R4)
+        ∙ ap (λ u. u + x * (b4 * R4))
+            (mul-add x (b0 + b1 * R1 + b2 * R2) (b3 * R3)
+             ∙ ap (λ u. u + x * (b3 * R3))
+                 (mul-add x (b0 + b1 * R1) (b2 * R2)
+                  ∙ ap (λ u. u + x * (b2 * R2)) (mul-add x b0 (b1 * R1)))) in
+    let row0 : a0 * B ≡ a0 * b0 + (a0 * b1) * R1 + (a0 * b2) * R2 + (a0 * b3) * R3 + (a0 * b4) * R4 =
+        row a0 ∙ (λ t. a0 * b0 + mul_scaled a0 b1 R1 t + mul_scaled a0 b2 R2 t + mul_scaled a0 b3 R3 t + mul_scaled a0 b4 R4 t) in
+    let r1 : (a1 * R1) * B ≡ (a1 * b0) * R1 + (a1 * b1) * (R1 * R1) + (a1 * b2) * (R1 * R2) + (a1 * b3) * (R1 * R3) + (a1 * b4) * (R1 * R4) =
+        row (a1 * R1)
+        ∙ (λ t. (mul_assoc a1 R1 b0 ∙ ap (λ z. a1 * z) (mul_comm R1 b0) ∙ sym (mul_assoc a1 b0 R1)) t
+                + mul_pair_scaled a1 R1 b1 R1 t
+                + mul_pair_scaled a1 R1 b2 R2 t
+                + mul_pair_scaled a1 R1 b3 R3 t
+                + mul_pair_scaled a1 R1 b4 R4 t) in
+    let r2 : (a2 * R2) * B ≡ (a2 * b0) * R2 + (a2 * b1) * (R2 * R1) + (a2 * b2) * (R2 * R2) + (a2 * b3) * (R2 * R3) + (a2 * b4) * (R2 * R4) =
+        row (a2 * R2)
+        ∙ (λ t. (mul_assoc a2 R2 b0 ∙ ap (λ z. a2 * z) (mul_comm R2 b0) ∙ sym (mul_assoc a2 b0 R2)) t
+                + mul_pair_scaled a2 R2 b1 R1 t
+                + mul_pair_scaled a2 R2 b2 R2 t
+                + mul_pair_scaled a2 R2 b3 R3 t
+                + mul_pair_scaled a2 R2 b4 R4 t) in
+    let r3 : (a3 * R3) * B ≡ (a3 * b0) * R3 + (a3 * b1) * (R3 * R1) + (a3 * b2) * (R3 * R2) + (a3 * b3) * (R3 * R3) + (a3 * b4) * (R3 * R4) =
+        row (a3 * R3)
+        ∙ (λ t. (mul_assoc a3 R3 b0 ∙ ap (λ z. a3 * z) (mul_comm R3 b0) ∙ sym (mul_assoc a3 b0 R3)) t
+                + mul_pair_scaled a3 R3 b1 R1 t
+                + mul_pair_scaled a3 R3 b2 R2 t
+                + mul_pair_scaled a3 R3 b3 R3 t
+                + mul_pair_scaled a3 R3 b4 R4 t) in
+    let r4 : (a4 * R4) * B ≡ (a4 * b0) * R4 + (a4 * b1) * (R4 * R1) + (a4 * b2) * (R4 * R2) + (a4 * b3) * (R4 * R3) + (a4 * b4) * (R4 * R4) =
+        row (a4 * R4)
+        ∙ (λ t. (mul_assoc a4 R4 b0 ∙ ap (λ z. a4 * z) (mul_comm R4 b0) ∙ sym (mul_assoc a4 b0 R4)) t
+                + mul_pair_scaled a4 R4 b1 R1 t
+                + mul_pair_scaled a4 R4 b2 R2 t
+                + mul_pair_scaled a4 R4 b3 R3 t
+                + mul_pair_scaled a4 R4 b4 R4 t) in
+    let full : value a0 a1 a2 a3 a4 * B ≡ a0 * B + (a1 * R1) * B + (a2 * R2) * B + (a3 * R3) * B + (a4 * R4) * B =
+        add-mul (a0 + a1 * R1 + a2 * R2 + a3 * R3) (a4 * R4) B
+        ∙ ap (λ u. u + (a4 * R4) * B)
+            (add-mul (a0 + a1 * R1 + a2 * R2) (a3 * R3) B
+             ∙ ap (λ u. u + (a3 * R3) * B)
+                 (add-mul (a0 + a1 * R1) (a2 * R2) B
+                  ∙ ap (λ u. u + (a2 * R2) * B) (add-mul a0 (a1 * R1) B))) in
+    let lo =
+        a0 * b0
+        + (a0 * b1 + a1 * b0) * R1
+        + (a0 * b2 + a1 * b1 + a2 * b0) * R2
+        + (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0) * R3
+        + (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0) * R4 in
+    let hi =
+        (a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1)
+        + (a2 * b4 + a3 * b3 + a4 * b2) * R1
+        + (a3 * b4 + a4 * b3) * R2
+        + (a4 * b4) * R3 in
+    let prod_eq : value a0 a1 a2 a3 a4 * B ≡ lo + hi * 2 ^ 255 =
+        omega only (full, row0, r1, r2, r3, r4) in
+    let lhs_eq : value
+        (a0 * b0 + (a1 * b4) * 19 + (a2 * b3) * 19 + (a3 * b2) * 19 + (a4 * b1) * 19)
+        (a0 * b1 + a1 * b0 + (a2 * b4) * 19 + (a3 * b3) * 19 + (a4 * b2) * 19)
+        (a0 * b2 + a1 * b1 + a2 * b0 + (a3 * b4) * 19 + (a4 * b3) * 19)
+        (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + (a4 * b4) * 19)
+        (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0)
+        ≡ lo + hi * 19 = omega in
+    ap (λ x. x % p) lhs_eq
+    ∙ sym (mod_255 lo hi)
+    ∙ sym (ap (λ x. x % p) prod_eq)
+
+-- Two passes leave less than 2^255: if the second one carries out of the last limb, what stays is small.
+pub twice-carried : (l0 l1 l2 l3 l4 : ℕ) (once it : field-Element)
+    → IsCarried l0 l1 l2 l3 l4 once → IsCarried once.l0 once.l1 once.l2 once.l3 once.l4 it
+    → value it.l0 it.l1 it.l2 it.l3 it.l4 < 2 ^ 255
+twice-carried l0 l1 l2 l3 l4 once it (count, few, _, low, h1, h2, h3, h4) (count', _, exact, low', h1', h2', h3', h4') =
+    let small : once.l0 < 2 ^ 51 + 153 = omega only (few, low) in
+    omega only (exact, small, low', h1, h2, h3, h4, h1', h2', h3', h4')
+
+-- Adding 19 and dropping 2^255, if that is possible, reduces modulo p.
+pub drop-p : (n excess : ℕ) → n < 2 ^ 255 → excess ≡ (n + 19) / 2 ^ 255 → (n + 19 * excess) % 2 ^ 255 ≡ n % p
+drop-p n excess below is = omega

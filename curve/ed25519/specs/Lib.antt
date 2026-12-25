@@ -1,0 +1,12 @@
+-- Ed25519, and what the values of the code stand for. A reader has to trust the files named here, except `Lemmas`.
+
+pub mod Rfc8032
+pub mod Limbs
+-- What each function may do besides computing.
+pub mod Allows
+-- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+pub from Rfc8032 use *
+pub from Limbs use *
+pub use Rattle.sha512.specs as hashing

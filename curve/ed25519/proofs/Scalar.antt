@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Scalar ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.crate.needs use scalar-difference-returns-goal, scalar-sum-returns-goal
+from native.Bits use bit_and-two-pow-sub-one
+
+pub scalar-sum-returns {𝓁} : scalar-sum-returns-goal {𝓁}
+scalar-sum-returns known =
+    let low = bit_and-two-pow-sub-one 64 known.whole.result in (omega, omega)
+
+pub scalar-difference-returns {𝓁} : scalar-difference-returns-goal {𝓁}
+scalar-difference-returns known =
+    let low = bit_and-two-pow-sub-one 64 known.whole.result in (omega, omega)

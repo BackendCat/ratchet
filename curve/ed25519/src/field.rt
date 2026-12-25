@@ -207,14 +207,14 @@ impl Element {
         let w0 = word_at(bytes, 0);
         let w1 = word_at(bytes, 8);
         let w2 = word_at(bytes, 16);
-        let w3 = word_at(bytes, 24);
-
-        let l0 = w0 & LOW;
-        let l1 = (w0 >> 51 | w1 << 13) & LOW;
-        let l2 = (w1 >> 38 | w2 << 26) & LOW;
-        let l3 = (w2 >> 25 | w3 << 39) & LOW;
-        let l4 = (w3 >> 12) & LOW;
-        Element { l0, l1, l2, l3, l4 }
+        let w3 = word_at(bytes, 24) & 0x7fff_ffff_ffff_ffff;
+        Element {
+            l0: w0 & LOW,
+            l1: w0 >> 51 | (w1 & 0x3f_ffff_ffff) << 13,
+            l2: w1 >> 38 | (w2 & 0x1ff_ffff) << 26,
+            l3: w2 >> 25 | (w3 & 0xfff) << 39,
+            l4: w3 >> 12,
+        }
     }
 
     /// The number itself, below the modulus.
@@ -284,6 +284,7 @@ fn carried(l0: u64, l1: u64, l2: u64, l3: u64, l4: u64) -> Element
     requires { (l0 < 2 ^ 54) × (l1 < 2 ^ 54) × (l2 < 2 ^ 54) × (l3 < 2 ^ 54) × (l4 < 2 ^ 54) }
     ensures fits { specs.Fits result }
     ensures value { specs.element result ≡ specs.value l0 l1 l2 l3 l4 % specs.p }
+    ensures exact { specs.IsCarried l0 l1 l2 l3 l4 result }
 {
     let (mut l0, mut l1, mut l2, mut l3, mut l4) = (l0, l1, l2, l3, l4);
     let c0 = l0 >> 51;

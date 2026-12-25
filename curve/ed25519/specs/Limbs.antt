@@ -1,0 +1,32 @@
+-- What the values of the code stand for: limbs for elements of the field, four elements for a point, four words for a scalar.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs.Rfc8032 use Point, p
+from Rattle.ed25519.types use field-Element, point-Point, scalar-Scalar
+from std.Path use ◌≡◌
+
+abbrev pub value : (l0 l1 l2 l3 l4 : ℕ) → ℕ
+value l0 l1 l2 l3 l4 = l0 + l1 * 2 ^ 51 + l2 * 2 ^ 102 + l3 * 2 ^ 153 + l4 * 2 ^ 204
+
+abbrev pub element : field-Element → ℕ
+element it = value it.l0 it.l1 it.l2 it.l3 it.l4 % p
+
+-- No limb is more than one bit too long.
+abbrev pub Fits : field-Element → Type 0
+Fits it = (it.l0 < 2 ^ 52) × (it.l1 < 2 ^ 52) × (it.l2 < 2 ^ 52) × (it.l3 < 2 ^ 52) × (it.l4 < 2 ^ 52)
+
+abbrev pub point : point-Point → Point
+point it = (element it.x, element it.y, element it.z, element it.t)
+
+abbrev pub PointFits : point-Point → Type 0
+PointFits it = Fits it.x × Fits it.y × Fits it.z × Fits it.t
+
+abbrev pub scalar : scalar-Scalar → ℕ
+scalar it = it.w0 + it.w1 * 2 ^ 64 + it.w2 * 2 ^ 128 + it.w3 * 2 ^ 192
+
+-- One pass of carries: what leaves the last limb comes back into the first one, 19 for 2^255.
+abbrev pub IsCarried : (l0 l1 l2 l3 l4 : ℕ) (it : field-Element) → Type 0
+IsCarried l0 l1 l2 l3 l4 it =
+    (count : ℕ) × (count ≤ 8) × (value it.l0 it.l1 it.l2 it.l3 it.l4 + count * p ≡ value l0 l1 l2 l3 l4)
+    × (it.l0 ≡ l0 % 2 ^ 51 + 19 * count)
+    × (it.l1 < 2 ^ 51) × (it.l2 < 2 ^ 51) × (it.l3 < 2 ^ 51) × (it.l4 < 2 ^ 51)

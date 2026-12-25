@@ -112,8 +112,10 @@ impl Point {
 
     /// `None` for what no point has as its encoding.
     pub(crate) fn decoded(bytes: &[u8; 32]) -> Option<Point>
-        ensures fits { (it : _) → result ≡ Some it → specs.PointFits it }
-        ensures value { specs.found result ≡ specs.decode bytes.now }
+        ensures some {
+            (it : _) → result ≡ Some it → specs.PointFits it × (specs.decode bytes.now ≡ Some (specs.point it))
+        }
+        ensures none { result ≡ None → specs.decode bytes.now ≡ None }
     {
         let sign = bytes[31] >> 7;
         let mut low = *bytes;
@@ -141,8 +143,11 @@ impl Point {
 /// A square root of `u / v`, RFC 8032, section 5.1.3.
 fn square_root(u: Element, v: Element) -> Option<Element>
     requires { specs.Fits u × specs.Fits v }
-    ensures fits { (it : _) → result ≡ Some it → specs.Fits it }
-    ensures value { specs.found_element result ≡ specs.square_root (specs.element u) (specs.element v) }
+    ensures some {
+        (it : _) → result ≡ Some it
+            → specs.Fits it × (specs.square_root (specs.element u) (specs.element v) ≡ Some (specs.element it))
+    }
+    ensures none { result ≡ None → specs.square_root (specs.element u) (specs.element v) ≡ None }
 {
     let v3 = v.squared().times(v);
     let v7 = v3.squared().times(v);

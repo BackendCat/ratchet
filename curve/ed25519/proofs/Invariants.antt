@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.crate.given use
+    field-impl-Element-squared_often-given, point-impl-Point-times-given, scalar-impl-Scalar-times-given
+from Rattle.ed25519.specs use
+    Fits, PointFits, add_multiple, element, multiply, number, order, point, power, scalar
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub field-impl-Element-squared_often {𝓁} : field-impl-Element-squared_often-given {𝓁, _}
+field-impl-Element-squared_often = record {
+  loop-_i = λ now. Fits now.power × (element now.power ≡ power (element now.args.self) (2 ^ now._i));
+}
+
+abbrev pub point-impl-Point-times {𝓁} : point-impl-Point-times-given {𝓁, _}
+point-impl-Point-times = record {
+  loop-bit = λ now.
+      PointFits now.sum × PointFits now.power
+      × (add_multiple (256 - now.bit) (number now.args.scalar.now / 2 ^ now.bit) (point now.power) (point now.sum)
+        ≡ multiply now.args.scalar.now (point now.args.self.now));
+}
+
+abbrev pub scalar-impl-Scalar-times {𝓁} : scalar-impl-Scalar-times-given {𝓁, _}
+scalar-impl-Scalar-times = record {
+  loop-step = λ now.
+      (scalar now.sum < order)
+      × (scalar now.sum
+        ≡ scalar now.args.self * (number now.args.bytes.now / 2 ^ (now.count - now.step)) % order);
+}

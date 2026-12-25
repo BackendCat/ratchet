@@ -1,0 +1,270 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Field ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Target use address_space
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.ed25519.crate.needs use
+    field-carried-returns-clause-exact-goal, field-carried-returns-goal,
+    field-impl-Element-from_bytes-returns-clause-fits-goal, field-impl-Element-from_bytes-returns-goal, field-impl-Element-inverted-returns-goal,
+    field-impl-Element-powers-returns-clause-long-goal, field-impl-Element-powers-returns-clause-short-goal,
+    field-impl-Element-squared_often-loop-_i-preserved-goal, field-impl-Element-times-returns-goal,
+    field-impl-Element-to_bytes-returns-goal, field-impl-Element-to_pow22523-returns-goal,
+    field-select-returns-clause-one-goal, field-select-returns-clause-zero-goal, field-word_at-returns-goal
+from Rattle.ed25519.specs use element, number, p, value
+from Rattle.ed25519.specs.Lemmas.Carrying use carry_wrap_mod, drop-p, mod_255, mul_scaled, poly5_mul_expand, twice-carried
+from Rattle.ed25519.specs.Lemmas.Words use
+    eight-read, eight-written, from_bytes-32, load-limbs, of_little_endian-is, pack4, words-to-bytes
+from Rattle.rfc7748.specs.Rfc7748 use nat_to_bytes_le
+from Rattle.rfc7748.specs.Lemmas.Pow use mul-claim, pow-one, sq-claim, sq-step
+from native.List use drop, length, take
+from native.Nat use mod-eq_of_lt, mod-lt, mod-mod, mul-mod
+from native.Bits use bit_and-two-pow-sub-one, bit_and-zero, bit_or-lt-two-pow, bit_or-zero, two-pow-pos, zero-bit_or
+from std.List use [], append-nil, ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub field-select-returns-clause-one {𝓁} : field-select-returns-clause-one-goal {𝓁}
+field-select-returns-clause-one known is_one =
+    let mask : known.wrapping_sub-mask.result ≡ 2 ^ 64 - 1 =
+      omega only (is_one, known.wrapping_sub-mask.ensures.low_bits, known.wrapping_sub-mask.range) in
+    let kept : bit_and known.args.one (2 ^ 64 - 1) ≡ known.args.one =
+      bit_and-two-pow-sub-one 64 known.args.one ∙ omega only known.ranges.one in
+    grind only (mask, kept, bit_and-zero known.args.zero, bit_or-zero known.args.one)
+
+pub field-select-returns-clause-zero {𝓁} : field-select-returns-clause-zero-goal {𝓁}
+field-select-returns-clause-zero known is_zero =
+    let mask : known.wrapping_sub-mask.result ≡ 0 =
+      omega only (is_zero, known.wrapping_sub-mask.ensures.low_bits, known.wrapping_sub-mask.range) in
+    let kept : bit_and known.args.zero (2 ^ 64 - 1) ≡ known.args.zero =
+      bit_and-two-pow-sub-one 64 known.args.zero ∙ omega only known.ranges.zero in
+    grind only (mask, kept, bit_and-zero known.args.one, zero-bit_or known.args.zero)
+
+pub field-carried-returns {𝓁} : field-carried-returns-goal {𝓁}
+field-carried-returns known =
+    let m0 = bit_and-two-pow-sub-one 51 known.args.l0 in
+    let m1 = bit_and-two-pow-sub-one 51 known.l1.result in
+    let m2 = bit_and-two-pow-sub-one 51 known.l2.result in
+    let m3 = bit_and-two-pow-sub-one 51 known.l3.result in
+    let m4 = bit_and-two-pow-sub-one 51 known.l4.result in
+    let base = value known.l0.result known.l1-2.result known.l2-2.result known.l3-2.result known.l4-2.result in
+    let after : value known.l0-2.result known.l1-2.result known.l2-2.result known.l3-2.result known.l4-2.result
+        ≡ base + known.c4.result * 19 = omega only known.l0-2.is in
+    let before : value known.args.l0 known.args.l1 known.args.l2 known.args.l3 known.args.l4
+        ≡ base + known.c4.result * 2 ^ 255 =
+        omega only (m0, m1, m2, m3, m4, known.c0.is, known.l0.is, known.l1.is, known.c1.is, known.l1-2.is,
+            known.l2.is, known.c2.is, known.l2-2.is, known.l3.is, known.c3.is, known.l3-2.is,
+            known.l4.is, known.c4.is, known.l4-2.is) in
+    ap (λ n. n % p) after ∙ sym (mod_255 base known.c4.result) ∙ sym (ap (λ n. n % p) before)
+
+pub field-carried-returns-clause-exact {𝓁} : field-carried-returns-clause-exact-goal {𝓁}
+field-carried-returns-clause-exact known =
+    let m0 = bit_and-two-pow-sub-one 51 known.args.l0 in
+    let m1 = bit_and-two-pow-sub-one 51 known.l1.result in
+    let m2 = bit_and-two-pow-sub-one 51 known.l2.result in
+    let m3 = bit_and-two-pow-sub-one 51 known.l3.result in
+    let m4 = bit_and-two-pow-sub-one 51 known.l4.result in
+    ( known.c4.result
+    , omega only (known.requires, known.c0.is, known.l1.is, known.c1.is, known.l2.is, known.c2.is, known.l3.is,
+        known.c3.is, known.l4.is, known.c4.is)
+    , omega only (m0, m1, m2, m3, m4, known.c0.is, known.l0.is, known.l1.is, known.c1.is, known.l1-2.is,
+        known.l2.is, known.c2.is, known.l2-2.is, known.l3.is, known.c3.is, known.l3-2.is,
+        known.l4.is, known.c4.is, known.l4-2.is, known.l0-2.is)
+    , omega only (m0, known.l0.is, known.l0-2.is)
+    , omega only (m1, known.l1-2.is), omega only (m2, known.l2-2.is), omega only (m3, known.l3-2.is)
+    , omega only (m4, known.l4-2.is) )
+
+pub field-impl-Element-times-returns {𝓁} : field-impl-Element-times-returns-goal {𝓁}
+field-impl-Element-times-returns known =
+    let a = known.args.self in
+    let b = known.args.other in
+    let t0 = known.t0.result in
+    let t1 = known.t1.result in
+    let t2 = known.t2.result in
+    let t3 = known.t3.result in
+    let t4 = known.t4.result in
+    let carrying : value (bit_and known.wrap0.result 2251799813685247) known.r1-2.result known.r2.result known.r3.result known.r4.result % p
+        ≡ value t0 t1 t2 t3 t4 % p =
+        grind only (carry_wrap_mod t0 t1 t2 t3 t4, known.c.is, known.r0.is, known.t1-2.is, known.c-2.is,
+            known.r1.is, known.t2-2.is, known.c-3.is, known.r2.is, known.t3-2.is, known.c-4.is, known.r3.is,
+            known.t4-2.is, known.c-5.is, known.r4.is, known.wrap0.is, known.r1-2.is) in
+    let m14 : known.wide-2.result ≡ (a.l1 * b.l4) * 19 =
+        known.wide-2.ensures.value.0 ∙ ap (λ n. a.l1 * n) known.b4_19.is ∙ mul_scaled a.l1 b.l4 19 in
+    let m23 : known.wide-3.result ≡ (a.l2 * b.l3) * 19 =
+        known.wide-3.ensures.value.0 ∙ ap (λ n. a.l2 * n) known.b3_19.is ∙ mul_scaled a.l2 b.l3 19 in
+    let m32 : known.wide-4.result ≡ (a.l3 * b.l2) * 19 =
+        known.wide-4.ensures.value.0 ∙ ap (λ n. a.l3 * n) known.b2_19.is ∙ mul_scaled a.l3 b.l2 19 in
+    let m41 : known.wide-5.result ≡ (a.l4 * b.l1) * 19 =
+        known.wide-5.ensures.value.0 ∙ ap (λ n. a.l4 * n) known.b1_19.is ∙ mul_scaled a.l4 b.l1 19 in
+    let m24 : known.wide-8.result ≡ (a.l2 * b.l4) * 19 =
+        known.wide-8.ensures.value.0 ∙ ap (λ n. a.l2 * n) known.b4_19.is ∙ mul_scaled a.l2 b.l4 19 in
+    let m33 : known.wide-9.result ≡ (a.l3 * b.l3) * 19 =
+        known.wide-9.ensures.value.0 ∙ ap (λ n. a.l3 * n) known.b3_19.is ∙ mul_scaled a.l3 b.l3 19 in
+    let m42 : known.wide-10.result ≡ (a.l4 * b.l2) * 19 =
+        known.wide-10.ensures.value.0 ∙ ap (λ n. a.l4 * n) known.b2_19.is ∙ mul_scaled a.l4 b.l2 19 in
+    let m34 : known.wide-14.result ≡ (a.l3 * b.l4) * 19 =
+        known.wide-14.ensures.value.0 ∙ ap (λ n. a.l3 * n) known.b4_19.is ∙ mul_scaled a.l3 b.l4 19 in
+    let m43 : known.wide-15.result ≡ (a.l4 * b.l3) * 19 =
+        known.wide-15.ensures.value.0 ∙ ap (λ n. a.l4 * n) known.b3_19.is ∙ mul_scaled a.l4 b.l3 19 in
+    let m44 : known.wide-20.result ≡ (a.l4 * b.l4) * 19 =
+        known.wide-20.ensures.value.0 ∙ ap (λ n. a.l4 * n) known.b4_19.is ∙ mul_scaled a.l4 b.l4 19 in
+    let products : value t0 t1 t2 t3 t4 ≡ value
+        (a.l0 * b.l0 + (a.l1 * b.l4) * 19 + (a.l2 * b.l3) * 19 + (a.l3 * b.l2) * 19 + (a.l4 * b.l1) * 19)
+        (a.l0 * b.l1 + a.l1 * b.l0 + (a.l2 * b.l4) * 19 + (a.l3 * b.l3) * 19 + (a.l4 * b.l2) * 19)
+        (a.l0 * b.l2 + a.l1 * b.l1 + a.l2 * b.l0 + (a.l3 * b.l4) * 19 + (a.l4 * b.l3) * 19)
+        (a.l0 * b.l3 + a.l1 * b.l2 + a.l2 * b.l1 + a.l3 * b.l0 + (a.l4 * b.l4) * 19)
+        (a.l0 * b.l4 + a.l1 * b.l3 + a.l2 * b.l2 + a.l3 * b.l1 + a.l4 * b.l0) =
+        omega only (known.t0.is, known.t1.is, known.t2.is, known.t3.is, known.t4.is,
+            known.wide.ensures.value.0, m14, m23, m32, m41,
+            known.wide-6.ensures.value.0, known.wide-7.ensures.value.0, m24, m33, m42,
+            known.wide-11.ensures.value.0, known.wide-12.ensures.value.0, known.wide-13.ensures.value.0, m34, m43,
+            known.wide-16.ensures.value.0, known.wide-17.ensures.value.0, known.wide-18.ensures.value.0, known.wide-19.ensures.value.0, m44,
+            known.wide-21.ensures.value.0, known.wide-22.ensures.value.0, known.wide-23.ensures.value.0, known.wide-24.ensures.value.0, known.wide-25.ensures.value.0) in
+    carrying ∙ ap (λ n. n % p) products
+    ∙ poly5_mul_expand a.l0 a.l1 a.l2 a.l3 a.l4 b.l0 b.l1 b.l2 b.l3 b.l4
+    ∙ mul-mod (value a.l0 a.l1 a.l2 a.l3 a.l4) (value b.l0 b.l1 b.l2 b.l3 b.l4) p
+
+pub field-impl-Element-squared_often-loop-_i-preserved {𝓁} : field-impl-Element-squared_often-loop-_i-preserved-goal {𝓁}
+field-impl-Element-squared_often-loop-_i-preserved known =
+    let next : (known.loop-_i._i + 1) % (address_space known.target) ≡ known.loop-_i._i + 1 = grind in
+    let x = element known.args.self in
+    ( known.squared-power.ensures.fits
+    , known.squared-power.ensures.value
+      ∙ ap (λ n. n * n % p) known.loop-_i.invariant.1
+      ∙ sq-step x known.loop-_i._i
+      ∙ ap (λ n. x ^ (2 ^ n) % p) (sym next) )
+
+pub field-impl-Element-powers-returns-clause-short {𝓁} : field-impl-Element-powers-returns-clause-short-goal {𝓁}
+field-impl-Element-powers-returns-clause-short known =
+    let x = element known.args.self in
+    let v = value known.args.self.l0 known.args.self.l1 known.args.self.l2 known.args.self.l3 known.args.self.l4 in
+    let one : x ≡ x ^ 1 % p = pow-one v in
+    let two = mul-claim x 1 1 _ _ _ one one known.squared-p2.ensures.value in
+    let four = mul-claim x 2 2 _ _ _ two two known.squared.ensures.value in
+    let eight = mul-claim x 4 4 _ _ _ four four known.squared-2.ensures.value in
+    let nine = mul-claim x 1 8 _ _ _ one eight known.times-p9.ensures.value in
+    mul-claim x 2 9 _ _ _ two nine known.times-p11.ensures.value
+
+pub field-impl-Element-powers-returns-clause-long {𝓁} : field-impl-Element-powers-returns-clause-long-goal {𝓁}
+field-impl-Element-powers-returns-clause-long known =
+    let x = element known.args.self in
+    let v = value known.args.self.l0 known.args.self.l1 known.args.self.l2 known.args.self.l3 known.args.self.l4 in
+    let one : x ≡ x ^ 1 % p = pow-one v in
+    let two = mul-claim x 1 1 _ _ _ one one known.squared-p2.ensures.value in
+    let four = mul-claim x 2 2 _ _ _ two two known.squared.ensures.value in
+    let eight = mul-claim x 4 4 _ _ _ four four known.squared-2.ensures.value in
+    let nine = mul-claim x 1 8 _ _ _ one eight known.times-p9.ensures.value in
+    let eleven = mul-claim x 2 9 _ _ _ two nine known.times-p11.ensures.value in
+    let doubled = mul-claim x 11 11 _ _ _ eleven eleven known.squared-3.ensures.value in
+    let ones5 = mul-claim x 9 22 _ _ _ nine doubled known.times-ones5.ensures.value in
+    let up10 = sq-claim x (2 ^ 5 - 1) 5 _ _ ones5 known.squared_often.ensures.value in
+    let ones10 = mul-claim x ((2 ^ 5 - 1) * 2 ^ 5) (2 ^ 5 - 1) _ _ _ up10 ones5 known.times-ones10.ensures.value in
+    let up20 = sq-claim x (2 ^ 10 - 1) 10 _ _ ones10 known.squared_often-2.ensures.value in
+    let ones20 = mul-claim x ((2 ^ 10 - 1) * 2 ^ 10) (2 ^ 10 - 1) _ _ _ up20 ones10 known.times-ones20.ensures.value in
+    let up40 = sq-claim x (2 ^ 20 - 1) 20 _ _ ones20 known.squared_often-3.ensures.value in
+    let ones40 = mul-claim x ((2 ^ 20 - 1) * 2 ^ 20) (2 ^ 20 - 1) _ _ _ up40 ones20 known.times-ones40.ensures.value in
+    let up50 = sq-claim x (2 ^ 40 - 1) 10 _ _ ones40 known.squared_often-4.ensures.value in
+    let ones50 = mul-claim x ((2 ^ 40 - 1) * 2 ^ 10) (2 ^ 10 - 1) _ _ _ up50 ones10 known.times-ones50.ensures.value in
+    let up100 = sq-claim x (2 ^ 50 - 1) 50 _ _ ones50 known.squared_often-5.ensures.value in
+    let ones100 = mul-claim x ((2 ^ 50 - 1) * 2 ^ 50) (2 ^ 50 - 1) _ _ _ up100 ones50 known.times-ones100.ensures.value in
+    let up200 = sq-claim x (2 ^ 100 - 1) 100 _ _ ones100 known.squared_often-6.ensures.value in
+    let ones200 = mul-claim x ((2 ^ 100 - 1) * 2 ^ 100) (2 ^ 100 - 1) _ _ _ up200 ones100 known.times-ones200.ensures.value in
+    let up250 = sq-claim x (2 ^ 200 - 1) 50 _ _ ones200 known.squared_often-7.ensures.value in
+    mul-claim x ((2 ^ 200 - 1) * 2 ^ 50) (2 ^ 50 - 1) _ _ _ up250 ones50 known.times.ensures.value
+
+pub field-impl-Element-inverted-returns {𝓁} : field-impl-Element-inverted-returns-goal {𝓁}
+field-impl-Element-inverted-returns known =
+    let x = element known.args.self in
+    let up = sq-claim x (2 ^ 250 - 1) 5 _ _ known.powers-ones250.ensures.long known.squared_often.ensures.value in
+    mul-claim x ((2 ^ 250 - 1) * 2 ^ 5) 11 _ _ _ up known.powers-ones250.ensures.short known.times.ensures.value
+
+pub field-impl-Element-to_pow22523-returns {𝓁} : field-impl-Element-to_pow22523-returns-goal {𝓁}
+field-impl-Element-to_pow22523-returns known =
+    let x = element known.args.self in
+    let v = value known.args.self.l0 known.args.self.l1 known.args.self.l2 known.args.self.l3 known.args.self.l4 in
+    let up = sq-claim x (2 ^ 250 - 1) 2 _ _ known.powers-ones250.ensures.long known.squared_often.ensures.value in
+    mul-claim x ((2 ^ 250 - 1) * 2 ^ 2) 1 _ _ _ up (pow-one v) known.times.ensures.value
+
+pub field-word_at-returns {𝓁} : field-word_at-returns-goal {𝓁}
+field-word_at-returns known =
+    let bytes = known.args.bytes.now in
+    let start = known.args.start in
+    known.from_le_bytes.ensures.value.0
+    ∙ ap of_little_endian (sym (eight-read bytes start known.element-bytes.is known.element-bytes-2.is
+        known.element-bytes-3.is known.element-bytes-4.is known.element-bytes-5.is known.element-bytes-6.is
+        known.element-bytes-7.is known.element-bytes-8.is))
+    ∙ of_little_endian-is (take 8 (drop start bytes))
+
+pub field-impl-Element-from_bytes-returns-clause-fits {𝓁} : field-impl-Element-from_bytes-returns-clause-fits-goal {𝓁}
+field-impl-Element-from_bytes-returns-clause-fits known =
+    let high = bit_and-two-pow-sub-one 63 known.word_at.result in
+    let limbs = load-limbs known.word_at-w0.result known.word_at-w1.result known.word_at-w2.result known.w3.result _ _ _ _ _
+          known.word_at-w0.range known.word_at-w1.range known.word_at-w2.range (omega only (high, known.w3.is))
+          refl refl refl refl refl in
+    (omega only limbs.0, omega only limbs.1, omega only limbs.2, omega only limbs.3, omega only limbs.4)
+
+pub field-impl-Element-from_bytes-returns {𝓁} : field-impl-Element-from_bytes-returns-goal {𝓁}
+field-impl-Element-from_bytes-returns known =
+    let bytes = known.args.bytes.now in
+    let high = bit_and-two-pow-sub-one 63 known.word_at.result in
+    let limbs = load-limbs known.word_at-w0.result known.word_at-w1.result known.word_at-w2.result known.w3.result _ _ _ _ _
+          known.word_at-w0.range known.word_at-w1.range known.word_at-w2.range (omega only (high, known.w3.is))
+          refl refl refl refl refl in
+    let w0 = known.word_at-w0.ensures.value ∙ sym (of_little_endian-is (take 8 (drop 0 bytes))) in
+    let w1 = known.word_at-w1.ensures.value ∙ sym (of_little_endian-is (take 8 (drop 8 bytes))) in
+    let w2 = known.word_at-w2.ensures.value ∙ sym (of_little_endian-is (take 8 (drop 16 bytes))) in
+    let w3 = known.word_at.ensures.value ∙ sym (of_little_endian-is (take 8 (drop 24 bytes))) in
+    let words = from_bytes-32 bytes known.ranges.bytes-length in
+    ap (λ n. n % p) (omega only (limbs.5, w0, w1, w2, w3, words, high, known.w3.is, known.word_at-w0.range,
+      known.word_at-w1.range, known.word_at-w2.range, known.word_at.range))
+
+word-fits : (low high : ℕ) → low < 2 ^ 64 → bit_or low (high % 2 ^ 64) < 2 ^ 64
+word-fits low high fits = bit_or-lt-two-pow 64 low (high % 2 ^ 64) fits (mod-lt high (two-pow-pos 64))
+
+pub field-impl-Element-to_bytes-returns {𝓁} : field-impl-Element-to_bytes-returns-goal {𝓁}
+field-impl-Element-to_bytes-returns known =
+    let self = known.args.self in
+    let once = known.carried-once.result in
+    let it = known.carried-it.result in
+    let n = value it.l0 it.l1 it.l2 it.l3 it.l4 in
+    let below : n < 2 ^ 255 =
+        twice-carried _ _ _ _ _ once it known.carried-once.ensures.exact known.carried-it.ensures.exact in
+    let same : n % p ≡ element self = known.carried-it.ensures.value ∙ known.carried-once.ensures.value in
+    let excess : known.excess-5.result ≡ (n + 19) / 2 ^ 255 = omega only (known.excess.is, known.excess-2.is,
+        known.excess-3.is, known.excess-4.is, known.excess-5.is) in
+    let m0 = bit_and-two-pow-sub-one 51 known.l0.result in
+    let m1 = bit_and-two-pow-sub-one 51 known.l1.result in
+    let m2 = bit_and-two-pow-sub-one 51 known.l2.result in
+    let m3 = bit_and-two-pow-sub-one 51 known.l3.result in
+    let m4 = bit_and-two-pow-sub-one 51 known.l4.result in
+    let h0 = bit_and known.l0.result 2251799813685247 in
+    let h1 = bit_and known.l1.result 2251799813685247 in
+    let h2 = bit_and known.l2.result 2251799813685247 in
+    let h3 = bit_and known.l3.result 2251799813685247 in
+    let h4 = bit_and known.l4.result 2251799813685247 in
+    let kept : h0 + 2 ^ 51 * h1 + 2 ^ 102 * h2 + 2 ^ 153 * h3 + 2 ^ 204 * h4 ≡ (n + 19 * known.excess-5.result) % 2 ^ 255 =
+        omega only (m0, m1, m2, m3, m4, known.l0.is, known.l1.is, known.l2.is, known.l3.is, known.l4.is) in
+    let o0 = bit_or h0 (h1 * 2 ^ 51 % 2 ^ 64) in
+    let o1 = bit_or (h1 / 2 ^ 13) (h2 * 2 ^ 38 % 2 ^ 64) in
+    let o2 = bit_or (h2 / 2 ^ 26) (h3 * 2 ^ 25 % 2 ^ 64) in
+    let o3 = bit_or (h3 / 2 ^ 39) (h4 * 2 ^ 12 % 2 ^ 64) in
+    let packed : o0 + 2 ^ 64 * o1 + 2 ^ 128 * o2 + 2 ^ 192 * o3 ≡ element self =
+        pack4 h0 h1 h2 h3 h4 o0 o1 o2 o3 (omega only m0) (omega only m1) (omega only m2) (omega only m3) (omega only m4)
+          refl refl refl refl
+        ∙ kept ∙ drop-p n known.excess-5.result below excess ∙ same in
+    let bytes = words-to-bytes o0 o1 o2 o3 (word-fits _ _ omega) (word-fits _ _ omega) (word-fits _ _ omega) (word-fits _ _ omega) in
+    let from3 = eight-written o3 known.to_le_bytes-o3.result [] known.to_le_bytes-o3.ensures.value
+          known.element-o3.is known.element-o3-2.is known.element-o3-3.is known.element-o3-4.is
+          known.element-o3-5.is known.element-o3-6.is known.element-o3-7.is known.element-o3-8.is
+          ∙ append-nil _ in
+    let from2 = eight-written o2 known.to_le_bytes-o2.result _ known.to_le_bytes-o2.ensures.value
+          known.element-o2.is known.element-o2-2.is known.element-o2-3.is known.element-o2-4.is
+          known.element-o2-5.is known.element-o2-6.is known.element-o2-7.is known.element-o2-8.is
+          ∙ ap (λ l. little_endian 8 o2 ++ l) from3 in
+    let from1 = eight-written o1 known.to_le_bytes-o1.result _ known.to_le_bytes-o1.ensures.value
+          known.element-o1.is known.element-o1-2.is known.element-o1-3.is known.element-o1-4.is
+          known.element-o1-5.is known.element-o1-6.is known.element-o1-7.is known.element-o1-8.is
+          ∙ ap (λ l. little_endian 8 o1 ++ l) from2 in
+    let from0 = eight-written o0 known.to_le_bytes-o0.result _ known.to_le_bytes-o0.ensures.value
+          known.element-o0.is known.element-o0-2.is known.element-o0-3.is known.element-o0-4.is
+          known.element-o0-5.is known.element-o0-6.is known.element-o0-7.is known.element-o0-8.is
+          ∙ ap (λ l. little_endian 8 o0 ++ l) from1 in
+    from0 ∙ sym bytes ∙ ap (nat_to_bytes_le 32) packed

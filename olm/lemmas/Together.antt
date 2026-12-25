@@ -5,16 +5,17 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, at_front
 from Rattle.keys.specs use AreBytes
-from Rattle.olm.specs.Agreement use agreed, next_fork, public_key
+from Rattle.olm.specs.Agreement use agreed, first_fork, next_fork, public_key
 from Rattle.olm.specs.Chains use after, last, new_chain, next_chain
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
-from Rattle.olm.specs.Lemmas.Chains use after-index
-from Rattle.olm.specs.Lemmas.Conversations use Agree, agrees, from-answer
+from Rattle.olm.specs.Lemmas.Chains use after-index, after-none
+from Rattle.olm.specs.Lemmas.Conversations use Agree, agrees, all-three, from-answer, started, three, letter-is, takes-next
+from Rattle.olm.specs.Lemmas.Keys use public_key-length, public_key-top
 from Rattle.olm.specs.Lemmas.Lists use drop-one-more
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, NoneBefore, Takes, fresh
-from Rattle.olm.specs.Sessions use IsMessage, IsWritten, NeedsKey, Reads, ReadsKnown, chain_key, prepared_from
+from Rattle.olm.specs.Sessions use IsMessage, IsWritten, NeedsKey, Reads, chain_key, inbound, letter_by, message_by, message_from, outbound, prepared_from
 from Rattle.olm.types use
-    agreement-Fork as Fork, chain-Chain as Chain, message-Message as Message, received-Received as Received,
+    agreement-Fork as Fork, chain-Chain as Chain, message-Beginning as Beginning, message-Message as Message, received-Received as Received,
     session-Sending, session-Session as Session
 from Rattle.olm.types.session-Sending use Answer, Chain as Going
 from native.List use drop, drop-drop, get_elem?, length, length-append, set
@@ -381,3 +382,175 @@ reading-keeps writer reader now letter plain (same, begins, phase) from reads = 
               , ( at, new
                 , subst (λ (s : Session). IsFirst chain_key (public_key given) s.received at new) (sym is) first
                 , follows' ) )
+
+-- ---- What was written can be read
+
+-- The chain begins with an agreement between its key and the secret key that the reader holds.
+abbrev pub WaitsForNew : (given : List ℕ) (chain : Chain) (count : ℕ) (reader : Session) → Type 0
+WaitsForNew given chain count reader =
+    (own shared : List ℕ) × (its : Chain)
+    × (reader.sending ≡ Going own its)
+    × (agreed own (public_key given) ≡ some shared)
+    × (chain ≡ after (new_chain (next_fork reader.root shared).chain) count)
+    × HasNone chain_key (public_key given) reader.received
+
+-- The reader has not read this message, and has what it needs for it: the chain some messages before, or the secret key that the
+-- chain begins with.
+abbrev pub Waits : (reader : Session) (letter : Letter) (plain : List ℕ) → Type 0
+Waits reader letter plain =
+    AreBytes plain × (letter.index + 1 < 2 ^ 32)
+    × (own : List ℕ) × (chain : Chain) × (count : ℕ) × (letter ≡ letter_by own chain plain)
+    × (Follows own chain reader count ⊎ WaitsForNew own chain count reader)
+
+-- No more than 2000 messages of its chain are missing in front of it.
+abbrev pub IsNear : (reader : Session) (letter : Letter) → Type 0
+IsNear reader letter =
+    ((at : ℕ) (it : Received) → IsFirst chain_key letter.ratchet_key reader.received at it → letter.index ≤ it.chain.index + 2000)
+    × (HasNone chain_key letter.ratchet_key reader.received → letter.index ≤ 2000)
+
+pub waiting-reads : (reader : Session) (letter : Letter) (plain : List ℕ) → Waits reader letter plain → IsNear reader letter
+    → (now : Session) × Reads reader letter plain now
+waiting-reads reader letter plain (bytes, low, own, chain, count, is, inl (at, it, first, there)) (near, _) =
+    let key : letter.ratchet_key ≡ public_key own = ap (λ (l : Letter). l.ratchet_key) is in
+    let letter_is : letter ≡ letter_by own (after it.chain count) plain = is ∙ ap (λ c. letter_by own c plain) there in
+    let place = ap (λ (l : Letter). l.index) letter_is ∙ after-index it.chain count in
+    let first' = subst (λ k. IsFirst chain_key k reader.received at it) (sym key) first in
+    let close = near at it first' in
+    let (now, takes) = takes-next it count own plain (omega only (close, place))
+      (subst (λ (l : Letter). l.index + 1 < 2 ^ 32) letter_is low) bytes in
+    (_, inl (at, it, now, first', subst (λ l. Takes it l plain now) (sym letter_is) takes, refl))
+waiting-reads reader letter plain (bytes, low, given, chain, count, is, inr (own, shared, its, sending, agreement, there, none)) (_, near) =
+    let key : letter.ratchet_key ≡ public_key given = ap (λ (l : Letter). l.ratchet_key) is in
+    let none' : HasNone chain_key letter.ratchet_key reader.received =
+      subst (λ k. HasNone chain_key k reader.received) (sym key) none in
+    let fork = next_fork reader.root shared in
+    let letter_is : letter ≡ letter_by given (after (new_chain fork.chain) count) plain =
+      is ∙ ap (λ c. letter_by given c plain) there in
+    let place = ap (λ (l : Letter). l.index) letter_is ∙ after-index (new_chain fork.chain) count in
+    let close = near none' in
+    let (now, takes) = takes-next (fresh letter.ratchet_key fork.chain) count given plain (omega only (close, place))
+      (subst (λ (l : Letter). l.index + 1 < 2 ^ 32) letter_is low) bytes in
+    ( _
+    , inr
+        ( none', own, shared, its, now, sending, ap (agreed own) key ∙ agreement
+        , (subst (λ l. Takes (fresh letter.ratchet_key fork.chain) l plain now) (sym letter_is) takes, refl) ) )
+
+message-there : (beginning : Beginning) (letter : Letter) (received : List Received) → IsLetter letter → IsBeginning beginning
+    → IsMessage beginning (message_from beginning letter received).kind (message_from beginning letter received).bytes letter
+message-there beginning letter [] is begins = (is, begins, refl)
+message-there beginning letter (_ ∷ _) is begins = (is, refl)
+
+pub written-waits : (writer reader now : Session) (given plain : List ℕ) (message : Message)
+    → Together writer reader → IsWritten writer given plain message now → IsFresh writer reader given → AreBytes plain
+    → (letter : Letter) × IsMessage reader.beginning message.kind message.bytes letter × IsFrom now reader letter
+      × Waits reader letter plain
+written-waits writer reader now given plain message (same, begins, phase) (root, secret, chain, prepares, low, is, now_is) fresh_key bytes =
+    let letter = letter_by secret chain plain in
+    let there = message-there writer.beginning letter writer.received (letter-is secret plain chain (omega only low)) begins in
+    ( letter
+    , subst (λ (m : Message). IsMessage reader.beginning m.kind m.bytes letter) (sym is)
+        (subst (λ b. IsMessage b (message_by writer letter).kind (message_by writer letter).bytes letter) same there)
+    , inl (secret, next_chain chain, ap (λ (s : Session). s.sending) now_is, refl, omega)
+    , (let (count, place) = waits phase in (bytes, low, secret, chain, count, refl, place)) )
+  where
+    known : (own : List ℕ) (its : Chain) → writer.sending ≡ Going own its → (own ≡ secret) × (its ≡ chain)
+    known own its sending =
+        let both : some (writer.root, own, its) ≡ some (root, secret, chain) =
+          sym (ap (prepared_from writer.root given) sending) ∙ prepares in
+        (cc only both, cc only both)
+    follows : (own : List ℕ) (its : Chain) (count : ℕ) → writer.sending ≡ Going own its → Follows own its reader count
+        → Follows secret chain reader count
+    follows own its count sending it =
+        let (secrets, chains) = known own its sending in
+        subst (λ s. Follows s chain reader count) secrets (subst (λ c. Follows own c reader count) chains it)
+    waits : HasRead writer reader ⊎ HasRead reader writer ⊎ HasAnswered writer reader ⊎ HasAnswered reader writer
+        → (count : ℕ) × (Follows secret chain reader count ⊎ WaitsForNew secret chain count reader)
+    waits (inl (own, its, count, sending, _, _, it)) = (count, inl (follows own its count sending it))
+    waits (inr (inr (inr (own, _, _, its, _, behind, sending, it, _, _, _, _)))) =
+        (behind, inl (follows own its behind sending it))
+    waits (inr (inl (own, its, count, sending, answer, roots, _))) =
+        let (unseen, agree) = fresh_key (subst NeedsKey (sym answer) _) in
+        let (shared, agreement, both) = from-answer writer.root given (agreed given (public_key own)) _
+          (sym (ap (prepared_from writer.root given) answer) ∙ prepares) in
+        let secrets : given ≡ secret = cc only both in
+        let chains : new_chain (next_fork writer.root shared).chain ≡ chain = cc only both in
+        ( 0
+        , inr
+            ( own, shared, its, sending
+            , subst (λ s. agreed own (public_key s) ≡ some shared) secrets (agrees given own shared (agree own its sending) agreement)
+            , sym chains ∙ ap (λ r. new_chain (next_fork r shared).chain) roots ∙ sym (after-none _)
+            , subst (λ s. HasNone chain_key (public_key s) reader.received) secrets unseen ) )
+    waits (inr (inr (inl (own, new, shared, its, count, _, sending, _, agreement, root_is, answered_is, unseen)))) =
+        let (secrets, chains) = known new (after (new_chain (next_fork reader.root shared).chain) count) answered_is in
+        ( count
+        , inr
+            ( own, shared, its, sending, subst (λ s. agreed own (public_key s) ≡ some shared) secrets agreement, sym chains
+            , subst (λ s. HasNone chain_key (public_key s) reader.received) secrets unseen ) )
+
+-- ---- The start, and whole conversations
+
+-- What `begin_session` gives on one side, and on the other what `accept_session` reads the first message with.
+abbrev pub Begins : (one two : Session) → Type 0
+Begins one two =
+    (identity base ratchet their_identity their_one_time : List ℕ)
+    × (outbound identity base ratchet (public_key their_identity) (public_key their_one_time) ≡ some one)
+    × (inbound their_identity their_one_time one.beginning (public_key ratchet) ≡ some two)
+    × Agree identity their_one_time × Agree base their_identity × Agree base their_one_time
+
+pub beginning-together : (one two : Session) → Begins one two → Together one two
+beginning-together one two (identity, base, ratchet, their_identity, their_one_time, out, into, agree_one, agree_two, agree_three) =
+    let (x, y, z, first, second, third, there) = all-three _ _ _ _ one out in
+    let fork = first_fork x y z in
+    let key = public_key ratchet in
+    let beginning : Beginning =
+      record { identity = public_key identity; base = public_key base; one_time = public_key their_one_time } in
+    let begins_with : one.beginning ≡ beginning = ap (λ (s : Session). s.beginning) (sym there) in
+    let starts : inbound their_identity their_one_time beginning key ≡ some (started beginning key fork) =
+      three (λ a b c. started beginning key (first_fork a b c)) _ _ _ x y z
+        (agrees identity their_one_time x agree_one first) (agrees base their_identity y agree_two second)
+        (agrees base their_one_time z agree_three third) in
+    let both : some (started beginning key fork) ≡ some two =
+      sym starts ∙ ap (λ b. inbound their_identity their_one_time b key) (sym begins_with) ∙ into in
+    let two_is : started beginning key fork ≡ two = cc only both in
+    ( begins_with ∙ ap (λ (s : Session). s.beginning) two_is
+    , subst IsBeginning (sym begins_with)
+        (public_key-length identity, public_key-length base, public_key-length their_one_time, public_key-top base)
+    , inl
+        ( ratchet, new_chain fork.chain, 0, ap (λ (s : Session). s.sending) (sym there)
+        , ap (λ (s : Session). s.sending) (sym two_is)
+        , ap (λ (s : Session). s.root) (sym two_is) ∙ ap (λ (s : Session). s.root) there
+        , ( 0, fresh key fork.chain
+          , subst (λ (s : Session). IsFirst chain_key key s.received 0 (fresh key fork.chain)) two_is
+              (refl, refl, λ before other low. absurd (omega only low))
+          , sym (after-none (new_chain fork.chain)) ) ) )
+
+-- Everything that can happen to the two: either side writes, whether the message arrives or not, and either side reads a message
+-- of the other, in any order.
+pub data Talk : Session → Session → Type 0 where
+  begun : (one two : Session) → Begins one two → Talk one two
+  wrote : (one two now : Session) (given plain : List ℕ) (message : Message) → Talk one two
+      → IsWritten one given plain message now → IsFresh one two given → Talk now two
+  read : (one two now : Session) (letter : Letter) (plain : List ℕ) → Talk one two
+      → IsFrom one two letter → Reads two letter plain now → Talk one now
+  turned_round : (one two : Session) → Talk one two → Talk two one
+
+pub talk-together : (one two : Session) → Talk one two → Together one two
+talk-together _ _ (begun one two begins) = beginning-together one two begins
+talk-together _ _ (wrote one two now given plain message talk written fresh_key) =
+    writing-keeps one two now given plain message (talk-together one two talk) written fresh_key
+talk-together _ _ (read one two now letter plain talk from reads) =
+    reading-keeps one two now letter plain (talk-together one two talk) from reads
+talk-together _ _ (turned_round one two talk) = turned one two (talk-together one two talk)
+
+-- After any conversation, the other side can read the next message, and gets the text that was written.
+pub next-is-read : (one two now : Session) (given plain : List ℕ) (message : Message)
+    → Talk one two → IsWritten one given plain message now → IsFresh one two given → AreBytes plain
+    → (letter : Letter) × IsMessage two.beginning message.kind message.bytes letter
+      × (IsNear two letter → (after_it : Session) × Reads two letter plain after_it × Talk now after_it)
+next-is-read one two now given plain message talk written fresh_key bytes =
+    let (letter, is, from, waits) = written-waits one two now given plain message (talk-together one two talk) written fresh_key bytes in
+    ( letter, is
+    , λ near.
+        let (after_it, reads) = waiting-reads two letter plain waits near in
+        ( after_it, reads
+        , read now two after_it letter plain (wrote one two now given plain message talk written fresh_key) from reads ) )

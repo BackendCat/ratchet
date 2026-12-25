@@ -1,0 +1,195 @@
+//! Runs one call for each line of its input, `CALL ARGUMENT..`, and prints the result, so that a script can compare it
+//! with another implementation. For tests only: it panics at input that it does not know. Bytes are written in hexadecimal,
+//! with `-` for none. Accounts and sessions are kept, and named by the number of those of their kind before them.
+
+use encoding::{from_base64, to_base64};
+use megolm::{GroupSession, InboundGroupSession};
+use olm::{Account, Kind, Session};
+use std::io;
+
+#[derive(Drop)]
+struct Kept {
+    senders: Vec<GroupSession>,
+    readers: Vec<InboundGroupSession>,
+    accounts: Vec<Account>,
+    sessions: Vec<Session>,
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut kept = Kept { senders: vec![], readers: vec![], accounts: vec![], sessions: vec![] };
+    for line in io::stdin().lines() {
+        let Ok(line) = line else { return 1 };
+        let words: Vec<&str> = line.split(' ').collect();
+        println!("{}", answer(&mut kept, &words));
+    }
+    0
+}
+
+#[unconfined]
+fn answer(kept: &mut Kept, words: &[&str]) -> String {
+    let result = match (words[0], &words[1..]) {
+        ("sha512", [message]) => sha512::sha512(&bytes(message)).to_vec(),
+        ("encrypt_cbc", [key, iv, plain]) => {
+            aes::aes256_cbc_encrypt(&fixed::<32>(key), &fixed::<16>(iv), &bytes(plain))
+        }
+        ("hkdf", [salt, secret, info, count]) => {
+            keys::hkdf(&bytes(salt), &bytes(secret), &bytes(info), number(count) as usize)
+        }
+        ("to_base64", [message]) => return to_base64(&bytes(message)),
+        ("from_base64", [text]) => match from_base64(&String::from_utf8(bytes(text)).unwrap()) {
+            Some(bytes) => bytes,
+            None => return String::from("none"),
+        },
+        ("x25519", [secret, public]) => {
+            let mut shared = [0; 32];
+            x25519::ecdh(&mut shared, &fixed::<32>(secret), &fixed::<32>(public));
+            shared.to_vec()
+        }
+        ("public_key", [seed]) => ed25519::public_key(&fixed::<32>(seed)).to_vec(),
+        ("sign", [seed, message]) => ed25519::sign(&fixed::<32>(seed), &bytes(message)).to_vec(),
+        ("verify", [public, message, signature]) => {
+            return format!("{}", ed25519::verify(&fixed::<32>(public), &bytes(message), &fixed::<64>(signature)));
+        }
+
+        ("new_sender", []) => {
+            kept.senders.push(GroupSession::new().unwrap());
+            return format!("{}", kept.senders.len() - 1);
+        }
+        ("sender_from", [secret, seed]) => {
+            let parts: Vec<[u8; 32]> = bytes(secret).chunks_exact(32).map(|part| *part.as_array().unwrap()).collect();
+            let parts = *parts.first_chunk::<4>().unwrap();
+            kept.senders.push(GroupSession::from_secrets(parts, fixed::<32>(seed)));
+            return format!("{}", kept.senders.len() - 1);
+        }
+        ("sender_id", [at]) => kept.senders[number(at) as usize].session_id().to_vec(),
+        ("sender_index", [at]) => return format!("{}", kept.senders[number(at) as usize].message_index()),
+        ("session_key", [at]) => kept.senders[number(at) as usize].session_key().to_vec(),
+        ("write", [at, plain]) => kept.senders[number(at) as usize].encrypt(&bytes(plain)).unwrap(),
+
+        ("new_reader", [key]) => match InboundGroupSession::new(&bytes(key)) {
+            Ok(it) => {
+                kept.readers.push(it);
+                return format!("{}", kept.readers.len() - 1);
+            }
+            Err(error) => return format!("{error:?}"),
+        },
+        ("import", [key]) => match InboundGroupSession::import(&bytes(key)) {
+            Ok(it) => {
+                kept.readers.push(it);
+                return format!("{}", kept.readers.len() - 1);
+            }
+            Err(error) => return format!("{error:?}"),
+        },
+        ("reader_id", [at]) => kept.readers[number(at) as usize].session_id().to_vec(),
+        ("first_known", [at]) => return format!("{}", kept.readers[number(at) as usize].first_known_index()),
+        ("export", [at, index]) => match kept.readers[number(at) as usize].export_at(number(index)) {
+            Some(key) => key.to_vec(),
+            None => return String::from("none"),
+        },
+        ("advance", [at, index]) => {
+            kept.readers[number(at) as usize].advance_to(number(index));
+            return String::from("done");
+        }
+        ("read", [at, message]) => match kept.readers[number(at) as usize].decrypt(&bytes(message)) {
+            Ok(it) => return format!("{} {}", it.index, hex(&it.plain)),
+            Err(error) => return format!("{error:?}"),
+        },
+
+        ("new_account", []) => {
+            kept.accounts.push(Account::new().unwrap());
+            return format!("{}", kept.accounts.len() - 1);
+        }
+        ("account_from", [identity, seed]) => {
+            kept.accounts.push(Account::from_secrets(fixed::<32>(identity), fixed::<32>(seed)));
+            return format!("{}", kept.accounts.len() - 1);
+        }
+        ("identity_key", [at]) => kept.accounts[number(at) as usize].identity_key().to_vec(),
+        ("signing_key", [at]) => kept.accounts[number(at) as usize].signing_key().to_vec(),
+        ("account_sign", [at, message]) => kept.accounts[number(at) as usize].sign(&bytes(message)).to_vec(),
+        ("new_one_time", [at]) => {
+            kept.accounts[number(at) as usize].generate_one_time_key().unwrap();
+            return String::from("done");
+        }
+        ("add_one_time", [at, secret]) => {
+            kept.accounts[number(at) as usize].add_one_time_key(fixed::<32>(secret));
+            return String::from("done");
+        }
+        ("one_time_keys", [at]) => {
+            let keys = kept.accounts[number(at) as usize].one_time_keys();
+            let mut all = Vec::new();
+            for key in keys {
+                all.extend_from_slice(&key);
+            }
+            all
+        }
+        ("published", [at]) => {
+            kept.accounts[number(at) as usize].mark_keys_as_published();
+            return String::from("done");
+        }
+        ("begin", [at, identity, one_time]) => {
+            let begun = kept.accounts[number(at) as usize].begin_session(&fixed::<32>(identity), &fixed::<32>(one_time));
+            match begun {
+                Ok(session) => {
+                    kept.sessions.push(session);
+                    return format!("{}", kept.sessions.len() - 1);
+                }
+                Err(error) => return format!("{error:?}"),
+            }
+        }
+        ("accept", [at, identity, message]) => {
+            let accepted = kept.accounts[number(at) as usize].accept_session(&fixed::<32>(identity), &bytes(message));
+            match accepted {
+                Ok((session, plain)) => {
+                    kept.sessions.push(session);
+                    return format!("{} {}", kept.sessions.len() - 1, hex(&plain));
+                }
+                Err(error) => return format!("{error:?}"),
+            }
+        }
+        ("session_id", [at]) => kept.sessions[number(at) as usize].session_id().to_vec(),
+        ("encrypt", [at, plain]) => {
+            let message = kept.sessions[number(at) as usize].encrypt(&bytes(plain)).unwrap();
+            let kind = match message.kind {
+                Kind::First => 0,
+                Kind::Later => 1,
+            };
+            return format!("{kind} {}", hex(&message.bytes));
+        }
+        ("decrypt", [at, kind, message]) => {
+            let kind = if *kind == "0" { Kind::First } else { Kind::Later };
+            match kept.sessions[number(at) as usize].decrypt(kind, &bytes(message)) {
+                Ok(plain) => plain,
+                Err(error) => return format!("{error:?}"),
+            }
+        }
+        _ => panic!("no such call"),
+    };
+    hex(&result)
+}
+
+fn number(text: &str) -> u32 {
+    text.parse().unwrap()
+}
+
+fn fixed<const N: usize>(text: &str) -> [u8; N] {
+    *bytes(text).first_chunk::<N>().unwrap()
+}
+
+fn bytes(text: &str) -> Vec<u8> {
+    if text == "-" {
+        return Vec::new();
+    }
+    text.as_bytes().chunks_exact(2).map(|pair| 16 * digit(pair[0]) + digit(pair[1])).collect()
+}
+
+fn digit(symbol: u8) -> u8 {
+    if symbol < b'a' { symbol - b'0' } else { symbol - b'a' + 10 }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::from("-");
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

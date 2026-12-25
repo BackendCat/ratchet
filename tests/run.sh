@@ -1,0 +1,9 @@
+#!/bin/bash
+# Builds the calls without proofs and compares them with other implementations.
+# Usage: tests/run.sh [SEED]. It needs `.cache/upstream`, a checkout of Rattle whose library is built, and a Python with
+# the packages of `tests/requirements.txt`, named by $PYTHON.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+tools/unproved.sh tests/driver
+"${PYTHON:-python3}" tests/compare.py .scratch/unproved/driver "$@"

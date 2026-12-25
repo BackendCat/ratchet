@@ -1,0 +1,39 @@
+#!/bin/bash
+# Compiles a program and the packages that it uses without proofs, optimized, into `.scratch/unproved/`.
+# That is for tests only: in a build without proofs, even safe code can corrupt memory. Nobody's keys should meet it.
+# Usage: tools/unproved.sh FOLDER
+# The compiler's checkout is `.cache/upstream`, where `bazel build --output_groups=code` has built the library.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+upstream=.cache/upstream/rattle
+library=(core os access heap global alloc std)
+copied=curve/third_party/rattle-x25519
+# In the order in which they use each other.
+crates=(
+  .cache/passhash/hashing/sha256 .cache/passhash/hashing/kdf hashing/sha512 sealing/third_party/rattle-tls:fips197 sealing/aes
+  $copied/rfc7748 $copied/x25519 curve/ed25519 randomness encoding keys megolm olm .:ratchet
+)
+out=.scratch/unproved
+mkdir -p $out
+
+interfaces=()
+for crate in "${library[@]}"; do
+  interfaces+=("$crate=$upstream/bazel-bin/library/$crate/$crate.rti")
+done
+
+folder=$1
+program=$(basename "$folder")
+below=core,std
+roots=()
+for crate in "${crates[@]}"; do
+  path=${crate%:*}
+  [ -f "$path/src/lib.rt" ] || continue
+  name=$(basename "${crate#*:}")
+  roots+=("$name=$path/src/lib.rt,$below")
+  below+=,$name
+done
+
+"${RATTLE_COMPILER:-$upstream/build/rattle}" build --unproved -O3 --whole-program --crate-name "$program" \
+  --output "$out/$program" --library-crates "$(IFS=,; echo "${library[*]}")" "${interfaces[@]}" \
+  "${roots[@]}" "$program=$folder/src/main.rt,$below"

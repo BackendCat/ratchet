@@ -10,7 +10,7 @@ The end-to-end encryption of the chat protocol [Matrix](https://matrix.org) for 
 > [!WARNING]
 > This is an experiment. Nobody has audited it, and Rattle is a research preview. It is **not proved that anything stays secret**. Read [what it does not promise](docs/guarantees.md#what-we-do-not-promise), and don't protect real conversations with it.
 
-It is for you if you write a Matrix client or a bot in Rattle. It turns texts into the messages that Matrix sends, and back. The network, JSON, logins, lists of devices, and the decision whose keys to trust are your program's part.
+It is for you if you write a Matrix client or a bot in Rattle. It turns texts into Matrix's messages, and back. The network, JSON, logins, lists of devices, and the decision whose keys to trust are your program's part.
 
 This is an independent project, not made or endorsed by the Matrix.org Foundation.
 
@@ -68,7 +68,7 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 | `generate_one_time_key()`, `one_time_keys()` | One-time keys, each for one session. The newest 1000 are kept. |
 | `generate_fallback_key()`, `fallback_key()`, `forget_previous_fallback_key()` | The key for when the one-time keys have run out. It and the one before work. |
 | `mark_keys_as_published(keys)` | Call it once the server has these keys. |
-| `begin_session(identity, one_time)` | A session with a device whose keys you checked. |
+| `begin_session(identity, one_time)` | A session with a device. Check its keys before. |
 | `accept_session(identity, message)` | The session that a first message begins, and its text. Before, ask your sessions with the sender `is_begun_by(message)`, and give it to the one that says yes. |
 | `encrypt(plain)`, `decrypt(kind, message)` | Messages of a session, in any order and, [within the limits](#limits), each once. |
 
@@ -76,7 +76,7 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 |---|---|
 | `GroupSession::new()` | The sender's session, one for each device and room. Take a new one after 100 messages, a week, or when somebody left. |
 | `encrypt(plain)` | The next message. `None` after 2^32 - 1 of them. |
-| `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it through Olm. |
+| `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it by Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |
 | `decrypt(message)` | The text and its index, **as often as the message comes**. Remember the indices that you have seen. |
 | `advance_to(index)`, `export_at(index)`, `import(exported)` | Forget what is before an index, or pass the session on from there. `import` can't check who made the bytes. |
@@ -87,7 +87,7 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 | `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. `check` is what the storage says about its key, or `None` if `iv` or `mac` is missing there. |
 | `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. A key goes in as `to_base64` of its bytes. |
 | `SigningKey::from_secret(secret)` | A key for cross-signing. Compare `public_key()` with the published one, then `sign` the keys of your own device. |
-| `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. New keys for cross-signing are not made here: each is 32 random bytes. |
+| `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. It makes no keys for cross-signing: each is 32 random bytes. |
 
 `verify` checks signatures. It and `sign` take exact bytes: for Matrix, canonical JSON without `signatures` and `unsigned`. `to_base64` and `from_base64` are for the text that Matrix sends. Calls whose names have `secret` or `with_iv` in them, and `add_one_time_key` and `add_fallback_key`, are for tests, except `SigningKey::from_secret`.
 
@@ -108,7 +108,7 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 ## Limits
 
 - An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains, so `Used` can also mean that a message came too late.
-- After 2^32 - 1 messages of Olm without an answer, `encrypt` gives `Exhausted`.
+- `encrypt` of Olm gives `Exhausted` after 2^32 - 1 messages without answer.
 - Only messages of version 3, with a code of 8 bytes, as Matrix sends them.
 - No saved sessions of other libraries, and no passphrases: ask for the recovery key.
 

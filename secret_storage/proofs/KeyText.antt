@@ -1,0 +1,174 @@
+-- The loops over symbols, and what is read.
+from RattleGenerated.Prelude use ThisTarget
+mod KeyText ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.crate.declarations use slice-RefSlice-Value
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, drop_next, take_next
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.core.specs.Text.Utf8 use encode
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.secret_storage.crate.needs use
+    key_text-from_text-returns-clause-complete-goal, key_text-parity-loop-byte-preserved-goal, key_text-symbols-loop-i-preserved-goal,
+    key_text-symbols-returns-goal, key_text-symbols-symbol-symbols-requires-goal, key_text-to_text-loop-i-init-goal,
+    key_text-to_text-loop-i-preserved-goal, key_text-values-loop-symbol-preserved-goal,
+    key_text-without_spaces-loop-byte-preserved-goal, key_text-without_spaces-returns-goal
+from Rattle.secret_storage.specs use AreBelow, digits, framed, grouped, number, parity, symbol, symbols, without_spaces
+from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-length
+from Rattle.secret_storage.specs.Lemmas.KeyText use
+    IsGap, after-gap, framed-again, kept, key-inside, next-value, no-gap, not-yet, parity-next, replaced, skipped, symbols-plain
+from RattleGenerated.Prelude use Some, false, true
+from RattleLanguage.Target use address_space
+from native.List use drop, drop_of_length-le, elements, get_elem?, length, lengths, set, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub key_text-to_text-loop-i-init {𝓁} : key_text-to_text-loop-i-init-goal {𝓁}
+unfolding grouped
+key_text-to_text-loop-i-init known = known.new-text.ensures.value
+
+pub key_text-to_text-loop-i-preserved {𝓁} : key_text-to_text-loop-i-preserved-goal {𝓁}
+key_text-to_text-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let all = known.symbols-symbols.result in
+    let item = known.element-symbols.value in
+    let front = take i all in
+    let next : (i + 1) % (address_space known.target) ≡ i + 1 = grind in
+    let grown : take (i + 1) all ≡ front ++ [ item ] = take_next all i known.element-symbols.is in
+    let filled : length front ≡ i = grind only (lengths, known.symbols-symbols.range-length, known.loop-i-test.is) in
+    let plain : item < 128 =
+      symbols-plain known.args.key.now i item
+        (ap (λ l. get_elem? l i) (sym known.symbols-symbols.ensures.value) ∙ known.element-symbols.is) in
+    let pushed : known.borrow-push-2.new ≡ known.after-if-i-gt0.text ++ [ item ] =
+      known.push-2.ensures.value ∙ ap (λ l. known.after-if-i-gt0.text ++ l) (encode_ascii plain) in
+    let so_far = known.loop-i.invariant in
+    let whole : known.borrow-push-2.new ≡ grouped (front ++ [ item ]) =
+      elim known.after-if-i-gt0.branch [
+        | inl way ↦
+            pushed
+            ∙ ap (λ l. l ++ [ item ])
+              (way.text-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ encode 32) so_far
+                ∙ ap (λ l. grouped front ++ l) (encode_ascii omega))
+            ∙ append_assoc (grouped front) [ 32 ] [ item ]
+            ∙ sym (after-gap front item (omega only (filled, way.if-i-gt0.is)) (ap (λ n. n % 4) filled ∙ way.if-i-eq0.is))
+        | inr way ↦
+            let none : ¬ (IsGap front) =
+              λ gap. elim way.not-then-i-gt0.branch [
+                | inl first ↦ omega only (gap.0, filled, first.if-i-gt0.is)
+                | inr other ↦ other.if-i-eq0.is (ap (λ n. n % 4) (sym filled) ∙ gap.1) ] in
+            pushed ∙ ap (λ l. l ++ [ item ]) (way.text-is ∙ so_far) ∙ sym (no-gap front item none) ] in
+    rw next (whole ∙ ap grouped (sym grown))
+
+pub key_text-from_text-returns-clause-complete {𝓁} : key_text-from_text-returns-clause-complete-goal {𝓁}
+key_text-from_text-returns-clause-complete known key whole small says =
+    let places = digits 58 48 (number 256 (framed key)) in
+    let written = known.without_spaces-written.result in
+    let is_written : written ≡ symbols key =
+      known.without_spaces-written.ensures.value ∙ ap without_spaces known.as_bytes.ensures.same ∙ says in
+    let read : known.values.result ≡ places =
+      known.values.ensures.value places (digits-below 58 48 _ omega) (known.deref.ensures.value ∙ is_written) in
+    let back : known.converted-framed.result ≡ framed key =
+      known.converted-framed.ensures.value
+      ∙ ap (λ l. digits 256 35 (number 58 l)) (known.deref-2.ensures.value ∙ read)
+      ∙ framed-again key whole small in
+    let cut : known.index.result.now ≡ take 32 (drop 2 known.converted-framed.result) = grind with_lists in
+    let same : known.borrow-copy_from_slice.new ≡ key =
+      known.copy_from_slice.ensures.value ∙ cut ∙ ap (λ l. take 32 (drop 2 l)) back ∙ key-inside key whole in
+    let left : known.index-2.result.now ≡ written =
+      ap (λ (it : slice-RefSlice-Value ℕ). it.now) known.index-2.ensures.value ∙ known.symbols.ensures.value ∙ ap symbols same ∙ sym is_written in
+    let right : known.index-3.result.now ≡ written =
+      ap (λ (it : slice-RefSlice-Value ℕ). it.now) known.index-3.ensures.value ∙ known.deref-3.ensures.value in
+    let equal : known.eq.result ≡ true =
+      known.eq.ensures.value ∙ ap₂ (λ l r. list_eq _ l r) left right ∙ list_eq_itself _ written (λ b. grind) in
+    elim known.if-eq.branch [
+      | inl way ↦ way.value-is ∙ ap Some same
+      | inr way ↦ absurd (cc only (equal, way.if-eq.is)) ]
+
+pub key_text-symbols-symbol-symbols-requires {𝓁} : key_text-symbols-symbol-symbols-requires-goal {𝓁}
+key_text-symbols-symbol-symbols-requires known =
+    let i = known.loop-i.i in
+    let start = known.converted-symbols.result in
+    let left : get_elem? start i ≡ some known.element-symbols.value =
+      sym (not-yet start i) ∙ ap (λ l. get_elem? l i) (sym known.loop-i.invariant) ∙ known.element-symbols.is in
+    digits-below 58 48 (number 256 known.deref.result.now) omega i known.element-symbols.value
+      (ap (λ l. get_elem? l i) (sym known.converted-symbols.ensures.value) ∙ left)
+
+pub key_text-symbols-loop-i-preserved {𝓁} : key_text-symbols-loop-i-preserved-goal {𝓁}
+key_text-symbols-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let start = known.converted-symbols.result in
+    let value = known.element-symbols.value in
+    let next : (i + 1) % (address_space known.target) ≡ i + 1 = grind in
+    let next_place : suc i ≡ i + 1 = omega in
+    let is : get_elem? start i ≡ some value =
+      sym (not-yet start i) ∙ ap (λ l. get_elem? l i) (sym known.loop-i.invariant) ∙ known.element-symbols.is in
+    rw next
+      (ap₂ (λ l item. set l i item) known.loop-i.invariant known.symbol-symbols.ensures.value 
+        ∙ replaced start i value is
+        ∙ ap (λ n. map symbol (take n start) ++ drop n start) next_place)
+
+pub key_text-symbols-returns {𝓁} : key_text-symbols-returns-goal {𝓁}
+key_text-symbols-returns known =
+    let start = known.converted-symbols.result in
+    let whole = known.converted-symbols.range-length in
+    let end : known.loop-i.i ≡ 48 = omega only (known.loop-i-test.is, known.loop-i.is-between) in
+    let within : length start ≤ 48 = omega only whole in
+    let all : take 48 start ≡ start = take_of_length-le start within in
+    let none : drop 48 start ≡ [] = drop_of_length-le start within in
+    known.loop-i.invariant
+    ∙ ap (λ n. map symbol (take n start) ++ drop n start) end
+    ∙ ap₂ (λ l r. map symbol l ++ r) all none
+    ∙ append-nil (map symbol start)
+    ∙ ap (map symbol) (known.converted-symbols.ensures.value
+        ∙ ap (λ l. digits 58 48 (number 256 l)) (known.deref.ensures.value ∙ known.framed.ensures.value))
+
+pub key_text-parity-loop-byte-preserved {𝓁} : key_text-parity-loop-byte-preserved-goal {𝓁}
+key_text-parity-loop-byte-preserved known =
+    let (read, all, so_far) = known.loop-byte.invariant in
+    let byte = known.in-Some.field-0.now in
+    let next : byte ∷ known.borrow-next.new ≡ known.loop-byte.byte-iterator =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    ( read ++ [ byte ]
+    , append_assoc read [ byte ] known.borrow-next.new ∙ ap (λ l. read ++ l) next ∙ all
+    , known.parity.is ∙ ap (λ n. bit_xor n byte) so_far ∙ sym (parity-next read byte) )
+
+pub key_text-without_spaces-loop-byte-preserved {𝓁} : key_text-without_spaces-loop-byte-preserved-goal {𝓁}
+key_text-without_spaces-loop-byte-preserved known =
+    let byte = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let done = known.loop-byte.symbols in
+    let next : byte ∷ rest ≡ known.loop-byte.byte-iterator = grind only (known.next.ensures.value, known.in-Some.is) in
+    let so_far : done ++ without_spaces (byte ∷ rest) ≡ without_spaces known.args.text.now =
+      ap (λ l. done ++ without_spaces l) next ∙ known.loop-byte.invariant in
+    elim known.if-not-is_ascii_whitespace.branch [
+      | inl way ↦
+          let plain = sym known.is_ascii_whitespace.ensures.value ∙ way.if-not-is_ascii_whitespace.is in
+          ap (λ l. l ++ without_spaces rest) (way.symbols-is ∙ way.push.ensures.value)
+          ∙ append_assoc done [ byte ] (without_spaces rest)
+          ∙ ap (λ l. done ++ l) (sym (kept byte rest plain))
+          ∙ so_far
+      | inr way ↦
+          let space = sym known.is_ascii_whitespace.ensures.value ∙ way.if-not-is_ascii_whitespace.is in
+          ap (λ l. l ++ without_spaces rest) way.symbols-is ∙ ap (λ l. done ++ l) (sym (skipped byte rest space)) ∙ so_far ]
+
+pub key_text-without_spaces-returns {𝓁} : key_text-without_spaces-returns-goal {𝓁}
+unfolding without_spaces
+key_text-without_spaces-returns known =
+    let none : known.loop-byte.byte-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    sym (append-nil known.loop-byte.symbols) ∙ ap (λ l. known.loop-byte.symbols ++ without_spaces l) (sym none)
+    ∙ known.loop-byte.invariant
+
+pub key_text-values-loop-symbol-preserved {𝓁} : key_text-values-loop-symbol-preserved-goal {𝓁}
+key_text-values-loop-symbol-preserved known all small says =
+    let (left, small_left, is, so_far) = known.loop-symbol.invariant all small says in
+    let item = known.in-Some.field-0.now in
+    let next : item ∷ known.borrow-next.new ≡ known.loop-symbol.symbol-iterator =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let (after, small_after, is_after, all_after) =
+      next-value left known.loop-symbol.values all known.borrow-next.new item known.value_of.result small_left (next ∙ is) so_far
+        known.value_of.ensures.value in
+    (after, small_after, is_after, ap (λ l. l ++ after) known.push.ensures.value ∙ all_after)

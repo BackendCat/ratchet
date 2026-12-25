@@ -1,11 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.secret_storage.crate.given use digits-converted-given, digits-push-given
-from Rattle.secret_storage.specs use digits, number
+from Rattle.secret_storage.crate.given use
+    digits-converted-given, digits-push-given, key_text-parity-given, key_text-symbols-given, key_text-to_text-given,
+    key_text-values-given, key_text-without_spaces-given
+from Rattle.secret_storage.specs use AreBelow, digits, grouped, number, parity, symbol, without_spaces
 from Rattle.secret_storage.specs.Lemmas.Digits use pushed
 from native.List use drop, length, take
-from std.List use List, ◌++◌
+from std.List use List, map, ◌++◌
 from std.Path use ◌≡◌
 
 -- The digits that were read are written, and the others are left.
@@ -26,4 +28,31 @@ digits-push generics = record {
       × (pushed now.from now.to (drop now.place old) now.args.digit ≡ (drop now.place now.output.old, now.carry))
       × (take now.place now.output.old ≡ take now.place old);
   loop-place-measure = λ now. now.place;
+}
+
+abbrev pub key_text-to_text {𝓁} : key_text-to_text-given {𝓁, _}
+key_text-to_text = record { loop-i = λ now. now.text ≡ grouped (take now.i now.symbols); }
+
+abbrev pub key_text-symbols {𝓁} : key_text-symbols-given {𝓁, _}
+key_text-symbols = record {
+  loop-i = λ now.
+      let values = now.symbols-initial in
+      now.symbols ≡ map symbol (take now.i values) ++ drop now.i values;
+}
+
+abbrev pub key_text-parity {𝓁} : key_text-parity-given {𝓁, _}
+key_text-parity = record {
+  loop-byte = λ now. (read : List ℕ) × (read ++ now.byte-iterator ≡ now.bytes.now) × (now.parity ≡ parity read);
+}
+
+abbrev pub key_text-without_spaces {𝓁} : key_text-without_spaces-given {𝓁, _}
+key_text-without_spaces = record {
+  loop-byte = λ now. now.symbols ++ without_spaces now.byte-iterator ≡ without_spaces now.args.text.now;
+}
+
+abbrev pub key_text-values {𝓁} : key_text-values-given {𝓁, _}
+key_text-values = record {
+  loop-symbol = λ now.
+      (all : List ℕ) → AreBelow 58 all → now.args.symbols.now ≡ map symbol all
+      → (left : List ℕ) × AreBelow 58 left × (now.symbol-iterator ≡ map symbol left) × (now.values ++ left ≡ all);
 }

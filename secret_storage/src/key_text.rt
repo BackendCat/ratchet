@@ -1,0 +1,115 @@
+//! The key of a secret storage as a person writes it down: 48 symbols in groups of four. A program that reads or writes this text
+//! takes a time that depends on the key.
+
+ghost { from std.List use map };
+
+use super::digits::converted;
+
+const SYMBOLS: [u8; 58] = *b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+pub(crate) fn to_text(key: &[u8; 32]) -> String
+    ensures { result ≡ specs.key_text key.now }
+{
+    let symbols = symbols(key);
+    let mut text = String::new();
+    for i in 0..48 {
+        if i > 0 && i % 4 == 0 {
+            text.push(' ');
+        }
+        text.push(symbols[i] as char);
+    }
+    text
+}
+
+/// `None` if the text says no key: a symbol is wrong, missing or too much. One wrong symbol in 256 goes unnoticed.
+pub(crate) fn from_text(text: &str) -> Option<[u8; 32]>
+    ensures read { (key : _) → result ≡ Some key → specs.SaysKey text.now key }
+    ensures complete {
+        (key : List ℕ) → length key ≡ 32 → specs.AreBelow 256 key → specs.SaysKey text.now key → result ≡ Some key
+    }
+{
+    let written = without_spaces(text.as_bytes());
+    let framed = converted::<35>(&values(&written), 58, 256);
+    let mut key = [0; 32];
+    key.copy_from_slice(&framed[2..34]);
+    // This also checks the length, the two bytes in front and the parity.
+    if symbols(&key)[..] == written[..] { Some(key) } else { None }
+}
+
+fn symbols(key: &[u8; 32]) -> [u8; 48]
+    ensures { result ≡ specs.symbols key.now }
+{
+    let mut symbols = converted::<48>(&framed(key), 256, 58);
+    for i in 0..48 {
+        symbols[i] = symbol(symbols[i]);
+    }
+    symbols
+}
+
+fn symbol(value: u8) -> u8
+    requires { value < 58 }
+    ensures { result ≡ specs.symbol value }
+{
+    SYMBOLS[value as usize]
+}
+
+fn framed(key: &[u8; 32]) -> Vec<u8>
+    ensures { result ≡ specs.framed key.now }
+{
+    let mut framed = Vec::with_capacity(35);
+    framed.extend_from_slice(&[0x8b, 0x01]);
+    framed.extend_from_slice(key);
+    let parity = parity(&framed);
+    framed.push(parity);
+    framed
+}
+
+fn parity(bytes: &[u8]) -> u8
+    ensures { result ≡ specs.parity bytes.now }
+{
+    let mut parity = 0;
+    for &byte in bytes {
+        parity ^= byte;
+    }
+    parity
+}
+
+fn without_spaces(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.without_spaces text.now }
+{
+    let mut symbols = Vec::new();
+    for &byte in text {
+        if !byte.is_ascii_whitespace() {
+            symbols.push(byte);
+        }
+    }
+    symbols
+}
+
+/// The digits in base 58 that the symbols stand for. Of any other text, some numbers.
+fn values(symbols: &[u8]) -> Vec<u8>
+    ensures {
+        (digits : List ℕ) → specs.AreBelow 58 digits → symbols.now ≡ map specs.symbol digits → result ≡ digits
+    }
+{
+    let mut values = Vec::new();
+    for &symbol in symbols {
+        values.push(value_of(symbol));
+    }
+    values
+}
+
+/// The value of a symbol, and 0 for what is none.
+fn value_of(symbol: u8) -> u8
+    ensures { (value : ℕ) → value < 58 → specs.symbol value ≡ symbol → result ≡ value }
+{
+    match symbol {
+        b'1'..=b'9' => symbol - b'1',
+        b'A'..=b'H' => symbol - b'A' + 9,
+        b'J'..=b'N' => symbol - b'J' + 17,
+        b'P'..=b'Z' => symbol - b'P' + 22,
+        b'a'..=b'k' => symbol - b'a' + 33,
+        b'm'..=b'z' => symbol - b'm' + 44,
+        _ => 0,
+    }
+}

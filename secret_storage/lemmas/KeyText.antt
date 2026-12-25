@@ -1,0 +1,214 @@
+-- A key has one text of 48 symbols, and a text has at most one key.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.secret_storage.specs.Digits use AreBelow, digits, number
+from Rattle.secret_storage.specs.KeyText use SaysKey, framed, grouped, key_text, parity, symbol, symbols, without_spaces
+from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-length, digits-number, digits-of, number-small
+from native.Bits use bit_xor-lt-two-pow, bit_xor_assoc, bit_xor_comm
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?, length, length-append, lengths, set, take, take_left
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Symbols
+
+pub symbol-plain : (value : ℕ) → value < 58 → (symbol value < 128) × (is_ascii_whitespace (symbol value) ≡ false)
+symbol-plain value small = grind
+
+pub symbol-one : (left right : ℕ) → left < 58 → right < 58 → symbol left ≡ symbol right → left ≡ right
+symbol-one left right small_left small_right same = grind
+
+pub values-one : (left right : List ℕ) → AreBelow 58 left → AreBelow 58 right → map symbol left ≡ map symbol right → left ≡ right
+values-one [] [] _ _ same = refl
+values-one [] (b ∷ right) _ _ same = absurd (cc same)
+values-one (a ∷ left) [] _ _ same = absurd (cc same)
+values-one (a ∷ left) (b ∷ right) small_left small_right same =
+    let first : symbol a ≡ symbol b = cc only same in
+    let others : map symbol left ≡ map symbol right = cc only same in
+    ap₂ (λ value rest. value ∷ rest) (symbol-one a b (small_left 0 a refl) (small_right 0 b refl) first)
+      (values-one left right (λ i. small_left (suc i)) (λ i. small_right (suc i)) others)
+
+pub mapped-plain : (values : List ℕ) → AreBelow 58 values → (i item : ℕ) → get_elem? (map symbol values) i ≡ some item → item < 128
+mapped-plain [] small i item is = absurd (cc is)
+mapped-plain (value ∷ rest) small zero item is =
+    let same : symbol value ≡ item = cc is in subst (λ n. n < 128) same (symbol-plain value (small 0 value refl)).0
+mapped-plain (value ∷ rest) small (suc i) item is = mapped-plain rest (λ i. small (suc i)) i item is
+
+pub symbols-plain : (key : List ℕ) (i item : ℕ) → get_elem? (symbols key) i ≡ some item → item < 128
+symbols-plain key = let n = number 256 (framed key) in mapped-plain (digits 58 48 n) (digits-below 58 48 n omega)
+
+-- Values that become their symbols one after another.
+pub replaced : (values : List ℕ) (i value : ℕ) → get_elem? values i ≡ some value
+    → set (map symbol (take i values) ++ drop i values) i (symbol value) ≡ map symbol (take (suc i) values) ++ drop (suc i) values
+replaced [] i value is = absurd (cc is)
+replaced (first ∷ rest) zero value is = let same : first ≡ value = cc is in ap (λ v. symbol v ∷ rest) (sym same)
+replaced (first ∷ rest) (suc i) value is = ap (λ l. symbol first ∷ l) (replaced rest i value is)
+
+pub not-yet : (values : List ℕ) (i : ℕ) → get_elem? (map symbol (take i values) ++ drop i values) i ≡ get_elem? values i
+not-yet [] zero = refl
+not-yet [] (suc i) = refl
+not-yet (first ∷ rest) zero = refl
+not-yet (first ∷ rest) (suc i) = not-yet rest i
+
+-- The digits behind the one that was just read.
+pub next-value : (left values all rest : List ℕ) (item value : ℕ)
+    → AreBelow 58 left
+    → item ∷ rest ≡ map symbol left
+    → values ++ left ≡ all
+    → ((v : ℕ) → v < 58 → symbol v ≡ item → value ≡ v)
+    → (after : List ℕ) × AreBelow 58 after × (rest ≡ map symbol after) × ((values ++ [ value ]) ++ after ≡ all)
+next-value [] values all rest item value small says so_far read = absurd (cc says)
+next-value (first ∷ after) values all rest item value small says so_far read =
+    let front : symbol first ≡ item = cc only says in
+    let same : value ≡ first = read first (small 0 first refl) front in
+    ( after
+    , (λ i. small (suc i))
+    , cc only says
+    , append_assoc values [ value ] after ∙ ap (λ v. values ++ v ∷ after) same ∙ so_far )
+
+-- ---- Bytes and digits
+
+pub parity-next : (front : List ℕ) (byte : ℕ) → parity (front ++ [ byte ]) ≡ bit_xor (parity front) byte
+parity-next [] byte = bit_xor_comm byte 0
+parity-next (first ∷ rest) byte = ap (bit_xor first) (parity-next rest byte) ∙ sym (bit_xor_assoc first (parity rest) byte)
+
+parity-byte : (items : List ℕ) → AreBelow 256 items → parity items < 256
+parity-byte [] small = omega
+parity-byte (byte ∷ rest) small =
+    bit_xor-lt-two-pow 8 byte (parity rest) (small 0 byte refl) (parity-byte rest (λ i. small (suc i)))
+
+appended-below : (items : List ℕ) (last : ℕ) → AreBelow 256 items → last < 256 → AreBelow 256 (items ++ [ last ])
+appended-below [] last small small_last zero item is = let same : last ≡ item = cc is in subst (λ n. n < 256) same small_last
+appended-below [] last small small_last (suc i) item is = absurd (cc is)
+appended-below (byte ∷ rest) last small small_last zero item is = small 0 item (cc is)
+appended-below (byte ∷ rest) last small small_last (suc i) item is =
+    appended-below rest last (λ i. small (suc i)) small_last i item is
+
+one-below : (first : ℕ) (rest : List ℕ) → first < 256 → AreBelow 256 rest → AreBelow 256 (first ∷ rest)
+one-below first rest small_first small zero item is = let same : first ≡ item = cc is in subst (λ n. n < 256) same small_first
+one-below first rest small_first small (suc i) item is = small i item is
+
+pub framed-bytes : (key : List ℕ) → AreBelow 256 key → AreBelow 256 (framed key)
+framed-bytes key small =
+    let front = 0x8b ∷ 0x01 ∷ key in
+    let small_front : AreBelow 256 front = one-below 0x8b (0x01 ∷ key) omega (one-below 0x01 key omega small) in
+    appended-below front (parity front) small_front (parity-byte front small_front)
+
+pub framed-length : (key : List ℕ) → length key ≡ 32 → length (framed key) ≡ 35
+framed-length key whole = let all = length-append (0x8b ∷ 0x01 ∷ key) [ parity (0x8b ∷ 0x01 ∷ key) ] in grind only (all, whole, lengths)
+
+number-fits : (key : List ℕ) → length key ≡ 32 → AreBelow 256 key → number 256 (framed key) < 58 ^ 48
+number-fits key whole small =
+    let below = number-small 256 (framed key) omega (framed-bytes key small) in
+    let size : 256 ^ length (framed key) ≡ 256 ^ 35 = ap (λ n. 256 ^ n) (framed-length key whole) in
+    omega only (below, size)
+
+-- What is read out of a key's symbols is the key between its three other bytes.
+pub framed-again : (key : List ℕ) → length key ≡ 32 → AreBelow 256 key
+    → digits 256 35 (number 58 (digits 58 48 (number 256 (framed key)))) ≡ framed key
+framed-again key whole small =
+    ap (digits 256 35) (digits-number 58 48 (number 256 (framed key)) omega (number-fits key whole small))
+    ∙ ap (λ n. digits 256 n (number 256 (framed key))) (sym (framed-length key whole))
+    ∙ digits-of 256 (framed key) omega (framed-bytes key small)
+
+pub key-inside : (key : List ℕ) → length key ≡ 32 → take 32 (drop 2 (framed key)) ≡ key
+key-inside key whole =
+    ap (λ n. take n (key ++ [ parity (0x8b ∷ 0x01 ∷ key) ])) (sym whole) ∙ take_left key [ parity (0x8b ∷ 0x01 ∷ key) ]
+
+-- Base 58 without a digit 0 in front has no other length: a shorter text says a smaller number.
+pub whole-text : (key : List ℕ) → length key ≡ 32 → AreBelow 256 key → 58 ^ 47 ≤ number 256 (framed key)
+whole-text key whole small =
+    let rest = 0x01 ∷ key ++ [ parity (0x8b ∷ 0x01 ∷ key) ] in
+    let size : length rest ≡ 34 = let all = framed-length key whole in omega only all in
+    let weight : 256 ^ length rest ≡ 256 ^ 34 = ap (λ n. 256 ^ n) size in
+    omega only weight
+
+pub one-key : (text left right : List ℕ) → length left ≡ 32 → AreBelow 256 left → length right ≡ 32 → AreBelow 256 right
+    → SaysKey text left → SaysKey text right → left ≡ right
+one-key text left right whole_left small_left whole_right small_right says_left says_right =
+    let n = number 256 (framed left) in
+    let m = number 256 (framed right) in
+    let same : digits 58 48 n ≡ digits 58 48 m =
+      values-one _ _ (digits-below 58 48 n omega) (digits-below 58 48 m omega) (sym says_left ∙ says_right) in
+    let framed_same : framed left ≡ framed right =
+      sym (framed-again left whole_left small_left) ∙ ap (λ l. digits 256 35 (number 58 l)) same
+      ∙ framed-again right whole_right small_right in
+    sym (key-inside left whole_left) ∙ ap (λ l. take 32 (drop 2 l)) framed_same ∙ key-inside right whole_right
+
+-- ---- Spaces
+
+abbrev pub IsGap : (front : List ℕ) → Type 0
+IsGap front = (0 < length front) × (length front % 4 ≡ 0)
+
+pub after-gap : (front : List ℕ) (item : ℕ) → 0 < length front → length front % 4 ≡ 0
+    → grouped (front ++ [ item ]) ≡ grouped front ++ [ 32, item ]
+unfolding grouped
+after-gap [] item filled whole = absurd omega
+after-gap (a ∷ []) item filled whole = absurd (grind only whole)
+after-gap (a ∷ b ∷ []) item filled whole = absurd (grind only whole)
+after-gap (a ∷ b ∷ c ∷ []) item filled whole = absurd (grind only whole)
+after-gap (a ∷ b ∷ c ∷ d ∷ []) item filled whole = refl
+after-gap (a ∷ b ∷ c ∷ d ∷ e ∷ rest) item filled whole =
+    ap (λ l. a ∷ b ∷ c ∷ d ∷ 32 ∷ l) (after-gap (e ∷ rest) item grind (grind only whole))
+
+pub no-gap : (front : List ℕ) (item : ℕ) → ¬ (IsGap front) → grouped (front ++ [ item ]) ≡ grouped front ++ [ item ]
+unfolding grouped
+no-gap [] item none = refl
+no-gap (a ∷ []) item none = refl
+no-gap (a ∷ b ∷ []) item none = refl
+no-gap (a ∷ b ∷ c ∷ []) item none = refl
+no-gap (a ∷ b ∷ c ∷ d ∷ []) item none = absurd (none (grind, grind))
+no-gap (a ∷ b ∷ c ∷ d ∷ e ∷ rest) item none =
+    ap (λ l. a ∷ b ∷ c ∷ d ∷ 32 ∷ l) (no-gap (e ∷ rest) item (λ gap. none (grind, grind only gap.1)))
+
+abbrev AreNoSpaces : (items : List ℕ) → Type 0
+AreNoSpaces items = (i item : ℕ) → get_elem? items i ≡ some item → is_ascii_whitespace item ≡ false
+
+pub kept : (item : ℕ) (rest : List ℕ) → is_ascii_whitespace item ≡ false → without_spaces (item ∷ rest) ≡ item ∷ without_spaces rest
+unfolding without_spaces
+kept item rest none = ap (λ is. cond is (without_spaces rest) (item ∷ without_spaces rest)) none
+
+pub skipped : (item : ℕ) (rest : List ℕ) → is_ascii_whitespace item ≡ true → without_spaces (item ∷ rest) ≡ without_spaces rest
+unfolding without_spaces
+skipped item rest is_space = ap (λ is. cond is (without_spaces rest) (item ∷ without_spaces rest)) is_space
+
+ungrouped : (items : List ℕ) → AreNoSpaces items → without_spaces (grouped items) ≡ items
+unfolding grouped without_spaces
+ungrouped [] none = refl
+ungrouped (a ∷ []) none = kept a [] (none 0 a refl)
+ungrouped (a ∷ b ∷ []) none = kept a [ b ] (none 0 a refl) ∙ ap (λ l. a ∷ l) (kept b [] (none 1 b refl))
+ungrouped (a ∷ b ∷ c ∷ []) none =
+    kept a [ b, c ] (none 0 a refl)
+    ∙ ap (λ l. a ∷ l) (kept b [ c ] (none 1 b refl) ∙ ap (λ l. b ∷ l) (kept c [] (none 2 c refl)))
+ungrouped (a ∷ b ∷ c ∷ d ∷ []) none =
+    kept a [ b, c, d ] (none 0 a refl)
+    ∙ ap (λ l. a ∷ l)
+      (kept b [ c, d ] (none 1 b refl)
+        ∙ ap (λ l. b ∷ l) (kept c [ d ] (none 2 c refl) ∙ ap (λ l. c ∷ l) (kept d [] (none 3 d refl))))
+ungrouped (a ∷ b ∷ c ∷ d ∷ e ∷ rest) none =
+    let behind = 32 ∷ grouped (e ∷ rest) in
+    kept a (b ∷ c ∷ d ∷ behind) (none 0 a refl)
+    ∙ ap (λ l. a ∷ l)
+      (kept b (c ∷ d ∷ behind) (none 1 b refl)
+        ∙ ap (λ l. b ∷ l)
+          (kept c (d ∷ behind) (none 2 c refl)
+            ∙ ap (λ l. c ∷ l)
+              (kept d behind (none 3 d refl)
+                ∙ ap (λ l. d ∷ l) (ungrouped (e ∷ rest) (λ i. none (suc (suc (suc (suc i)))))))))
+
+mapped-no-spaces : (values : List ℕ) → AreBelow 58 values → AreNoSpaces (map symbol values)
+mapped-no-spaces [] small i item is = absurd (cc is)
+mapped-no-spaces (value ∷ rest) small zero item is =
+    let same : symbol value ≡ item = cc is in
+    ap is_ascii_whitespace (sym same) ∙ (symbol-plain value (small 0 value refl)).1
+mapped-no-spaces (value ∷ rest) small (suc i) item is = mapped-no-spaces rest (λ i. small (suc i)) i item is
+
+-- The text that is written for a key says this key.
+pub own-text : (key : List ℕ) → SaysKey (key_text key) key
+own-text key =
+    let n = number 256 (framed key) in ungrouped (symbols key) (mapped-no-spaces (digits 58 48 n) (digits-below 58 48 n omega))

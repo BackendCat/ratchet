@@ -5,3 +5,4 @@
 #![total]
 
 mod digits;
+mod key_text;

@@ -1,0 +1,52 @@
+-- How a person writes the key of a secret storage down, the section "Key representation" of
+-- https://spec.matrix.org/v1.20/client-server-api/#key-representation.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌+◌
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.secret_storage.specs.Digits use digits, number
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- All bytes combined by exclusive or.
+abbrev pub parity : List ℕ → ℕ
+parity [] = 0
+parity (byte ∷ rest) = bit_xor byte (parity rest)
+
+-- The key between two bytes that say what it is and one that makes the parity of all of them 0.
+abbrev pub framed : (key : List ℕ) → List ℕ
+framed key = let front = 0x8b ∷ 0x01 ∷ key in front ++ [ parity front ]
+
+-- The alphabet of Bitcoin, as ASCII codes: `1` to `9`, `A` to `Z` without `I` and `O`, `a` to `z` without `l`.
+abbrev pub symbol : ℕ → ℕ
+symbol value =
+    cond (ltb value 9) (49 + value)
+      (cond (ltb value 17) (56 + value)
+        (cond (ltb value 22) (57 + value)
+          (cond (ltb value 33) (58 + value) (cond (ltb value 44) (64 + value) (65 + value)))))
+
+-- The thirty-five bytes as one number in base 58. That takes 48 digits for every key, and the first one is never 0: see
+-- `whole-text` in `lemmas/KeyText.antt`.
+abbrev pub symbols : (key : List ℕ) → List ℕ
+symbols key = map symbol (digits 58 48 (number 256 (framed key)))
+
+-- A space after every fourth symbol, but not at the end.
+unfoldable pub grouped : List ℕ → List ℕ
+grouped [] = []
+grouped (a ∷ []) = [ a ]
+grouped (a ∷ b ∷ []) = [ a, b ]
+grouped (a ∷ b ∷ c ∷ []) = [ a, b, c ]
+grouped (a ∷ b ∷ c ∷ d ∷ []) = [ a, b, c, d ]
+grouped (a ∷ b ∷ c ∷ d ∷ e ∷ rest) = a ∷ b ∷ c ∷ d ∷ 32 ∷ grouped (e ∷ rest)
+
+abbrev pub key_text : (key : List ℕ) → List ℕ
+key_text key = grouped (symbols key)
+
+unfoldable pub without_spaces : (text : List ℕ) → List ℕ
+without_spaces [] = []
+without_spaces (byte ∷ rest) = cond (is_ascii_whitespace byte) (without_spaces rest) (byte ∷ without_spaces rest)
+
+-- Whether a text says a key, with spaces anywhere.
+abbrev pub SaysKey : (text key : List ℕ) → Type 0
+SaysKey text key = without_spaces text ≡ symbols key

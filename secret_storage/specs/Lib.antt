@@ -1,9 +1,11 @@
 -- Matrix's secret storage. A reader has to trust the files named here, except `Lemmas`.
 
 pub mod Digits
+pub mod KeyText
 -- What each function may do besides computing.
 pub mod Allows
 -- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
 pub mod Lemmas
 
 unfoldable pub from Digits use *
+unfoldable pub from KeyText use *

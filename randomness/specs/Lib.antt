@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.randomness.types use NoRandomness
-from Rattle.std.specs.System.Linux use Made, request
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use Appends, Gave, Made, request
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use pos, ℤ
 from native.List use length
@@ -12,6 +13,8 @@ from std.Path use ◌≡◌
 
 -- What each function may do besides computing.
 pub mod Allows
+-- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
 
 -- One call of `getrandom` for thirty-two bytes, without flags. The system answered `count`, and `key` is what the buffer
 -- held after it.
@@ -25,8 +28,18 @@ abbrev pub Refused : Type 0
 Refused = (key : List ℕ) × (count : ℤ) × Drawn key count × (count ≢ pos 32)
 
 -- The key that was drawn, or an error exactly if the system did not answer that it gave thirty-two bytes. That these bytes
--- are random is the system's promise. Two keys that were drawn may be of one call as far as this says: that each has its own
--- is for a reader of the code.
+-- are random is the system's promise.
 abbrev pub IsNewKey : Result (List ℕ) NoRandomness → Type 0
 IsNewKey (Ok key) = Drawn key (pos 32)
 IsNewKey (Err _) = Refused
+
+-- The system calls of a program went from `before` to `after` by one call for thirty-two bytes, which gave `key`.
+abbrev pub DrawnNext : (key : List ℕ) (before after : List Exchange) → Type 0
+DrawnNext key before after =
+    (it : Appends (request "getrandom" [ 32, 0 ] []) before after)
+    × (buffer : List ℕ) × (length buffer ≡ 32) × Gave it.call [ (buffer, key) ] (pos 32)
+
+-- And by one such call for each of the keys, in their order, and no other call. So no two of them are of one call.
+abbrev pub AreDrawn : (keys : List (List ℕ)) (before after : List Exchange) → Type 0
+AreDrawn [] before after = before ≡ after
+AreDrawn (key ∷ rest) before after = (between : List Exchange) × DrawnNext key before between × AreDrawn rest between after

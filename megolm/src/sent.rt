@@ -19,6 +19,7 @@ impl GroupSession {
     #[never_panics]
     pub fn new() -> Result<GroupSession, NoRandomness>
         ensures { (session : _) → result ≡ Ok session → specs.IsNew session }
+        ensures io { (session : _) → result ≡ Ok session → specs.AreDrawn (specs.secrets session) io.old io.new }
         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
     {
         let parts = [random_key()?, random_key()?, random_key()?, random_key()?];

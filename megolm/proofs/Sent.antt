@@ -5,13 +5,15 @@ from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.ed25519.specs use sign
 use Rattle.keys.specs as keys
 from Rattle.megolm.crate.needs use
-    sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-returns-goal,
+    sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-io-returns-goal, sent-impl-GroupSession-new-returns-goal,
     sent-impl-GroupSession-restore-returns-goal, sent-impl-GroupSession-restore-returns-in_err-ratchet-goal
-from Rattle.megolm.specs use IsNew, IsWholeSender, body, message, message_keys, saved, signed, step, steps
+from Rattle.megolm.specs use IsNew, IsWholeSender, body, message, message_keys, saved, secrets, signed, step, steps
 from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, one-more-step
-from Rattle.randomness.specs use Drawn, IsNewKey
+from Rattle.randomness.specs use AreDrawn, Drawn, IsNewKey
+from Rattle.randomness.specs.Lemmas.Calls use drawn-after
+from Rattle.randomness.types use NoRandomness
 from Rattle.megolm.types use ratchet-Ratchet as Ratchet, sent-GroupSession as GroupSession
-from RattleGenerated.Prelude use Ok, Some
+from RattleGenerated.Prelude use Ok, Result, Some
 from RattleIntegers.Integer use pos
 from native.List use get_or
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -28,19 +30,48 @@ each-drawn a b c d is_a is_b is_c is_d (suc (suc zero)) low = is_c
 each-drawn a b c d is_a is_b is_c is_d (suc (suc (suc zero))) low = is_d
 each-drawn a b c d is_a is_b is_c is_d (suc (suc (suc (suc part)))) low = absurd omega
 
+drawn : {result : Result (List ℕ) NoRandomness} {key : List ℕ} → IsNewKey result → result ≡ Ok key → IsDrawn key
+drawn new is = subst IsNewKey is new
+
 pub sent-impl-GroupSession-new-returns {𝓁} : sent-impl-GroupSession-new-returns-goal {𝓁}
 sent-impl-GroupSession-new-returns known session is =
-    let first : Drawn known.in_ok-random_key.field-0 (pos 32) =
-      subst IsNewKey known.in_ok-random_key.is known.random_key.ensures.value in
-    let second : Drawn known.in_ok-random_key-2.field-0 (pos 32) =
-      subst IsNewKey known.in_ok-random_key-2.is known.random_key-2.ensures.value in
-    let third : Drawn known.in_ok-random_key-3.field-0 (pos 32) =
-      subst IsNewKey known.in_ok-random_key-3.is known.random_key-3.ensures.value in
-    let fourth : Drawn known.in_ok-random_key-4.field-0 (pos 32) =
-      subst IsNewKey known.in_ok-random_key-4.is known.random_key-4.ensures.value in
-    let seed : Drawn known.in_ok-random_key-5.field-0 (pos 32) =
-      subst IsNewKey known.in_ok-random_key-5.is known.random_key-5.ensures.value in
-    subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is) (refl, each-drawn _ _ _ _ first second third fourth, seed)
+    subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is)
+      ( refl
+      , each-drawn _ _ _ _ (drawn known.random_key.ensures.value known.in_ok-random_key.is)
+          (drawn known.random_key-2.ensures.value known.in_ok-random_key-2.is)
+          (drawn known.random_key-3.ensures.value known.in_ok-random_key-3.is)
+          (drawn known.random_key-4.ensures.value known.in_ok-random_key-4.is)
+      , drawn known.random_key-5.ensures.value known.in_ok-random_key-5.is )
+
+pub sent-impl-GroupSession-new-io-returns {𝓁} : sent-impl-GroupSession-new-io-returns-goal {𝓁}
+sent-impl-GroupSession-new-io-returns known =
+    let after = known.random_key-5.io in
+    let b = known.in_ok-random_key-2.field-0 in
+    let c = known.in_ok-random_key-3.field-0 in
+    let d = known.in_ok-random_key-4.field-0 in
+    let seed = known.in_ok-random_key-5.field-0 in
+    let calls = drawn-after [ _ ] [ b, c, d, seed ] _ _ after (known.random_key.ensures.io _ known.in_ok-random_key.is)
+      (drawn-after [ b ] [ c, d, seed ] _ _ after (known.random_key-2.ensures.io b known.in_ok-random_key-2.is)
+        (drawn-after [ c ] [ d, seed ] _ _ after (known.random_key-3.ensures.io c known.in_ok-random_key-3.is)
+          (drawn-after [ d ] [ seed ] _ _ after (known.random_key-4.ensures.io d known.in_ok-random_key-4.is)
+            (known.random_key-5.ensures.io seed known.in_ok-random_key-5.is)))) in
+    record {
+      plain = record {
+        value = λ session is.
+            subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is)
+              ( refl
+              , each-drawn _ _ _ _ (drawn known.random_key.ensures.plain.value known.in_ok-random_key.is)
+                  (drawn known.random_key-2.ensures.plain.value known.in_ok-random_key-2.is)
+                  (drawn known.random_key-3.ensures.plain.value known.in_ok-random_key-3.is)
+                  (drawn known.random_key-4.ensures.plain.value known.in_ok-random_key-4.is)
+              , drawn known.random_key-5.ensures.plain.value known.in_ok-random_key-5.is );
+        failed = λ error is. absurd (cc only is);
+      };
+      io = λ session is.
+          let same : known.from_secrets.result ≡ session = cc only is in
+          subst (λ (it : GroupSession). AreDrawn (secrets it) known.io.old after)
+            (sym known.from_secrets.ensures.value ∙ same) calls;
+    }
 
 pub sent-impl-GroupSession-encrypt-returns {𝓁} : sent-impl-GroupSession-encrypt-returns-goal {𝓁}
 sent-impl-GroupSession-encrypt-returns known =

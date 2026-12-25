@@ -114,6 +114,11 @@ impl Session {
     #[never_panics]
     pub fn encrypt(&mut self, plain: &[u8]) -> Result<Message, EncryptError>
         ensures written { (message : _) → result ≡ Ok message → specs.IsWrittenNow self.old plain.now message self.new }
+        ensures io {
+            (message : _) → result ≡ Ok message
+                → (given : List ℕ) × specs.AreDrawn (specs.new_keys self.old.sending given) io.old io.new
+                    × specs.IsWritten self.old given plain.now message self.new
+        }
         ensures failed {
             (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.CannotWriteNow self.old error
         }

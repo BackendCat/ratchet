@@ -4,7 +4,8 @@ from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use Gets, HasAt
 from Rattle.olm.crate.needs use
     account-impl-Account-accept_session-remove-allowed-goal, account-impl-Account-accept_session-returns-clause-complete-goal,
-    account-impl-Account-fallback_key-returns-goal, account-impl-Account-held-in_bounds-value-2-goal,
+    account-impl-Account-begin_session-io-returns-goal, account-impl-Account-fallback_key-returns-goal,
+    account-impl-Account-held-in_bounds-value-2-goal,
     account-impl-Account-held-in_bounds-value-goal, account-mark-loop-at-preserved-goal, account-mark-returns-goal,
     account-position-returns-clause-none-goal
 from Rattle.olm.specs use Holds, HoldsAt, IsFirst, Letter, Reads, inbound, is_among, letter_of, mark, marked, offered_fallback
@@ -13,11 +14,13 @@ from Rattle.olm.specs.Lemmas.Lists use found-inside, set-same
 from Rattle.olm.types use
     account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning,
     message-Parts as Parts
+from Rattle.randomness.specs use IsNewKey
+from Rattle.randomness.specs.Lemmas.Calls use drawn-after
 from RattleGenerated.Prelude use None, Ok, Some, false, true
 from RattleLanguage.Target use address_space
 from native.List use drop, drop_of_length-le, get_elem?, length, lengths, set, take, take_of_length-le
 from std.Bool use cond
-from std.List use List, [], append-nil, ◌++◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -142,3 +145,21 @@ account-impl-Account-fallback_key-returns known =
             let key = way.in-Some.field-0 in
             ap (λ b. cond b none (some key.now.public)) (sym way.if-not-is_published.is)
             ∙ sym (offered-last keys key.now (at_end key way.in-Some.is)) ]) ]
+
+pub account-impl-Account-begin_session-io-returns {𝓁} : account-impl-Account-begin_session-io-returns-goal {𝓁}
+account-impl-Account-begin_session-io-returns known =
+    let base = known.in-Ok.field-0 in
+    let ratchet = known.in-Ok-2.field-0 in
+    let calls = drawn-after [ base ] [ ratchet ] _ _ known.random_key-2.io (known.random_key.ensures.io base known.in-Ok.is)
+      (known.random_key-2.ensures.io ratchet known.in-Ok-2.is) in
+    let base_drawn = subst IsNewKey known.in-Ok.is known.random_key.ensures.plain.value in
+    let ratchet_drawn = subst IsNewKey known.in-Ok-2.is known.random_key-2.ensures.plain.value in
+    record {
+      plain = record {
+        value = λ session is.
+            (base, ratchet, base_drawn, ratchet_drawn, (known.begin_session_with_secrets.ensures.value session).0 is);
+        failed = λ error is.
+            inr (base, ratchet, base_drawn, ratchet_drawn, known.begin_session_with_secrets.ensures.failed error is);
+      };
+      io = λ session is. (base, ratchet, calls, (known.begin_session_with_secrets.ensures.value session).0 is);
+    }

@@ -53,6 +53,10 @@ impl Account {
                 → specs.IsDrawn account.identity_secret × specs.IsDrawn account.signing_seed × (account.one_time ≡ [])
                     × (account.fallback ≡ [])
         }
+        ensures io {
+            (account : _) → result ≡ Ok account
+                → specs.AreDrawn [ account.identity_secret, account.signing_seed ] io.old io.new
+        }
         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
     {
         Ok(Account::from_secrets(random_key()?, random_key()?))
@@ -95,6 +99,10 @@ impl Account {
             (unit : _) → result ≡ Ok unit
                 → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_key self.old secret)
         }
+        ensures io {
+            (unit : _) → result ≡ Ok unit
+                → (secret : List ℕ) × specs.AreDrawn [ secret ] io.old io.new × (self.new ≡ specs.with_key self.old secret)
+        }
         ensures failed { (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.Refused }
     {
         let secret = random_key()?;
@@ -120,6 +128,11 @@ impl Account {
         ensures added {
             (unit : _) → result ≡ Ok unit
                 → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_fallback self.old secret)
+        }
+        ensures io {
+            (unit : _) → result ≡ Ok unit
+                → (secret : List ℕ) × specs.AreDrawn [ secret ] io.old io.new
+                    × (self.new ≡ specs.with_fallback self.old secret)
         }
         ensures failed { (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.Refused }
     {
@@ -187,6 +200,11 @@ impl Account {
         ensures {
             (session : _) → result ≡ Ok session
                 → (base ratchet : List ℕ) × specs.IsDrawn base × specs.IsDrawn ratchet
+                    × (specs.outbound self.now.identity_secret base ratchet their_identity.now their_one_time.now ≡ Some session)
+        }
+        ensures io {
+            (session : _) → result ≡ Ok session
+                → (base ratchet : List ℕ) × specs.AreDrawn [ base, ratchet ] io.old io.new
                     × (specs.outbound self.now.identity_secret base ratchet their_identity.now their_one_time.now ≡ Some session)
         }
         ensures failed {

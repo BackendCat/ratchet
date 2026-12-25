@@ -15,6 +15,7 @@ pub struct NoRandomness;
 #[never_panics]
 pub fn random_key() -> Result<[u8; 32], NoRandomness>
     ensures { specs.IsNewKey result }
+    ensures io { (key : _) → result ≡ Ok key → specs.AreDrawn [ key ] io.old io.new }
 {
     let mut bytes = [0; 32];
     // Linux gives up to 256 bytes at once, without interruption.

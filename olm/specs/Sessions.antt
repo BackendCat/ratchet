@@ -12,7 +12,7 @@ from Rattle.olm.types use
 from Rattle.olm.types.message-Kind use First, Later
 from Rattle.olm.types.session-EncryptError use Exhausted, NoRandomness, WeakKey
 from Rattle.olm.types.session-Sending use Answer, Chain as Going
-pub from Rattle.randomness.specs use Refused
+pub from Rattle.randomness.specs use AreDrawn, Refused
 from Rattle.randomness.specs use Drawn
 from RattleIntegers.Integer use pos
 from native.List use length, set
@@ -108,6 +108,11 @@ CannotWrite session given error =
 abbrev pub NeedsKey : session-Sending → Type 0
 NeedsKey (Going _ _) = ⊥
 NeedsKey (Answer _) = ⊤
+
+-- An answer takes a new key, and nothing is drawn while a chain goes on.
+abbrev pub new_keys : (sending : session-Sending) (given : List ℕ) → List (List ℕ)
+new_keys (Going _ _) given = []
+new_keys (Answer _) given = [ given ]
 
 -- ---- Reading
 

@@ -1,0 +1,24 @@
+-- Keys and the calls that they came from.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.randomness.specs use AreDrawn
+from Rattle.std.specs.System.Io use Exchange
+from native.List use length, length-append
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- There are as many new calls as keys, so no call gave two of them.
+pub one-call-each : (keys : List (List ℕ)) (before after : List Exchange) → AreDrawn keys before after
+    → length after ≡ length before + length keys
+one-call-each [] before after same = grind only (same)
+one-call-each (key ∷ rest) before after (between, drawn, others) =
+    let one : length between ≡ length before + 1 = ap length (sym drawn.0.is_next) ∙ length-append before [ drawn.0.call ] in
+    let more = one-call-each rest between after others in
+    grind only (one, more)
+
+-- What was drawn after something else was.
+pub drawn-after : (first second : List (List ℕ)) (before between after : List Exchange) → AreDrawn first before between
+    → AreDrawn second between after → AreDrawn (first ++ second) before after
+drawn-after [] second before between after same rest = subst (λ calls. AreDrawn second calls after) (sym same) rest
+drawn-after (key ∷ more) second before between after (next, drawn, others) rest =
+    (next, drawn, drawn-after more second next between after others rest)

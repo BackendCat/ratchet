@@ -1,5 +1,30 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.randomness.crate.needs use random_key-io-returns-goal
+from Rattle.randomness.specs use AreDrawn
+from Rattle.std.specs.System.Linux use Gave, IsCall, request
+from RattleIntegers.Integer use pos
+from native.List use length, replicate
+from std.List use [], ◌∷◌
+from std.Path use refl, subst, ◌≡◌
 
 pub ruleset default_tactic = (with_elements)
+
+pub random_key-io-returns {𝓁} : random_key-io-returns-goal {𝓁}
+random_key-io-returns known =
+    let (next, gave) = known.getrandom.ensures.io in
+    let buffer = replicate 32 0 in
+    let size : length buffer ≡ 32 = grind in
+    let key = known.borrow-getrandom.new in
+    let is_call = subst (λ n. IsCall (request "getrandom" [ n, 0 ] []) next.call) size next.is_call in
+    let gave : Gave next.call [ (buffer, key) ] (pos 32) =
+      subst (Gave next.call [ (buffer, key) ]) known.if-getrandom-ne32.is gave in
+    record {
+      plain = (buffer, size, (next.call, is_call, gave));
+      io = λ given is.
+          let same : key ≡ given = cc only is in
+          subst (λ key. AreDrawn [ key ] known.io.old known.getrandom.io) same
+            (_, (record { call = next.call; is_call = is_call; is_next = next.is_next }, buffer, size, gave), refl);
+    }

@@ -1,0 +1,87 @@
+//! Base64 of RFC 4648 without padding, as Matrix has it.
+
+const SYMBOLS: [u8; 64] = *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn to_base64(bytes: &[u8]) -> String
+    ensures { result ≡ specs.to_base64 bytes.now }
+{
+    let mut text = String::new();
+    let mut rest = bytes;
+    while let Some((&[a, b, c], after)) = rest.split_first_chunk::<3>() {
+        text.push(symbol(a / 4));
+        text.push(symbol(a % 4 * 16 + b / 16));
+        text.push(symbol(b % 16 * 4 + c / 64));
+        text.push(symbol(c % 64));
+        rest = after;
+    }
+
+    if rest.len() == 2 {
+        let (a, b) = (rest[0], rest[1]);
+        text.push(symbol(a / 4));
+        text.push(symbol(a % 4 * 16 + b / 16));
+        text.push(symbol(b % 16 * 4));
+    } else if rest.len() == 1 {
+        let a = rest[0];
+        text.push(symbol(a / 4));
+        text.push(symbol(a % 4 * 16));
+    }
+    text
+}
+
+fn symbol(value: u8) -> char
+    requires { value < 64 }
+    ensures { result ≡ specs.symbol value }
+{
+    SYMBOLS[value as usize] as char
+}
+
+/// `None` if the text is not what `to_base64` gives for some bytes: padding, a line break and unused bits that are not 0
+/// are refused, so bytes have one spelling.
+pub fn from_base64(text: &str) -> Option<Vec<u8>>
+    ensures read { (bytes : _) → result ≡ Some bytes → text.now ≡ specs.to_base64 bytes }
+    ensures complete {
+        (bytes : List ℕ) → specs.AreBytes bytes → text.now ≡ specs.to_base64 bytes → result ≡ Some bytes
+    }
+{
+    let bytes = parsed(text.as_bytes());
+    if to_base64(&bytes).as_str() == text { Some(bytes) } else { None }
+}
+
+/// The bytes of a text that `to_base64` gave. Of any other text, some bytes.
+fn parsed(text: &[u8]) -> Vec<u8>
+    ensures { (bytes : List ℕ) → specs.AreBytes bytes → text.now ≡ specs.to_base64 bytes → result ≡ bytes }
+{
+    let mut bytes = Vec::new();
+    let mut rest = text;
+    while let Some((&[w, x, y, z], after)) = rest.split_first_chunk::<4>() {
+        let (w, x, y, z) = (value_of(w), value_of(x), value_of(y), value_of(z));
+        bytes.push(4 * w + x / 16);
+        bytes.push(x % 16 * 16 + y / 4);
+        bytes.push(y % 4 * 64 + z);
+        rest = after;
+    }
+
+    if rest.len() >= 2 {
+        let (w, x) = (value_of(rest[0]), value_of(rest[1]));
+        bytes.push(4 * w + x / 16);
+        if rest.len() == 3 {
+            bytes.push(x % 16 * 16 + value_of(rest[2]) / 4);
+        }
+    }
+    bytes
+}
+
+/// The value of a symbol, and 0 for what is none.
+fn value_of(symbol: u8) -> u8
+    ensures small { result < 64 }
+    ensures value { (value : ℕ) → value < 64 → specs.symbol value ≡ symbol → result ≡ value }
+{
+    match symbol {
+        b'A'..=b'Z' => symbol - b'A',
+        b'a'..=b'z' => symbol - b'a' + 26,
+        b'0'..=b'9' => symbol - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => 0,
+    }
+}

@@ -1,0 +1,10 @@
+//! Bytes as text, and the two kinds of field of Protocol Buffers that the messages of Olm and Megolm are made of.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod base64;
+mod fields;
+
+pub use base64::{from_base64, to_base64};
+pub use fields::{push_field, push_number, read_field, read_number};

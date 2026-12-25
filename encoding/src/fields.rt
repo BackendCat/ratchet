@@ -1,0 +1,69 @@
+//! The encoding of Protocol Buffers, https://protobuf.dev/programming-guides/encoding: numbers in groups of seven bits, and
+//! fields that are a tag, a length and bytes.
+//!
+//! The readers check nothing. Whoever uses them writes the fields again and compares, and so refuses a second spelling, a
+//! field in the wrong place and what stands behind the last one.
+
+/// Adds the number, low bits first. A byte of 128 or more says that another one follows.
+pub fn push_number(bytes: &mut Vec<u8>, number: u64)
+    ensures { bytes.new ≡ bytes.old ++ specs.number number }
+{
+    let mut rest = number;
+    while rest >= 128 {
+        bytes.push(128 + (rest % 128) as u8);
+        rest /= 128;
+    }
+    bytes.push(rest as u8);
+}
+
+/// Adds the tag, the length and the bytes.
+pub fn push_field(bytes: &mut Vec<u8>, tag: u8, content: &[u8])
+    ensures { bytes.new ≡ bytes.old ++ specs.field tag content.now }
+{
+    bytes.push(tag);
+    push_number(bytes, content.len() as u64);
+    bytes.extend_from_slice(content);
+}
+
+/// The number at the front that `push_number` wrote, and what follows it. Of anything else, any number and any rest.
+pub fn read_number(bytes: &[u8]) -> (u64, &[u8])
+    ensures {
+        (number : ℕ) (rest : List ℕ) → number < 2 ^ 64 → bytes.now ≡ specs.number number ++ rest
+            → (result.0 ≡ number) × (result.1.now ≡ rest)
+    }
+{
+    read_groups(bytes, 10)
+}
+
+/// The number whose groups are the next ones, at most `most` of them, so that no input makes this deep.
+fn read_groups(bytes: &[u8], most: u32) -> (u64, &[u8])
+    ensures {
+        (number : ℕ) (rest : List ℕ) → number < 2 ^ 64 → bytes.now ≡ specs.groups most number ++ rest
+            → (result.0 ≡ number) × (result.1.now ≡ rest)
+    }
+{
+    match bytes.split_first() {
+        Some((&byte, rest)) if most > 0 => {
+            if byte < 128 {
+                return (byte as u64, rest);
+            }
+            let (high, rest) = read_groups(rest, most - 1);
+            (high.wrapping_mul(128).wrapping_add((byte - 128) as u64), rest)
+        }
+        _ => (0, bytes),
+    }
+}
+
+/// The content of the field at the front that `push_field` wrote, and what follows it. Of anything else, any two parts.
+pub fn read_field(bytes: &[u8]) -> (&[u8], &[u8])
+    ensures {
+        (tag : ℕ) (content rest : List ℕ) → length content < 2 ^ 64
+            → bytes.now ≡ specs.field tag content ++ rest
+            → (result.0.now ≡ content) × (result.1.now ≡ rest)
+    }
+{
+    let Some((_, after_tag)) = bytes.split_first() else { return (bytes, bytes) };
+    let (count, rest) = read_number(after_tag);
+    let count = if count < rest.len() as u64 { count as usize } else { rest.len() };
+    rest.split_at(count)
+}

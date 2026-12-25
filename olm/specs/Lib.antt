@@ -7,6 +7,7 @@ pub mod Format
 pub mod Receiving
 pub mod Sessions
 pub mod Accounts
+pub mod Saving
 -- What each function may do besides computing.
 pub mod Allows
 -- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
@@ -18,4 +19,5 @@ unfoldable pub from Format use *
 unfoldable pub from Receiving use *
 unfoldable pub from Sessions use *
 unfoldable pub from Accounts use *
+unfoldable pub from Saving use *
 pub use Rattle.ed25519.specs as ed25519

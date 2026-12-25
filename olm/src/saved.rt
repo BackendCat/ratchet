@@ -1,0 +1,274 @@
+//! Sessions and accounts as bytes, for a disk or a database.
+
+use super::account::{Account, OneTimeKey};
+use super::chain::Chain;
+use super::message::Beginning;
+use super::received::{Received, Skipped};
+use super::session::{Sending, Session};
+
+/// The first byte, which tells what the others are.
+const SESSION: u8 = 1;
+const ACCOUNT: u8 = 2;
+
+/// A value that says itself where its bytes end.
+pub(crate) trait Saved {
+    ghost saved: { Self → List ℕ };
+    ghost Whole: { Self → Type 0 };
+
+    fn write_to(&self, bytes: &mut Vec<u8>)
+        ensures { bytes.new ≡ bytes.old ++ saved self.now };
+
+    /// The value at the front that `write_to` wrote, and what follows it. Of anything else, any value and some end of the bytes.
+    fn read(bytes: &[u8]) -> (Self, &[u8])
+        ensures read {
+            (it : Self) (rest : List ℕ) → Whole it → bytes.now ≡ saved it ++ rest
+                → (result.0 ≡ it) × (result.1.now ≡ rest)
+        }
+        ensures shorter { length result.1.now ≤ length bytes.now };
+}
+
+impl Saved for [u8; 32] {
+    ghost saved = { λ it. it };
+    ghost Whole = { specs.IsKey };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(self);
+    }
+
+    fn read(bytes: &[u8]) -> ([u8; 32], &[u8]) {
+        match bytes.split_first_chunk::<32>() {
+            Some((key, rest)) => (*key, rest),
+            None => ([0; 32], bytes),
+        }
+    }
+}
+
+impl Saved for u32 {
+    ghost saved = { specs.word };
+    ghost Whole = { λ it. it < 2 ^ 32 };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(&self.to_be_bytes());
+    }
+
+    fn read(bytes: &[u8]) -> (u32, &[u8]) {
+        match bytes.split_first_chunk::<4>() {
+            Some((word, rest)) => (u32::from_be_bytes(*word), rest),
+            None => (0, bytes),
+        }
+    }
+}
+
+impl<T: Saved + Drop> Saved for Vec<T> {
+    ghost saved = { specs.saved_list T-Saved.saved };
+    ghost Whole = { specs.WholeList T-Saved.Whole };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        for item in self {
+            bytes.push(1);
+            item.write_to(bytes);
+        }
+        bytes.push(0);
+    }
+
+    fn read(bytes: &[u8]) -> (Vec<T>, &[u8]) {
+        let mut items = Vec::new();
+        let mut rest = bytes;
+        while let Some((&more, after)) = rest.split_first() {
+            rest = after;
+            if more == 0 {
+                break;
+            }
+            let (item, after) = T::read(rest);
+            items.push(item);
+            rest = after;
+        }
+        (items, rest)
+    }
+}
+
+impl Saved for Chain {
+    ghost saved = { specs.saved_chain };
+    ghost Whole = { specs.WholeChain };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        self.key.write_to(bytes);
+        self.index.write_to(bytes);
+    }
+
+    fn read(bytes: &[u8]) -> (Chain, &[u8]) {
+        let (key, rest) = <[u8; 32]>::read(bytes);
+        let (index, rest) = u32::read(rest);
+        (Chain { key, index }, rest)
+    }
+}
+
+impl Saved for Skipped {
+    ghost saved = { specs.saved_skipped };
+    ghost Whole = { specs.WholeSkipped };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        self.secret.write_to(bytes);
+        self.index.write_to(bytes);
+    }
+
+    fn read(bytes: &[u8]) -> (Skipped, &[u8]) {
+        let (secret, rest) = <[u8; 32]>::read(bytes);
+        let (index, rest) = u32::read(rest);
+        (Skipped { index, secret }, rest)
+    }
+}
+
+impl Saved for Received {
+    ghost saved = { specs.saved_received };
+    ghost Whole = { specs.WholeReceived };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        self.ratchet_key.write_to(bytes);
+        self.chain.write_to(bytes);
+        self.skipped.write_to(bytes);
+    }
+
+    fn read(bytes: &[u8]) -> (Received, &[u8]) {
+        let (ratchet_key, rest) = <[u8; 32]>::read(bytes);
+        let (chain, rest) = Chain::read(rest);
+        let (skipped, rest) = Vec::<Skipped>::read(rest);
+        (Received { ratchet_key, chain, skipped }, rest)
+    }
+}
+
+impl Saved for Beginning {
+    ghost saved = { specs.saved_beginning };
+    ghost Whole = { specs.WholeBeginning };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        self.identity.write_to(bytes);
+        self.base.write_to(bytes);
+        self.one_time.write_to(bytes);
+    }
+
+    fn read(bytes: &[u8]) -> (Beginning, &[u8]) {
+        let (identity, rest) = <[u8; 32]>::read(bytes);
+        let (base, rest) = <[u8; 32]>::read(rest);
+        let (one_time, rest) = <[u8; 32]>::read(rest);
+        (Beginning { identity, base, one_time }, rest)
+    }
+}
+
+impl Saved for Sending {
+    ghost saved = { specs.saved_sending };
+    ghost Whole = { specs.WholeSending };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        match self {
+            Sending::Answer { theirs } => {
+                bytes.push(0);
+                theirs.write_to(bytes);
+            }
+            Sending::Chain { secret, chain } => {
+                bytes.push(1);
+                secret.write_to(bytes);
+                chain.write_to(bytes);
+            }
+        }
+    }
+
+    fn read(bytes: &[u8]) -> (Sending, &[u8]) {
+        match bytes.split_first() {
+            Some((1, rest)) => {
+                let (secret, rest) = <[u8; 32]>::read(rest);
+                let (chain, rest) = Chain::read(rest);
+                (Sending::Chain { secret, chain }, rest)
+            }
+            Some((_, rest)) => {
+                let (theirs, rest) = <[u8; 32]>::read(rest);
+                (Sending::Answer { theirs }, rest)
+            }
+            None => (Sending::Answer { theirs: [0; 32] }, bytes),
+        }
+    }
+}
+
+impl Saved for OneTimeKey {
+    ghost saved = { specs.saved_key };
+    ghost Whole = { specs.WholeKey };
+
+    fn write_to(&self, bytes: &mut Vec<u8>) {
+        bytes.push(if self.is_published { 1 } else { 0 });
+        self.secret.write_to(bytes);
+        self.public.write_to(bytes);
+    }
+
+    fn read(bytes: &[u8]) -> (OneTimeKey, &[u8]) {
+        let (is_published, rest) = match bytes.split_first() {
+            Some((&byte, rest)) => (byte == 1, rest),
+            None => (false, bytes),
+        };
+        let (secret, rest) = <[u8; 32]>::read(rest);
+        let (public, rest) = <[u8; 32]>::read(rest);
+        (OneTimeKey { secret, public, is_published }, rest)
+    }
+}
+
+/// The bytes are not what `save` gave for a value of this type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoreError;
+
+impl Session {
+    /// The session as bytes. Whoever has them has its secrets, and `restore` twice from the same bytes gives two sessions that
+    /// write under the same keys: save after each message, and use only the newest bytes.
+    pub fn save(&self) -> Vec<u8>
+        ensures { result ≡ 1 ∷ specs.saved_session self.now }
+        ensures whole { specs.WholeSession self.now }
+    {
+        let mut bytes = vec![SESSION];
+        self.beginning.write_to(&mut bytes);
+        self.root.write_to(&mut bytes);
+        self.sending.write_to(&mut bytes);
+        self.received.write_to(&mut bytes);
+        bytes
+    }
+
+    pub fn restore(bytes: &[u8]) -> Result<Session, RestoreError>
+        ensures {
+            (session : _) → specs.WholeSession session
+                → result ≡ Ok session ↔ bytes.now ≡ 1 ∷ specs.saved_session session
+        }
+    {
+        let Some((_, rest)) = bytes.split_first() else { return Err(RestoreError) };
+        let (beginning, rest) = Beginning::read(rest);
+        let (root, rest) = <[u8; 32]>::read(rest);
+        let (sending, rest) = Sending::read(rest);
+        let (received, _) = Vec::<Received>::read(rest);
+        let session = Session { beginning, root, sending, received };
+        if session.save().as_slice() == bytes { Ok(session) } else { Err(RestoreError) }
+    }
+}
+
+impl Account {
+    /// The account as bytes. Whoever has them has its secrets.
+    pub fn save(&self) -> Vec<u8>
+        ensures { result ≡ 2 ∷ specs.saved_account self.now }
+        ensures whole { specs.WholeAccount self.now }
+    {
+        let mut bytes = vec![ACCOUNT];
+        self.identity_secret.write_to(&mut bytes);
+        self.signing_seed.write_to(&mut bytes);
+        self.one_time.write_to(&mut bytes);
+        bytes
+    }
+
+    pub fn restore(bytes: &[u8]) -> Result<Account, RestoreError>
+        ensures {
+            (account : _) → specs.WholeAccount account
+                → result ≡ Ok account ↔ bytes.now ≡ 2 ∷ specs.saved_account account
+        }
+    {
+        let Some((_, rest)) = bytes.split_first() else { return Err(RestoreError) };
+        let (identity_secret, rest) = <[u8; 32]>::read(rest);
+        let (signing_seed, rest) = <[u8; 32]>::read(rest);
+        let (one_time, _) = Vec::<OneTimeKey>::read(rest);
+        let account = Account { identity_secret, signing_seed, one_time };
+        if account.save().as_slice() == bytes { Ok(account) } else { Err(RestoreError) }
+    }
+}

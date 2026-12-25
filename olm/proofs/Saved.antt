@@ -1,0 +1,193 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Saved ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.encoding.specs.Lemmas.Cuts use cut-front
+from Rattle.olm.crate.needs use
+    saved-impl-Account-restore-returns-goal, saved-impl-Account-save-returns-clause-whole-goal,
+    saved-impl-Saved-for-Vec-T-read-loop-rest-preserved-goal, saved-impl-Saved-for-Vec-T-read-returns-goal,
+    saved-impl-Saved-for-u8-32-read-returns-goal, saved-impl-Session-restore-returns-goal,
+    saved-impl-Session-save-returns-clause-whole-goal
+from Rattle.olm.specs use
+    IsKey, WholeChain, WholeKey, WholeReceived, WholeSending, WholeSkipped, saved_account, saved_key, saved_list,
+    saved_received, saved_sending, saved_session
+from Rattle.olm.specs.Lemmas.Saving use all-whole, end-saved, never-empty, next-saved
+from Rattle.olm.types use account-Account as Account, chain-Chain as Chain, session-Sending, session-Session as Session
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from RattleGenerated.Prelude use Ok, Some, false, true
+from native.List use drop, length, lengths, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub saved-impl-Saved-for-u8-32-read-returns {𝓁} : saved-impl-Saved-for-u8-32-read-returns-goal {𝓁}
+saved-impl-Saved-for-u8-32-read-returns known =
+    let bytes = known.args.bytes.now in
+    elim known.match-split_first_chunk.branch [
+      | inl way ↦
+        let (_, front, back) : (32 ≤ length bytes) × (way.in-Some.field-0.0.now ≡ take 32 bytes)
+            × (way.in-Some.field-0.1.now ≡ drop 32 bytes) =
+          grind only (known.split_first_chunk.ensures.value, way.in-Some.is) in
+        record {
+          read = λ it rest size is.
+            let (key, after) = cut-front bytes it rest 32 is size in
+            (ap (λ v. v.0) way.value-is ∙ front ∙ key, ap (λ v. v.1.now) way.value-is ∙ back ∙ after);
+          shorter = grind only (way.value-is, back, lengths);
+        }
+      | inr way ↦
+        record {
+          read = λ it rest size is.
+            let whole : length bytes ≡ length it + length rest = grind only (is, lengths) in
+            absurd (grind only (known.split_first_chunk.ensures.value, way.in-None.is, whole, size));
+          shorter = grind only way.value-is;
+        } ]
+
+pub saved-impl-Saved-for-Vec-T-read-loop-rest-preserved {𝓁} : saved-impl-Saved-for-Vec-T-read-loop-rest-preserved-goal {𝓁}
+saved-impl-Saved-for-Vec-T-read-loop-rest-preserved generics known =
+    let saved = generics.T-Saved.saved in
+    let Whole = generics.T-Saved.Whole in
+    let (shorter, before) = known.loop-rest.invariant in
+    let (more, after) = known.in-Some.field-0 in
+    let here : known.loop-rest.rest.now ≡ more.now ∷ after.now =
+      grind only (known.split_first.ensures.value, known.in-Some.is) in
+    let less : length known.loop-rest.rest.now ≡ length after.now + 1 = grind only (here, lengths) in
+    let least = known.read-item.ensures.shorter in
+    ( omega only (shorter, less, least)
+    , λ it rest whole is.
+        let (left, whole_left, front, behind) = before it rest whole is in
+        let (item, others, whole_item, whole_others, split, after_is) =
+          next-saved saved Whole left rest more.now after.now known.if-more-eq0.is whole_left (sym here ∙ behind) in
+        let (same, rest_is) = known.read-item.ensures.read item (saved_list saved others ++ rest) whole_item after_is in
+        ( others, whole_others
+        , front ∙ ap (λ l. known.loop-rest.items ++ l) split ∙ sym (append_assoc known.loop-rest.items [ item ] others)
+          ∙ ap (λ l. l ++ others) (ap (λ x. known.loop-rest.items ++ [ x ]) (sym same) ∙ sym known.push.ensures.value)
+        , rest_is ) )
+
+pub saved-impl-Saved-for-Vec-T-read-returns {𝓁} : saved-impl-Saved-for-Vec-T-read-returns-goal {𝓁}
+saved-impl-Saved-for-Vec-T-read-returns generics known =
+    let saved = generics.T-Saved.saved in
+    let (shorter, before) = known.loop-rest.invariant in
+    elim known.after-loop-rest.branch [
+      | inl way ↦
+        let (more, after) = way.in-Some.field-0 in
+        let here : known.loop-rest.rest.now ≡ 0 ∷ after.now =
+          grind only (known.split_first.ensures.value, way.in-Some.is, way.if-more-eq0.is) in
+        let less : length known.loop-rest.rest.now ≡ length after.now + 1 = grind only (here, lengths) in
+        let end : known.after-loop-rest.rest.now ≡ after.now = ap (λ s. s.now) way.rest-is in
+        record {
+          read = λ it rest whole is.
+            let (left, _, front, behind) = before it rest whole is in
+            let (none_left, rest_is) = end-saved saved left rest after.now (sym here ∙ behind) in
+            ( sym (front ∙ ap (λ l. known.loop-rest.items ++ l) none_left ∙ append-nil known.loop-rest.items)
+            , end ∙ rest_is );
+          shorter = omega only (shorter, less, ap length end);
+        }
+      | inr way ↦
+        let empty : known.loop-rest.rest.now ≡ [] = grind only (known.split_first.ensures.value, way.in-None.is, lengths) in
+        record {
+          read = λ it rest whole is.
+            let (left, _, _, behind) = before it rest whole is in
+            absurd (never-empty saved left rest (sym empty ∙ behind));
+          shorter = omega only (shorter, ap (λ s. length s.now) way.rest-is);
+        } ]
+
+pub saved-impl-Session-save-returns-clause-whole {𝓁} : saved-impl-Session-save-returns-clause-whole-goal {𝓁}
+saved-impl-Session-save-returns-clause-whole known =
+    let it = known.args.self.now in
+    let ranges = known.ranges in
+    let sending : WholeSending it.sending =
+      whole-sending it.sending
+        (λ theirs is. (ranges.self-sending-variants.Answer theirs is).0)
+        (λ secret chain is. grind only (ranges.self-sending-variants.Chain secret chain is)) in
+    ( (ranges.self-beginning-identity-length, ranges.self-beginning-base-length, ranges.self-beginning-one_time-length)
+    , ranges.self-root-length, sending
+    , all-whole WholeReceived it.received (λ i item is.
+        let (key, (_, (chain, (_, (index, skipped))))) = ranges.self-received-facts.1 i item is in
+        (key, (chain, index), all-whole WholeSkipped item.skipped (λ i item is.
+          let (index, (secret, _)) = skipped.1 i item is in (secret, index)))) )
+  where
+    whole-sending : (it : session-Sending) → ((theirs : List ℕ) → it ≡ Answer theirs → IsKey theirs)
+        → ((secret : List ℕ) (chain : Chain) → it ≡ Going secret chain → IsKey secret × WholeChain chain) → WholeSending it
+    whole-sending (Answer theirs) answer going = answer theirs refl
+    whole-sending (Going secret chain) answer going = going secret chain refl
+
+pub saved-impl-Account-save-returns-clause-whole {𝓁} : saved-impl-Account-save-returns-clause-whole-goal {𝓁}
+saved-impl-Account-save-returns-clause-whole known =
+    let ranges = known.ranges in
+    ( ranges.self-identity_secret-length, ranges.self-signing_seed-length
+    , all-whole WholeKey known.args.self.now.one_time (λ i item is.
+        let (secret, (_, (public, _))) = ranges.self-one_time-facts.1 i item is in (secret, public)) )
+
+pub saved-impl-Session-restore-returns {𝓁} : saved-impl-Session-restore-returns-goal {𝓁}
+saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_sending, whole_received) =
+    let bytes = known.args.bytes.now in
+    let (first, rest) = known.in-Some.field-0 in
+    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in-Some.is) in
+    let read : Session = record {
+        beginning = known.read-beginning.result.0; root = known.read-root.result.0; sending = known.read-sending.result.0;
+        received = known.read-received.result.0
+      } in
+    let again : known.as_slice.result.now ≡ 1 ∷ saved_session read = known.as_slice.ensures.value ∙ known.save.ensures.value in
+    let only : bytes ≡ 1 ∷ saved_session it → read ≡ it =
+      λ is.
+        let received = saved_list saved_received it.received in
+        let sending = saved_sending it.sending in
+        let fields = ap (drop 1) (sym parted ∙ is) in
+        let (a, after) = known.read-beginning.ensures.read it.beginning (it.root ++ (sending ++ received)) whole_beginning fields in
+        let (b, after) = known.read-root.ensures.read it.root (sending ++ received) whole_root after in
+        let (c, after) = known.read-sending.ensures.read it.sending received whole_sending after in
+        let (d, _) = known.read-received.ensures.read it.received [] whole_received (after ∙ sym (append-nil received)) in
+        λ i. record { beginning = a i; root = b i; sending = c i; received = d i } in
+    elim known.if-eq.branch [
+      | inl way ↦
+        let same : known.as_slice.result.now ≡ bytes =
+          same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ way.if-eq.is) (λ a b is. grind only is) in
+        ( (λ is.
+            let found : read ≡ it = cc only (sym way.value-is ∙ is) in
+            sym same ∙ again ∙ ap (λ s. 1 ∷ saved_session s) found)
+        , λ is. way.value-is ∙ ap Ok (only is) )
+      | inr way ↦
+        ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
+        , λ is.
+            let yes_there : known.eq.result ≡ true =
+              known.eq.ensures.value
+              ∙ ap (λ l. list_eq _ l bytes) (again ∙ ap (λ s. 1 ∷ saved_session s) (only is) ∙ sym is)
+              ∙ list_eq_itself _ bytes (λ b. grind) in
+            absurd (cc only (yes_there, way.if-eq.is)) ) ]
+
+pub saved-impl-Account-restore-returns {𝓁} : saved-impl-Account-restore-returns-goal {𝓁}
+saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_keys) =
+    let bytes = known.args.bytes.now in
+    let (first, rest) = known.in-Some.field-0 in
+    let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in-Some.is) in
+    let read : Account = record {
+        identity_secret = known.read-identity_secret.result.0; signing_seed = known.read-signing_seed.result.0;
+        one_time = known.read-one_time.result.0
+      } in
+    let again : known.as_slice.result.now ≡ 2 ∷ saved_account read = known.as_slice.ensures.value ∙ known.save.ensures.value in
+    let only : bytes ≡ 2 ∷ saved_account it → read ≡ it =
+      λ is.
+        let keys = saved_list saved_key it.one_time in
+        let fields = ap (drop 1) (sym parted ∙ is) in
+        let (a, after) = known.read-identity_secret.ensures.read it.identity_secret (it.signing_seed ++ keys) whole_identity fields in
+        let (b, after) = known.read-signing_seed.ensures.read it.signing_seed keys whole_seed after in
+        let (c, _) = known.read-one_time.ensures.read it.one_time [] whole_keys (after ∙ sym (append-nil keys)) in
+        λ i. record { identity_secret = a i; signing_seed = b i; one_time = c i } in
+    elim known.if-eq.branch [
+      | inl way ↦
+        let same : known.as_slice.result.now ≡ bytes =
+          same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ way.if-eq.is) (λ a b is. grind only is) in
+        ( (λ is.
+            let found : read ≡ it = cc only (sym way.value-is ∙ is) in
+            sym same ∙ again ∙ ap (λ s. 2 ∷ saved_account s) found)
+        , λ is. way.value-is ∙ ap Ok (only is) )
+      | inr way ↦
+        ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
+        , λ is.
+            let yes_there : known.eq.result ≡ true =
+              known.eq.ensures.value
+              ∙ ap (λ l. list_eq _ l bytes) (again ∙ ap (λ s. 2 ∷ saved_account s) (only is) ∙ sym is)
+              ∙ list_eq_itself _ bytes (λ b. grind) in
+            absurd (cc only (yes_there, way.if-eq.is)) ) ]

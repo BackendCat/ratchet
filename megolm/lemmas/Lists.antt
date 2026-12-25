@@ -2,7 +2,6 @@
 
 from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
-from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.encoding.specs.Lemmas.Cuts use cut-front
 from native.List use
     drop, drop-take, drop_left, get_elem?, length, length-append, length-take, lengths, take, take-append-drop, take-take, take_left
@@ -49,11 +48,3 @@ joined all first a b is_first from order =
       sym (take-append-drop b all)
       ∙ ap (λ l. l ++ z) (step a b order ∙ ap (λ l. l ++ y) (step 1 a from ∙ ap (λ l. l ++ x) one)) in
     whole ∙ ap (λ l. l ++ z) (append_assoc [ first ] x y) ∙ append_assoc [ first ] (x ++ y) z
-
-pub same-index : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → big_endian 4 a ≡ big_endian 4 b → a ≡ b
-same-index a b low_a low_b same =
-    let b3 : a / 2 ^ 24 % 256 ≡ b / 2 ^ 24 % 256 = cc only same in
-    let b2 : a / 2 ^ 16 % 256 ≡ b / 2 ^ 16 % 256 = cc only same in
-    let b1 : a / 2 ^ 8 % 256 ≡ b / 2 ^ 8 % 256 = cc only same in
-    let b0 : a / 2 ^ 0 % 256 ≡ b / 2 ^ 0 % 256 = cc only same in
-    omega only (low_a, low_b, b3, b2, b1, b0)

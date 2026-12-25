@@ -1,0 +1,84 @@
+-- Sessions and accounts as bytes. The format is ours.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.olm.types use
+    account-Account as Account, account-OneTimeKey as OneTimeKey, chain-Chain as Chain, message-Beginning as Beginning,
+    received-Received as Received, received-Skipped as Skipped, session-Sending, session-Session as Session
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- Written
+
+abbrev pub word : ℕ → List ℕ
+word = big_endian 4
+
+abbrev pub saved_chain : Chain → List ℕ
+saved_chain it = it.key ++ word it.index
+
+abbrev pub saved_skipped : Skipped → List ℕ
+saved_skipped it = it.secret ++ word it.index
+
+-- 1 in front of each item, and 0 at the end.
+abbrev pub saved_list : {A : Type 0} (saved : A → List ℕ) (items : List A) → List ℕ
+saved_list saved [] = [ 0 ]
+saved_list saved (item ∷ rest) = 1 ∷ (saved item ++ saved_list saved rest)
+
+abbrev pub saved_received : Received → List ℕ
+saved_received it = it.ratchet_key ++ (saved_chain it.chain ++ saved_list saved_skipped it.skipped)
+
+abbrev pub saved_beginning : Beginning → List ℕ
+saved_beginning it = it.identity ++ (it.base ++ it.one_time)
+
+abbrev pub saved_sending : session-Sending → List ℕ
+saved_sending (Answer theirs) = 0 ∷ theirs
+saved_sending (Going secret chain) = 1 ∷ (secret ++ saved_chain chain)
+
+abbrev pub saved_session : Session → List ℕ
+saved_session it =
+    saved_beginning it.beginning ++ (it.root ++ (saved_sending it.sending ++ saved_list saved_received it.received))
+
+abbrev pub saved_key : OneTimeKey → List ℕ
+saved_key it = cond it.is_published 1 0 ∷ (it.secret ++ it.public)
+
+abbrev pub saved_account : Account → List ℕ
+saved_account it = it.identity_secret ++ (it.signing_seed ++ saved_list saved_key it.one_time)
+
+-- ---- What a value of each type has: keys of 32 bytes and indices of 32 bits
+
+abbrev pub IsKey : List ℕ → Type 0
+IsKey it = length it ≡ 32
+
+abbrev pub WholeChain : Chain → Type 0
+WholeChain it = IsKey it.key × (it.index < 2 ^ 32)
+
+abbrev pub WholeSkipped : Skipped → Type 0
+WholeSkipped it = IsKey it.secret × (it.index < 2 ^ 32)
+
+abbrev pub WholeList : {A : Type 0} (Whole : A → Type 0) (items : List A) → Type 0
+WholeList Whole [] = ⊤
+WholeList Whole (item ∷ rest) = Whole item × WholeList Whole rest
+
+abbrev pub WholeReceived : Received → Type 0
+WholeReceived it = IsKey it.ratchet_key × WholeChain it.chain × WholeList WholeSkipped it.skipped
+
+abbrev pub WholeBeginning : Beginning → Type 0
+WholeBeginning it = IsKey it.identity × IsKey it.base × IsKey it.one_time
+
+abbrev pub WholeSending : session-Sending → Type 0
+WholeSending (Answer theirs) = IsKey theirs
+WholeSending (Going secret chain) = IsKey secret × WholeChain chain
+
+abbrev pub WholeSession : Session → Type 0
+WholeSession it =
+    WholeBeginning it.beginning × IsKey it.root × WholeSending it.sending × WholeList WholeReceived it.received
+
+abbrev pub WholeKey : OneTimeKey → Type 0
+WholeKey it = IsKey it.secret × IsKey it.public
+
+abbrev pub WholeAccount : Account → Type 0
+WholeAccount it = IsKey it.identity_secret × IsKey it.signing_seed × WholeList WholeKey it.one_time

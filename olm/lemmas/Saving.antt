@@ -1,0 +1,34 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.olm.specs.Saving use WholeList, saved_list
+from native.List use drop, get_elem?, get_or
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub all-whole : {A : Type 0} (Whole : A → Type 0) (items : List A)
+    → ((i : ℕ) (item : A) → get_elem? items i ≡ some item → Whole item) → WholeList Whole items
+all-whole Whole [] each = _
+all-whole Whole (item ∷ rest) each = (each 0 item refl, all-whole Whole rest (λ i. each (suc i)))
+
+-- What stands after the byte in front of a list that is not at its end.
+pub next-saved : {A : Type 0} (saved : A → List ℕ) (Whole : A → Type 0) (left : List A) (rest : List ℕ) (more : ℕ) (after : List ℕ)
+    → more ≢ 0 → WholeList Whole left → more ∷ after ≡ saved_list saved left ++ rest
+    → (item : A) × (others : List A) × Whole item × WholeList Whole others × (left ≡ item ∷ others)
+      × (after ≡ saved item ++ (saved_list saved others ++ rest))
+next-saved saved Whole [] rest more after some_left whole is = absurd (some_left (ap first is))
+  where
+    first : List ℕ → ℕ
+    first = λ l. get_or l 0 0
+next-saved saved Whole (item ∷ others) rest more after _ (here, whole) is =
+    ( item, others, here, whole, refl
+    , ap (drop 1) is ∙ append_assoc (saved item) (saved_list saved others) rest )
+
+pub end-saved : {A : Type 0} (saved : A → List ℕ) (left : List A) (rest after : List ℕ)
+    → 0 ∷ after ≡ saved_list saved left ++ rest → (left ≡ []) × (after ≡ rest)
+end-saved saved [] rest after is = (refl, ap (drop 1) is)
+end-saved saved (item ∷ others) rest after is = absurd (grind only is)
+
+pub never-empty : {A : Type 0} (saved : A → List ℕ) (left : List A) (rest : List ℕ) → [] ≡ saved_list saved left ++ rest → ⊥
+never-empty saved [] rest is = grind only is
+never-empty saved (_ ∷ _) rest is = grind only is

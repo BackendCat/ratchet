@@ -3,8 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.olm.crate.given use
     account-impl-Account-mark_keys_as_published-given, account-impl-Account-one_time_keys-given, account-position-given,
-    kept-keep_last-given, received-impl-Received-decrypt-given, received-position-given, session-impl-Session-decrypt_parts-given
-from Rattle.olm.specs use NoneBefore, after, chain_key, last, missing, one_time_public, published, skipped_index, unpublished
+    kept-keep_last-given, received-impl-Received-decrypt-given, received-position-given,
+    saved-impl-Saved-for-Vec-T-read-given, saved-impl-Saved-for-Vec-T-write_to-given, session-impl-Session-decrypt_parts-given
+from Rattle.olm.specs use NoneBefore, WholeList, after, chain_key, last, missing, one_time_public, published, saved_list, skipped_index, unpublished
 from Rattle.olm.types use account-OneTimeKey as OneTimeKey, received-Received as Received, received-Skipped as Skipped
 from native.List use drop, length, take
 from std.List use List, map, ◌++◌
@@ -53,4 +54,22 @@ account-impl-Account-mark_keys_as_published = record {
       let first = now.args.self.old in
       (now.self.old.identity_secret ≡ first.identity_secret) × (now.self.old.signing_seed ≡ first.signing_seed)
       × (now.self.old.one_time ≡ map published (take now.at first.one_time) ++ drop now.at first.one_time);
+}
+
+abbrev pub saved-impl-Saved-for-Vec-T-write_to {𝓁} : (g : _) → saved-impl-Saved-for-Vec-T-write_to-given {𝓁, _} g
+saved-impl-Saved-for-Vec-T-write_to g = record {
+  loop-item = λ now.
+      now.bytes.old ++ saved_list g.T-Saved.saved now.item-iterator
+      ≡ now.args.bytes.old ++ saved_list g.T-Saved.saved now.self.now;
+}
+
+abbrev pub saved-impl-Saved-for-Vec-T-read {𝓁} : (g : _) → saved-impl-Saved-for-Vec-T-read-given {𝓁, _} g
+saved-impl-Saved-for-Vec-T-read g = record {
+  loop-rest = λ now.
+      (length now.rest.now ≤ length now.args.bytes.now)
+      × ((it : List g.T.Value) (rest : List ℕ) → WholeList g.T-Saved.Whole it
+          → now.args.bytes.now ≡ saved_list g.T-Saved.saved it ++ rest
+          → (left : List g.T.Value) × WholeList g.T-Saved.Whole left × (it ≡ now.items ++ left)
+            × (now.rest.now ≡ saved_list g.T-Saved.saved left ++ rest));
+  loop-rest-measure = λ now. length now.rest;
 }

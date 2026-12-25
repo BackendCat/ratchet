@@ -8,7 +8,7 @@ from Rattle.megolm.crate.needs use
     message-parts-returns-clause-complete-goal, message-parts-returns-clause-read-goal,
     message-parts-returns-then-not-eq-clause-complete-goal
 from Rattle.megolm.specs use AreParts, body
-from Rattle.megolm.specs.Lemmas.Lists use cut-front, cut-last, whole-again
+from Rattle.encoding.specs.Lemmas.Cuts use cut-last, whole-again
 from RattleGenerated.Prelude use Some, false, true
 from native.List use drop, length, length-append, lengths, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌

@@ -2,10 +2,13 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.olm.specs.Chains use last
+from Rattle.olm.specs.Receiving use IsFirst
 from native.List use
-    drop, drop-append, drop-append_of_le, drop-drop, drop-length, drop_of_length-le, length, length-append, length-drop
+    drop, drop-append, drop-append_of_le, drop-drop, drop-length, drop_of_length-le, get_elem?, get_elem?-eq-none, length, length-append,
+    length-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 -- Dropping the oldest item changes nothing while there are too many.
@@ -57,3 +60,21 @@ drop-too-few skip items item outside =
     let first : length (items ++ [ item ]) ≤ skip = omega only (whole, outside) in
     let second : length items ≤ skip = omega only outside in
     drop_of_length-le (items ++ [ item ]) first ∙ sym (drop_of_length-le items second)
+
+pub found-inside : {A : Type 0} (items : List A) (at : ℕ) (item : A) → get_elem? items at ≡ some item → at < length items
+found-inside items at item is =
+    let cases : (at < length items) ⊎ (length items ≤ at) = omega in
+    elim cases [ inl inside ↦ inside | inr outside ↦ absurd (some-not-none (sym is ∙ get_elem?-eq-none items outside)) ]
+  where
+    some-not-none : {A : Type 0} {x : A} → some x ≡ none → ⊥
+    some-not-none same = grind only same
+
+-- Only one place is the first with a key.
+pub first-is-one : {A Key : Type 0} (key_of : A → Key) (key : Key) (items : List A) (at at' : ℕ) (item item' : A)
+    → IsFirst key_of key items at item → IsFirst key_of key items at' item' → (at ≡ at') × (item ≡ item')
+first-is-one key_of key items at at' item item' (is, has, before) (is', has', before') =
+    let cases : (at < at') ⊎ (at' < at) ⊎ (at ≡ at') = omega in
+    elim cases [
+      | inl earlier ↦ absurd (before' at item earlier is has)
+      | inr (inl later) ↦ absurd (before at' item' later is' has')
+      | inr (inr same) ↦ (same, grind only (is, is', same)) ]

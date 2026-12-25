@@ -1,0 +1,103 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Received ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.olm.crate.needs use
+    received-impl-Received-decrypt-in_bounds-value-goal, received-impl-Received-decrypt-loop-chain-init-goal,
+    received-impl-Received-decrypt-loop-chain-preserved-goal, received-impl-Received-decrypt-remove-allowed-goal,
+    received-impl-Received-decrypt-returns-clause-read-goal, received-position-returns-clause-none-goal
+from Rattle.olm.specs use
+    Opens, TakesLate, TakesNext, after, last, letter_of, message_secret, missing, next_chain, skipped_index, waiting
+from Rattle.olm.specs.Lemmas.Chains use after-index, missing-length, missing-more
+from Rattle.olm.specs.Lemmas.Lists use drop-one-more, drop-too-few, found-inside, last-added
+from Rattle.olm.types use chain-Chain as Chain, received-Skipped as Skipped
+from RattleGenerated.Prelude use Ok, Some
+from native.List use drop, get_elem?, length, length-drop
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub received-position-returns-clause-none {𝓁} : received-position-returns-clause-none-goal {𝓁}
+received-position-returns-clause-none known none at item is =
+    let inside = found-inside known.args.skipped.now at item is in
+    known.loop-at.invariant at item (omega only (inside, known.loop-at-test.is, known.len.ensures.value)) is
+
+pub received-impl-Received-decrypt-in_bounds-value {𝓁} : received-impl-Received-decrypt-in_bounds-value-goal {𝓁}
+received-impl-Received-decrypt-in_bounds-value known =
+    let (item, (first, _, _)) = known.position-at.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let inside = found-inside known.deref.result.now known.in-Some.field-0 item first in
+    grind only (inside, known.deref.ensures.value, known.deref-then-index-index.ensures.value)
+
+pub received-impl-Received-decrypt-remove-allowed {𝓁} : received-impl-Received-decrypt-remove-allowed-goal {𝓁}
+received-impl-Received-decrypt-remove-allowed known outside =
+    let (item, (first, _, _)) = known.position-at.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let inside = found-inside known.deref.result.now known.in-Some.field-0 item first in
+    absurd (grind only (inside, outside, known.deref.ensures.value))
+
+pub received-impl-Received-decrypt-loop-chain-init {𝓁} : received-impl-Received-decrypt-loop-chain-init-goal {𝓁}
+unfolding after missing
+received-impl-Received-decrypt-loop-chain-init known =
+    let first = known.args.self.old.chain in
+    let gap = known.args.message.now.index - first.index in
+    let none : first.index - first.index ≡ 0 = omega in
+    let cut : drop (gap - 40) (missing first 0) ≡ [] = grind in
+    ( omega, known.if-index-index.is, ap (after first) (sym none)
+    , known.new-passed.ensures.value ∙ sym cut ∙ ap (λ n. drop (gap - 40) (missing first n)) (sym none) )
+
+pub received-impl-Received-decrypt-loop-chain-preserved {𝓁} : received-impl-Received-decrypt-loop-chain-preserved-goal {𝓁}
+unfolding after
+received-impl-Received-decrypt-loop-chain-preserved known =
+    let first = known.args.self.old.chain in
+    let now = known.loop-chain.chain in
+    let place = known.args.message.now.index in
+    let skip = (place - first.index) - 40 in
+    let count = now.index - first.index in
+    let (from, to, is_now, passed) = known.loop-chain.invariant in
+    let test = known.loop-chain-test.is in
+    let next = known.next-chain.ensures.value in
+    let step : known.next-chain.result.index ≡ now.index + 1 = ap (λ (c : Chain). c.index) next in
+    let more : suc count ≡ known.next-chain.result.index - first.index = omega only (step, from) in
+    let size = missing-length first count in
+    let one = waiting (after first count) in
+    let grown : known.if-index.passed ≡ drop skip (missing first count ++ [ one ]) =
+      elim known.if-index.branch [
+        | inl way ↦
+          let kept : skip ≤ length (missing first count) = omega only (way.if-index.is, from, test, size) in
+          way.passed-is ∙ way.push.ensures.value
+          ∙ ap₂ (λ l item. l ++ [ item ]) passed
+            (ap (λ secret. record { index = now.index; secret = secret }) way.secret.ensures.value ∙ ap waiting is_now)
+          ∙ sym (drop-one-more skip (missing first count) one kept)
+        | inr way ↦
+          let gone : length (missing first count) < skip = omega only (way.if-index.is, from, test, size) in
+          way.passed-is ∙ passed ∙ sym (drop-too-few skip (missing first count) one gone) ] in
+    ( omega only (step, from), omega only (step, test)
+    , next ∙ ap next_chain is_now ∙ ap (after first) more
+    , grown ∙ ap (drop skip) (sym (missing-more first count) ∙ ap (missing first) more) )
+
+pub received-impl-Received-decrypt-returns-clause-read {𝓁} : received-impl-Received-decrypt-returns-clause-read-goal {𝓁}
+received-impl-Received-decrypt-returns-clause-read known plain is =
+    let old = known.args.self.old in
+    let letter = letter_of known.args.message.now in
+    let first = old.chain in
+    let gap = letter.index - first.index in
+    let (from, to, is_now, passed) = known.loop-chain.invariant in
+    let there : known.loop-chain.chain.index ≡ letter.index = omega only (to, known.loop-chain-test.is) in
+    let count : known.loop-chain.chain.index - first.index ≡ gap = ap (λ n. n - first.index) there in
+    let chain : known.loop-chain.chain ≡ after first gap = is_now ∙ ap (after first) count in
+    let opens = (known.opened-plain-2.ensures.value plain).0 (cc only (is, known.in_ok-plain-2.is)) in
+    let skipped : known.loop-chain.passed ≡ last 40 (missing first gap) =
+      passed ∙ ap₂ (λ size n. drop (size - 40) (missing first n)) (sym (missing-length first gap)) count in
+    let added : known.borrow-extend_from_slice.new ≡ old.skipped ++ known.loop-chain.passed =
+      grind only (equal_appends known.extend_from_slice.ensures.value, known.deref-2.ensures.value) in
+    let kept : known.borrow-keep_last.new ≡ last 40 (old.skipped ++ missing first gap) =
+      known.keep_last.ensures.value ∙ ap (last 40) (added ∙ ap (λ l. old.skipped ++ l) skipped)
+      ∙ last-added 40 old.skipped (missing first gap) in
+    let low : letter.index < 2 ^ 32 = omega only known.ranges.message-index in
+    inr
+      ( known.if-index-index.is, known.if-index-gt2000.is, omega only (low, known.if-index-eq4294967295.is)
+      , subst (λ secret. Opens secret letter plain) (known.secret-2.ensures.value ∙ ap message_secret chain) opens
+      , known.end-self
+        ∙ ap₂ (λ c l. record { ratchet_key = old.ratchet_key; chain = c; skipped = l })
+          (known.next-chain-2.ensures.value ∙ ap next_chain chain) kept )

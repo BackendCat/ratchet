@@ -1,0 +1,22 @@
+-- Lists cut in two.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from native.List use drop, drop_left, length, length-append, take, take-append-drop, take_left
+from std.List use List, ◌++◌
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+
+pub cut-last : (all front back : List ℕ) (count : ℕ) → all ≡ front ++ back → length back ≡ count
+    → (take (length all - count) all ≡ front) × (drop (length all - count) all ≡ back)
+cut-last all front back count is size =
+    let place : length all - count ≡ length front =
+      let whole = ap length is ∙ length-append front back in omega only (whole, size) in
+    (ap₂ take place is ∙ take_left front back, ap₂ drop place is ∙ drop_left front back)
+
+pub cut-front : (all front back : List ℕ) (count : ℕ) → all ≡ front ++ back → length front ≡ count
+    → (take count all ≡ front) × (drop count all ≡ back)
+cut-front all front back count is size =
+    (ap₂ take (sym size) is ∙ take_left front back, ap₂ drop (sym size) is ∙ drop_left front back)
+
+pub whole-again : (all front back : List ℕ) (place : ℕ) → front ≡ take place all → back ≡ drop place all → all ≡ front ++ back
+whole-again all front back place is_front is_back =
+    sym (take-append-drop place all) ∙ ap₂ (λ a b. a ++ b) (sym is_front) (sym is_back)

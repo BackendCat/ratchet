@@ -1,0 +1,168 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Message ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.encoding.specs.Fields use field, number
+from Rattle.encoding.specs.Lemmas.Cuts use cut-last, whole-again
+from Rattle.olm.crate.needs use
+    message-first_parts-returns-clause-complete-goal, message-parts-returns-clause-complete-goal,
+    message-parts-returns-clause-read-goal, message-parts-returns-then-not-eq-clause-complete-goal
+from Rattle.olm.specs use IsLetter, Letter, body, body_of, first_message, letter_of, written
+from Rattle.olm.types use message-Beginning as Beginning, message-Parts as Parts
+from RattleGenerated.Prelude use Some, false, true
+from native.List use drop, get_elem?, get_elem?-eq-get_or, get_or, length, lengths, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+letters : (a b c d a' b' c' d' : _) → a ≡ a' → b ≡ b' → c ≡ c' → d ≡ d'
+    → Path Letter (record { ratchet_key = a; index = b; text = c; code = d })
+        (record { ratchet_key = a'; index = b'; text = c'; code = d' })
+letters a b c d a' b' c' d' same_a same_b same_c same_d i =
+    record { ratchet_key = same_a i; index = same_b i; text = same_c i; code = same_d i }
+
+-- What the message was cut into, if it is one.
+abbrev cut : (letter : Letter) (front code_there fields : List ℕ) → Type 0
+cut letter front code_there fields =
+    (code_there ≡ letter.code) × (front ≡ body_of letter)
+    × (fields ≡ field 0x0a letter.ratchet_key ++ (0x10 ∷ (number letter.index ++ (field 0x22 letter.text ++ []))))
+
+is-cut : (message front code_there fields : List ℕ) (first : ℕ) (letter : Letter)
+    → length letter.code ≡ 8 → message ≡ written letter
+    → front ≡ take (length message - 8) message → code_there ≡ drop (length message - 8) message → front ≡ first ∷ fields
+    → cut letter front code_there fields
+is-cut message front code_there fields first letter size is is_front is_code parted =
+    let outer = cut-last message (body_of letter) letter.code 8 is size in
+    let whole : front ≡ body_of letter = is_front ∙ outer.0 in
+    let key = field 0x0a letter.ratchet_key in
+    let index = number letter.index in
+    let text = field 0x22 letter.text in
+    ( is_code ∙ outer.1, whole
+    , ap (drop 1) (sym parted ∙ whole) ∙ append_assoc (key ++ [ 0x10 ]) index text ∙ append_assoc key [ 0x10 ] (index ++ text)
+      ∙ ap (λ l. key ++ (0x10 ∷ (index ++ l))) (sym (append-nil text)) )
+
+pub message-parts-returns-clause-read {𝓁} : message-parts-returns-clause-read-goal {𝓁}
+message-parts-returns-clause-read known it found =
+    let message = known.args.message.now in
+    let (front, code) = known.in_ok-body.field-0 in
+    let (_, is_front, is_code) : (8 ≤ length message) × (front.now ≡ take (length message - 8) message)
+        × (code.now ≡ drop (length message - 8) message) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let same : known.as_slice.result.now ≡ front.now =
+      same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is) in
+    let is_body : front.now ≡ body known.in_ok-ratchet_key.field-0.now known.read_number-index.result.0
+        known.read_field-text.result.0.now =
+      sym same ∙ known.as_slice.ensures.value ∙ known.body.ensures.value in
+    let size_key : length known.in_ok-ratchet_key.field-0.now ≡ 32 =
+      grind only (known.as_array-ratchet_key.ensures.value, known.in_ok-ratchet_key.is) in
+    let size_code : length code.now ≡ 8 = grind only (is_code, lengths, known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    subst (λ (it : Parts). IsLetter (letter_of it) × (message ≡ written (letter_of it)) × (it.body.now ≡ body_of (letter_of it)))
+      (cc found)
+      ( (size_key, omega only known.if-index.is, size_code)
+      , whole-again message front.now code.now (length message - 8) is_front is_code ∙ ap (λ l. l ++ code.now) is_body
+      , is_body )
+
+pub message-parts-returns-clause-complete {𝓁} : message-parts-returns-clause-complete-goal {𝓁}
+message-parts-returns-clause-complete known letter (size_key, low, size_code) is =
+    let message = known.args.message.now in
+    let (front, code) = known.in_ok-body.field-0 in
+    let (_, is_front, is_code) : (8 ≤ length message) × (front.now ≡ take (length message - 8) message)
+        × (code.now ≡ drop (length message - 8) message) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let (first, fields) = known.in_ok-fields.field-0 in
+    let parted : front.now ≡ first.now ∷ fields.now =
+      grind only (known.split_first-fields.ensures.value, known.in_ok-fields.is) in
+    let (same_code, _, fields_are) = is-cut message front.now code.now fields.now first.now letter size_code is is_front is_code parted in
+    let (same_key, rest) = known.read_field-ratchet_key.ensures.value 0x0a letter.ratchet_key _ omega fields_are in
+    let (tag, after) = known.in_ok-rest.field-0 in
+    let after_tag : known.read_field-ratchet_key.result.1.now ≡ tag.now ∷ after.now =
+      grind only (known.split_first-rest.ensures.value, known.in_ok-rest.is) in
+    let (same_index, last) =
+      known.read_number-index.ensures.value letter.index _ omega (ap (drop 1) (sym after_tag ∙ rest)) in
+    let short : length letter.text < 2 ^ 64 = grind lengths in
+    let (same_text, _) = known.read_field-text.ensures.value 0x22 letter.text [] short last in
+    let is_key : known.in_ok-ratchet_key.field-0.now ≡ known.read_field-ratchet_key.result.0.now =
+      grind only (known.as_array-ratchet_key.ensures.value, known.in_ok-ratchet_key.is) in
+    (_, refl, letters _ _ _ _ _ _ _ _ (is_key ∙ same_key) same_index same_text same_code)
+
+pub message-parts-returns-then-not-eq-clause-complete {𝓁} : message-parts-returns-then-not-eq-clause-complete-goal {𝓁}
+message-parts-returns-then-not-eq-clause-complete known letter (size_key, low, size_code) is =
+    let message = known.args.message.now in
+    let (front, code) = known.in_ok-body.field-0 in
+    let (_, is_front, is_code) : (8 ≤ length message) × (front.now ≡ take (length message - 8) message)
+        × (code.now ≡ drop (length message - 8) message) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let (first, fields) = known.in_ok-fields.field-0 in
+    let parted : front.now ≡ first.now ∷ fields.now =
+      grind only (known.split_first-fields.ensures.value, known.in_ok-fields.is) in
+    let (_, front_is, fields_are) = is-cut message front.now code.now fields.now first.now letter size_code is is_front is_code parted in
+    let (same_key, rest) = known.read_field-ratchet_key.ensures.value 0x0a letter.ratchet_key _ omega fields_are in
+    let (tag, after) = known.in_ok-rest.field-0 in
+    let after_tag : known.read_field-ratchet_key.result.1.now ≡ tag.now ∷ after.now =
+      grind only (known.split_first-rest.ensures.value, known.in_ok-rest.is) in
+    let (same_index, last) =
+      known.read_number-index.ensures.value letter.index _ omega (ap (drop 1) (sym after_tag ∙ rest)) in
+    let short : length letter.text < 2 ^ 64 = grind lengths in
+    let (same_text, _) = known.read_field-text.ensures.value 0x22 letter.text [] short last in
+    let is_key : known.in_ok-ratchet_key.field-0.now ≡ known.read_field-ratchet_key.result.0.now =
+      grind only (known.as_array-ratchet_key.ensures.value, known.in_ok-ratchet_key.is) in
+    elim known.after-if-index-2.branch [
+      | inl way ↦ absurd (omega only (way.if-index.is, same_index, low))
+      | inr way ↦
+          let written_again : way.as_slice.result.now ≡ front.now =
+            way.as_slice.ensures.value ∙ way.body.ensures.value ∙ ap (λ k. body k _ _) (is_key ∙ same_key)
+            ∙ ap₂ (body letter.ratchet_key) same_index same_text ∙ sym front_is in
+          let yes : way.eq.result ≡ true =
+            way.eq.ensures.value
+            ∙ ap (λ l. list_eq _ l front.now) written_again
+            ∙ list_eq_itself _ front.now (λ b. grind) in
+          absurd (cc (sym yes ∙ way.if-not-eq.is)) ]
+
+beginnings : (a b c a' b' c' : List ℕ) → a ≡ a' → b ≡ b' → c ≡ c'
+    → Path Beginning (record { identity = a; base = b; one_time = c }) (record { identity = a'; base = b'; one_time = c' })
+beginnings a b c a' b' c' same_a same_b same_c i = record { identity = same_a i; base = same_b i; one_time = same_c i }
+
+-- The fields of a first message, one after the other.
+nested : (a b c d : List ℕ) → ((([ 3 ] ++ a) ++ b) ++ c) ++ d ≡ 3 ∷ (a ++ (b ++ (c ++ (d ++ []))))
+nested a b c d =
+    append_assoc ((3 ∷ a) ++ b) c d ∙ append_assoc (3 ∷ a) b (c ++ d)
+    ∙ ap (λ l. 3 ∷ (a ++ (b ++ (c ++ l)))) (sym (append-nil d))
+
+pub message-first_parts-returns-clause-complete {𝓁} : message-first_parts-returns-clause-complete-goal {𝓁}
+message-first_parts-returns-clause-complete known beginning later (size_identity, size_base, size_one_time, clear) is =
+    let message = known.args.message.now in
+    let (first, fields) = known.in_ok-fields.field-0 in
+    let parted : message ≡ first.now ∷ fields.now =
+      grind only (known.split_first-fields.ensures.value, known.in_ok-fields.is) in
+    let fields_are = ap (drop 1) (sym parted ∙ is ∙ nested (field 0x0a beginning.one_time) (field 0x12 beginning.base)
+      (field 0x1a beginning.identity) (field 0x22 later)) in
+    let (same_one_time, second) = known.read_field-one_time.ensures.value 0x0a beginning.one_time _ omega fields_are in
+    let (same_base, third) = known.read_field-base.ensures.value 0x12 beginning.base _ omega second in
+    let (same_identity, fourth) = known.read_field-identity.ensures.value 0x1a beginning.identity _ omega third in
+    let short : length later < 2 ^ 64 = grind lengths in
+    let (same_later, _) = known.read_field-later.ensures.value 0x22 later [] short fourth in
+    let is_identity : known.in_ok-as_array.field-0.now ≡ beginning.identity =
+      grind only (known.as_array.ensures.value, known.in_ok-as_array.is, same_identity) in
+    let is_base : known.in_ok-as_array-2.field-0.now ≡ beginning.base =
+      grind only (known.as_array-2.ensures.value, known.in_ok-as_array-2.is, same_base) in
+    let is_one_time : known.in_ok-as_array-3.field-0.now ≡ beginning.one_time =
+      grind only (known.as_array-3.ensures.value, known.in_ok-as_array-3.is, same_one_time) in
+    let same = beginnings _ _ _ _ _ _ is_identity is_base is_one_time in
+    let top : known.element-beginning-base.value ≡ get_or beginning.base 31 0 =
+      grind only (known.element-beginning-base.is, is_base, get_elem?-eq-get_or beginning.base 0 {n = 31} omega) in
+    elim known.after-if-base-lt128.branch [
+      | inl way ↦ (_, way.value-is, same, same_later)
+      | inr way ↦
+        elim way.not-then-base-lt128.branch [
+          | inl over ↦ absurd (omega only (over.if-base-lt128.is, top, clear))
+          | inr differs ↦
+            let written_again : differs.as_slice.result.now ≡ message =
+              differs.as_slice.ensures.value ∙ differs.first_message.ensures.value
+              ∙ ap₂ first_message same same_later ∙ sym is in
+            let yes : differs.eq.result ≡ true =
+              differs.eq.ensures.value
+              ∙ ap (λ l. list_eq _ l message) written_again
+              ∙ list_eq_itself _ message (λ b. grind) in
+            absurd (cc (sym yes ∙ differs.if-eq.is)) ] ]

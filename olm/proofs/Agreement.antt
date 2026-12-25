@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Agreement ⦃this_target : ThisTarget⦄ where
+from Rattle.olm.crate.needs use agreement-agreed-returns-goal
+from Rattle.olm.specs use agreed, is_zero
+from Rattle.olm.specs.Lemmas.Agreement use zero-is-zeros, zeros-are-zero
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from RattleGenerated.Prelude use None, Some, false, true
+from native.List use length, replicate
+from std.Bool use Bool, cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub agreement-agreed-returns {𝓁} : agreement-agreed-returns-goal {𝓁}
+agreement-agreed-returns known =
+    let theirs = rfc.x25519 known.args.secret.now known.args.theirs.now in
+    let shared : known.borrow-ecdh.new ≡ theirs = known.ecdh.ensures.as_written in
+    let size : length theirs ≡ 32 = sym (ap length shared) ∙ known.ranges-returned-shared.shared-length in
+    elim known.if-ecdh.branch [
+      | inl way ↦
+        let other : is_zero theirs ≡ false =
+          let cases : (is_zero theirs ≡ true) ⊎ (is_zero theirs ≡ false) = grind in
+          elim cases [
+            | inl is_zero_there ↦
+              let zero = shared ∙ zero-is-zeros theirs is_zero_there ∙ ap (λ n. replicate n 0) size in
+              absurd (grind only (known.ecdh.ensures.zero.1 zero, way.if-ecdh.is))
+            | inr other ↦ other ] in
+        way.value-is ∙ ap Some shared ∙ sym (ap (λ b. cond b None (Some theirs)) other)
+      | inr way ↦
+        let zero : is_zero theirs ≡ true =
+          ap is_zero (sym shared ∙ known.ecdh.ensures.zero.0 way.if-ecdh.is) ∙ zeros-are-zero 32 in
+        way.value-is ∙ sym (ap (λ b. cond b None (Some theirs)) zero) ]

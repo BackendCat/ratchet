@@ -8,7 +8,8 @@ from Rattle.megolm.crate.needs use
     shared-read-returns-goal, shared-read-returns-then-bytes-version-goal, shared-read_exported-returns-in_err-as_array-goal,
     shared-read_signed-returns-goal, shared-read_signed-returns-in_err-as_array-goal, shared-shared-returns-goal
 from Rattle.megolm.specs use IsSessionKey, IsWhole, flat, session, shared
-from Rattle.megolm.specs.Lemmas.Lists use cut-last, joined, middle, put, same-index, whole-again
+from Rattle.encoding.specs.Lemmas.Cuts use cut-last, whole-again
+from Rattle.megolm.specs.Lemmas.Lists use joined, middle, put, same-index
 from Rattle.megolm.specs.Lemmas.Ratchet use flat-length, same-parts
 from Rattle.megolm.types use ratchet-Ratchet as Ratchet
 from RattleGenerated.Prelude use None, Some, false, true

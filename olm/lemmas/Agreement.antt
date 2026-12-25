@@ -1,0 +1,19 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.olm.specs.Agreement use is_zero
+from native.List use length, replicate
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
+
+pub zeros-are-zero : (count : ℕ) → is_zero (replicate count 0) ≡ true
+unfolding replicate
+zeros-are-zero zero = refl
+zeros-are-zero (suc count) = zeros-are-zero count
+
+pub zero-is-zeros : (bytes : List ℕ) → is_zero bytes ≡ true → bytes ≡ replicate (length bytes) 0
+unfolding replicate
+zero-is-zeros [] _ = refl
+zero-is-zeros (byte ∷ rest) all =
+    let first : byte ≡ 0 = grind only all in
+    let others : is_zero rest ≡ true = grind only all in
+    ap₂ (λ b l. b ∷ l) first (zero-is-zeros rest others)

@@ -1,0 +1,19 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.olm.specs.Accounts use published
+from Rattle.olm.types use account-OneTimeKey as OneTimeKey
+from native.List use drop, get_elem?, set, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The first `at` keys are marked.
+abbrev pub marked : (at : ℕ) (keys : List OneTimeKey) → List OneTimeKey
+marked at keys = map published (take at keys) ++ drop at keys
+
+pub mark-next : (at : ℕ) (keys : List OneTimeKey) (key : OneTimeKey) → get_elem? (marked at keys) at ≡ some key
+    → set (marked at keys) at (published key) ≡ marked (suc at) keys
+mark-next zero [] key is = absurd (grind only is)
+mark-next (suc at) [] key is = absurd (grind only is)
+mark-next zero (first ∷ rest) key is =
+    let same : key ≡ first = grind only is in ap (λ k. published k ∷ rest) same
+mark-next (suc at) (first ∷ rest) key is = ap (λ l. published first ∷ l) (mark-next at rest key is)

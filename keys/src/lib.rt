@@ -3,7 +3,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-use aes::{aes256_cbc_decrypt, aes256_cbc_encrypt};
+use aes_cbc::{aes256_cbc_decrypt, aes256_cbc_encrypt};
 use kdf::hmac_sha256;
 
 /// `count` bytes by HKDF with SHA-256, RFC 5869.

@@ -1,6 +1,6 @@
 //! The bytes of messages. One of the first messages of a session holds a later one and the keys that begin the session.
 
-use encoding::{push_field, push_number, read_field, read_number};
+use matrix_encoding::{push_field, push_number, read_field, read_number};
 use sha256::sha256;
 
 const VERSION: u8 = 3;

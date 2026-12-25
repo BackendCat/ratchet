@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.matrix_encoding.crate.given use base64-parsed-given, base64-to_base64-given, fields-push_number-given
+from Rattle.matrix_encoding.specs use AreBytes, number, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use Rest
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub base64-to_base64 {𝓁} : base64-to_base64-given {𝓁, _}
+base64-to_base64 = record {
+  loop-rest = λ now. now.text ++ to_base64 now.rest.now ≡ to_base64 now.args.bytes.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub base64-parsed {𝓁} : base64-parsed-given {𝓁, _}
+base64-parsed = record {
+  loop-rest = λ now.
+      (bytes : List ℕ)
+      → AreBytes bytes
+      → now.args.text.now ≡ to_base64 bytes
+      → Rest bytes now.bytes now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub fields-push_number {𝓁} : fields-push_number-given {𝓁, _}
+fields-push_number = record {
+  loop-rest = λ now. now.bytes.old ++ number now.rest ≡ now.args.bytes.old ++ number now.args.number;
+  loop-rest-measure = λ now. now.rest;
+}
+
+abbrev pub fields-read_groups-size : {Bytes : Type 0} → Bytes → ℕ → ℕ
+fields-read_groups-size _ most = most

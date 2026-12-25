@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.encoding.specs.Lemmas.Cuts use cut-front
+from Rattle.matrix_encoding.specs.Lemmas.Cuts use cut-front
 from Rattle.olm.crate.needs use
     saved-impl-Account-restore-returns-goal, saved-impl-Account-save-returns-clause-whole-goal,
     saved-impl-Saved-for-Vec-T-read-loop-rest-preserved-goal, saved-impl-Saved-for-Vec-T-read-returns-goal,

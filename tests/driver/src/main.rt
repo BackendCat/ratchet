@@ -2,7 +2,7 @@
 //! with another implementation. For tests only: it panics at input that it does not know. Bytes are written in hexadecimal,
 //! with `-` for none. Accounts and sessions are kept, and named by the number of those of their kind before them.
 
-use encoding::{from_base64, to_base64};
+use matrix_encoding::{from_base64, to_base64};
 use megolm::{GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Session};
 use std::io;
@@ -29,9 +29,9 @@ fn main() -> u8 {
 #[unconfined]
 fn answer(kept: &mut Kept, words: &[&str]) -> String {
     let result = match (words[0], &words[1..]) {
-        ("sha512", [message]) => sha512::sha512(&bytes(message)).to_vec(),
+        ("sha512", [message]) => sha2_512::sha512(&bytes(message)).to_vec(),
         ("encrypt_cbc", [key, iv, plain]) => {
-            aes::aes256_cbc_encrypt(&fixed::<32>(key), &fixed::<16>(iv), &bytes(plain))
+            aes_cbc::aes256_cbc_encrypt(&fixed::<32>(key), &fixed::<16>(iv), &bytes(plain))
         }
         ("hkdf", [salt, secret, info, count]) => {
             keys::hkdf(&bytes(salt), &bytes(secret), &bytes(info), number(count) as usize)

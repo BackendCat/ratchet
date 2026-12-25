@@ -1,0 +1,75 @@
+-- Padding can be told from the text in front of it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front
+from Rattle.matrix_encoding.specs.Base64 use AreBytes, HasNoSign, IsPadded, padding, symbol, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil, to_base64-one, to_base64-two
+from native.Bool use eqb
+from native.List use elements, get_elem?, length, length-append, lengths
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no-sign : (value : ℕ) → value < 64 → symbol value ≢ 61
+no-sign value small = grind
+
+with-symbol : (value : ℕ) (rest : List ℕ) → value < 64 → HasNoSign rest → HasNoSign (symbol value ∷ rest)
+with-symbol value rest small none zero it is = λ sign. no-sign value small (grind only (is, sign))
+with-symbol value rest small none (suc i) it is = none i it is
+
+nothing : HasNoSign []
+nothing i it is = absurd (grind only is)
+
+pub base64-no-sign : (bytes : List ℕ) → AreBytes bytes → HasNoSign (to_base64 bytes)
+base64-no-sign [] all = subst HasNoSign (sym to_base64-nil) nothing
+base64-no-sign (a ∷ []) all =
+    let small = all 0 a refl in
+    subst HasNoSign (sym (to_base64-one a))
+      (with-symbol (a / 4) [ symbol (a % 4 * 16) ] omega (with-symbol (a % 4 * 16) [] omega nothing))
+base64-no-sign (a ∷ b ∷ []) all =
+    let small = all 0 a refl in
+    let small' = all 1 b refl in
+    let last : HasNoSign [ symbol (b % 16 * 4) ] = with-symbol (b % 16 * 4) [] omega nothing in
+    subst HasNoSign (sym (to_base64-two a b))
+      (with-symbol (a / 4) (symbol (a % 4 * 16 + b / 16) ∷ [ symbol (b % 16 * 4) ]) omega
+        (with-symbol (a % 4 * 16 + b / 16) [ symbol (b % 16 * 4) ] omega last))
+base64-no-sign (a ∷ b ∷ c ∷ rest) all =
+    let small = all 0 a refl in
+    let small' = all 1 b refl in
+    let small'' = all 2 c refl in
+    let after : HasNoSign (to_base64 rest) = base64-no-sign rest (λ i. all (suc (suc (suc i)))) in
+    let four : HasNoSign (symbol (c % 64) ∷ to_base64 rest) = with-symbol (c % 64) (to_base64 rest) omega after in
+    let three : HasNoSign (symbol (b % 16 * 4 + c / 64) ∷ symbol (c % 64) ∷ to_base64 rest) =
+      with-symbol (b % 16 * 4 + c / 64) (symbol (c % 64) ∷ to_base64 rest) omega four in
+    subst HasNoSign (sym (to_base64-group a b c rest))
+      (with-symbol (a / 4) (symbol (a % 4 * 16 + b / 16) ∷ symbol (b % 16 * 4 + c / 64) ∷ symbol (c % 64) ∷ to_base64 rest) omega
+        (with-symbol (a % 4 * 16 + b / 16) (symbol (b % 16 * 4 + c / 64) ∷ symbol (c % 64) ∷ to_base64 rest) omega three))
+
+-- No `=` stands this far from the end.
+abbrev pub NoSignAt : (text : List ℕ) (back : ℕ) → Type 0
+NoSignAt text back = (it : ℕ) → back ≤ length text → get_elem? text (length text - back) ≡ some it → it ≢ 61
+
+-- What the end of a text says about its padding.
+abbrev pub Ways : (plain text : List ℕ) → Type 0
+Ways plain text =
+    (text ≡ plain) × NoSignAt text 1
+    ⊎ (text ≡ plain ++ [ 61 ]) × NoSignAt text 2
+    ⊎ (text ≡ plain ++ [ 61, 61 ])
+
+pub ways : (plain text : List ℕ) → HasNoSign plain → IsPadded plain text → Ways plain text
+ways plain text none (inl is) = inl (is, λ it inside there. none _ it (ap (λ l. get_elem? l (length text - 1)) (sym is) ∙ there))
+ways plain text none (inr is) = by (eqb (length plain % 4) 2) (eqb (length plain % 4) 3) is
+  where
+    by : (two three : Bool) → text ≡ plain ++ cond two [ 61, 61 ] (cond three [ 61 ] []) → Ways plain text
+    by true three is = inr (inr is)
+    by false false is =
+        let is = is ∙ append-nil plain in
+        inl (is, λ it inside there. none _ it (ap (λ l. get_elem? l (length text - 1)) (sym is) ∙ there))
+    by false true is =
+        let size : length text ≡ length plain + 1 = ap length is ∙ length-append plain [ 61 ] in
+        inr (inl (is, λ it inside there.
+          let place : length text - 2 < length plain = omega only (size, inside) in
+          none (length text - 2) it
+            (sym (at_front plain [ 61 ] (length text - 2) place) ∙ ap (λ l. get_elem? l (length text - 2)) (sym is) ∙ there)))

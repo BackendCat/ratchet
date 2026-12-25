@@ -4,7 +4,7 @@
 
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 pub from Rattle.rfc7748.specs.Rfc7748 use nat_from_bytes_le as number, nat_to_bytes_le as bytes_in
-from Rattle.sha512.specs use sha512
+from Rattle.sha2_512.specs use sha512
 from native.Bool use eqb, ltb
 from native.List use drop, get_or, set, take
 from std.Bool use Bool, cond, false, ◌&&◌

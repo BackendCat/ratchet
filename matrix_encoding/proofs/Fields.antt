@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.matrix_encoding.crate.needs use
+    fields-push_number-loop-rest-preserved-goal, fields-push_number-returns-goal, fields-read_field-returns-goal,
+    fields-read_groups-returns-goal, fields-read_groups-returns-then-byte-lt128-goal
+from Rattle.matrix_encoding.specs use groups, number
+from Rattle.matrix_encoding.specs.Lemmas.Fields use last-group, next-group, read-last, read-more, read-nothing
+from native.List use drop, drop_left, length, length-append, take, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub fields-push_number-loop-rest-preserved {𝓁} : fields-push_number-loop-rest-preserved-goal {𝓁}
+fields-push_number-loop-rest-preserved known =
+    let n = known.loop-rest.rest in
+    let bytes = known.loop-rest.bytes in
+    ap₂ (λ l m. l ++ number m) known.push.ensures.value known.rest.is
+    ∙ append_assoc bytes [ 128 + n % 128 ] (number (n / 128))
+    ∙ ap (λ l. bytes ++ l) (sym (next-group n known.loop-rest-test.is known.ranges-loop-rest.rest))
+    ∙ known.loop-rest.invariant
+
+pub fields-push_number-returns {𝓁} : fields-push_number-returns-goal {𝓁}
+fields-push_number-returns known =
+    known.push-2.ensures.value
+    ∙ ap (λ l. known.loop-rest.bytes ++ l) (sym (last-group 9 known.loop-rest.rest known.loop-rest-test.is))
+    ∙ known.loop-rest.invariant
+
+pub fields-read_groups-returns-then-byte-lt128 {𝓁} : fields-read_groups-returns-then-byte-lt128-goal {𝓁}
+fields-read_groups-returns-then-byte-lt128 known n rest _ _ is =
+    let (first, behind) = known.in-Some.field-0 in
+    let front : known.args.bytes.now ≡ first.now ∷ behind.now = grind only (known.split_first.ensures.value, known.in-Some.is) in
+    read-last known.args.most n first.now behind.now rest known.if-most-gt0.is known.if-byte-lt128.is (sym front ∙ is)
+
+pub fields-read_groups-returns {𝓁} : fields-read_groups-returns-goal {𝓁}
+fields-read_groups-returns known n rest fits few is =
+    elim known.after-match-split_first.branch [
+      | inl way ↦
+          let (first, behind) = way.in-Some.field-0 in
+          let front : known.args.bytes.now ≡ first.now ∷ behind.now = grind only (known.split_first.ensures.value, way.in-Some.is) in
+          let (low, high_fits, behind_is) =
+            read-more known.args.most n first.now behind.now rest way.if-most-gt0.is way.if-byte-lt128.is few (sym front ∙ is) in
+          let (high, after) = way.read_groups-high.ensures.value (n / 128) rest omega high_fits behind_is in
+          let shifted : way.wrapping_mul.result ≡ 128 * (n / 128) = omega only (way.wrapping_mul.ensures.value, high, fits) in
+          let whole : way.wrapping_add.result ≡ n = omega only (way.wrapping_add.ensures.value, shifted, low, fits) in
+          (ap (λ it. it.0) way.value-is ∙ whole, ap (λ it. it.1.now) way.value-is ∙ after)
+      | inr way ↦
+          let stop : (known.args.bytes.now ≡ []) ⊎ (known.args.most ≤ 0) =
+            elim way.not-in-Some.branch [
+              | inl none ↦ inl (grind only (known.split_first.ensures.value, none.in-None.is))
+              | inr none ↦ inr none.if-most-gt0.is ] in
+          let (zero, all) = read-nothing known.args.most n known.args.bytes.now rest few is stop in
+          (ap (λ it. it.0) way.value-is ∙ zero, ap (λ it. it.1.now) way.value-is ∙ all) ]
+
+pub fields-read_field-returns {𝓁} : fields-read_field-returns-goal {𝓁}
+fields-read_field-returns known tag content rest fits is =
+    let (first, behind) = known.in-Some.field-0 in
+    let front : known.args.bytes.now ≡ first.now ∷ behind.now = grind only (known.split_first-after_tag.ensures.value, known.in-Some.is) in
+    let behind_is : behind.now ≡ number (length content) ++ (content ++ rest) =
+        let same : first.now ∷ behind.now ≡ tag ∷ (number (length content) ++ (content ++ rest)) =
+            sym front ∙ is ∙ ap (λ l. tag ∷ l) (append_assoc (number (length content)) content rest) in
+        cc same in
+    let (count, after) = known.read_number-count.ensures.value (length content) (content ++ rest) fits behind_is in
+    let size : length known.read_number-count.result.1.now ≡ length content + length rest =
+        ap length after ∙ length-append content rest in
+    let middle : known.if-count-len.count ≡ length content =
+        elim known.if-count-len.branch [
+          | inl way ↦ way.count-is ∙ way.count.is ∙ count
+          | inr way ↦ omega only (way.count-is, way.len-count.ensures.value, way.if-count-len.is, known.len.ensures.value, count, size) ] in
+    ( known.split_at.ensures.front ∙ ap₂ take middle after ∙ take_left content rest
+    , known.split_at.ensures.rest ∙ ap₂ drop middle after ∙ drop_left content rest )

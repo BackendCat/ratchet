@@ -1,6 +1,6 @@
 //! The bytes of a message: the version, the index, the encrypted text, the authentication code and the signature.
 
-use encoding::{push_field, push_number, read_field, read_number};
+use matrix_encoding::{push_field, push_number, read_field, read_number};
 
 const VERSION: u8 = 3;
 

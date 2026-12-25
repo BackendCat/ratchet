@@ -1,7 +1,7 @@
 -- The bytes of messages: section "Message Format" of the description.
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
-from Rattle.encoding.specs.Fields use field, number
+from Rattle.matrix_encoding.specs.Fields use field, number
 from Rattle.olm.types use message-Beginning as Beginning, message-Parts as Parts
 from Rattle.sha256.specs use sha256
 from native.List use get_or, length

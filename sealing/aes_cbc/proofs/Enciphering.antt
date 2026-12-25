@@ -1,0 +1,125 @@
+-- One block after the other, and the padding in the last one.
+from RattleGenerated.Prelude use ThisTarget
+mod Enciphering ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes_cbc.crate.invariants use at
+from Rattle.aes_cbc.crate.needs use
+    enciphering-aes256_cbc_encrypt-loop-rest-init-goal, enciphering-aes256_cbc_encrypt-loop-rest-preserved-goal,
+    enciphering-aes256_cbc_encrypt-returns-goal, enciphering-next_block-loop-i-preserved-goal,
+    enciphering-next_block-returns-goal
+from Rattle.aes_cbc.specs.Aes128 use after_rounds
+from Rattle.aes_cbc.specs.Chaining use cbc, chained, padding
+from Rattle.aes_cbc.specs.Counter use xor
+from Rattle.aes_cbc.specs.Lemmas.Chained use chained-next, chained-none
+from Rattle.aes_cbc.specs.Lemmas.Filled use filled-next, filled-zip
+from Rattle.aes_cbc.specs.Lemmas.Schedule use at_place, cipher-is
+from Rattle.aes_cbc.specs.State use part
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.fips197_aes.specs.Aes use cipher, expanded
+from native.List use drop, drop-replicate, elements, get_or, length, lengths, replicate, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub enciphering-next_block-loop-i-preserved {𝓁} : enciphering-next_block-loop-i-preserved-goal {𝓁}
+enciphering-next_block-loop-i-preserved known =
+    filled-next known.loop-i.i _
+      (λ i. bit_xor (at known.args.block.now i) (at known.args.previous.now i)) known.loop-i.blocks _
+      grind grind
+      (rw (at_place known.args.block.now _ _ 0 known.element-block.is,
+          at_place known.args.previous.now _ _ 0 known.element-previous.is)
+        refl)
+      known.loop-i.invariant
+
+pub enciphering-next_block-returns {𝓁} : enciphering-next_block-returns-goal {𝓁}
+enciphering-next_block-returns known schedule fit =
+    let blocks = known.loop-i.blocks in
+    let size : length (take 16 blocks) ≡ 16 = grind lengths in
+    let front : take 16 blocks ≡ xor known.args.block.now known.args.previous.now =
+      filled-zip bit_xor known.args.block.now known.args.previous.now (take 16 blocks) grind grind λ i inside.
+        let low : i < 16 = omega only (inside, size) in
+        let all : i < known.loop-i.i = omega (low, known.loop-i-test.is) in
+        let same : get_or (take 16 blocks) i 0 ≡ get_or blocks i 0 = grind elements in
+        same ∙ known.loop-i.invariant i all in
+    known.copy_from_slice.ensures.value
+    ∙ known.index.ensures.value
+    ∙ known.encrypt_four-encrypted.ensures.value schedule fit 0 omega
+    ∙ ap (λ n. after_rounds (n - 1) schedule (part blocks 0)) known.ranges.keys-length
+    ∙ ap (after_rounds 14 schedule) front
+
+pub enciphering-aes256_cbc_encrypt-loop-rest-init {𝓁} : enciphering-aes256_cbc_encrypt-loop-rest-init-goal {𝓁}
+enciphering-aes256_cbc_encrypt-loop-rest-init known =
+    let none : known.with_capacity-text.result ≡ [] = known.with_capacity-text.ensures.value in
+    rw none (refl, refl)
+
+pub enciphering-aes256_cbc_encrypt-loop-rest-preserved {𝓁} : enciphering-aes256_cbc_encrypt-loop-rest-preserved-goal {𝓁}
+enciphering-aes256_cbc_encrypt-loop-rest-preserved known =
+    let key = known.args.key.now in
+    let plain = known.args.plain.now in
+    let end = padding (length plain) in
+    let text = known.loop-rest.text in
+    let previous = known.loop-rest.previous in
+    let rest = known.loop-rest.rest.now in
+    let block = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let encrypted = known.next_block-previous.result in
+    let (same_part, so_far) = known.loop-rest.invariant in
+    let enough : 16 ≤ length rest = grind in
+    let block_is : block ≡ take 16 rest = grind in
+    let after_is : after ≡ drop 16 rest = grind in
+    let whole : length block ≡ 16 = grind lengths in
+    let shorter : length after + 16 ≡ length rest = grind lengths in
+    let rest_is : rest ≡ block ++ after = sym (ap₂ (λ a b. a ++ b) block_is after_is ∙ take-append-drop 16 rest) in
+    let is : encrypted ≡ cipher key (xor block previous) =
+      known.next_block-previous.ensures.value (expanded key) known.round_keys_256-keys.ensures.value
+      ∙ cipher-is key (xor block previous) in
+    let longer : known.borrow-extend_from_slice.new ≡ text ++ encrypted = grind with_lists in
+    let next : length rest / 16 + 1 ≡ length after / 16 + 1 + 1 = omega only shorter in
+    let left = chained key encrypted (after ++ end) (length after / 16 + 1) in
+    ( omega only (shorter, same_part)
+    , ap (λ l. l ++ left) longer
+      ∙ append_assoc text encrypted left
+      ∙ ap (λ l. text ++ l) (
+          sym (
+            ap (λ l. chained key previous l (length rest / 16 + 1)) (ap (λ l. l ++ end) rest_is ∙ append_assoc block after end)
+            ∙ chained-next key previous block (after ++ end) encrypted (length after / 16 + 1) _ next whole is))
+      ∙ so_far )
+
+pub enciphering-aes256_cbc_encrypt-returns {𝓁} : enciphering-aes256_cbc_encrypt-returns-goal {𝓁}
+unfolding cbc
+enciphering-aes256_cbc_encrypt-returns known =
+    let key = known.args.key.now in
+    let plain = known.args.plain.now in
+    let end = padding (length plain) in
+    let text = known.loop-rest.text in
+    let previous = known.loop-rest.previous in
+    let rest = known.loop-rest.rest.now in
+    let last = known.borrow-index.new in
+    let encrypted = known.next_block.result in
+    let (same_part, so_far) = known.loop-rest.invariant in
+    let short : length rest < 16 = grind in
+    let missing : 16 - length rest ≡ 16 - length plain % 16 = omega only (short, same_part) in
+    let filling = replicate 16 (16 - length rest) in
+    let count_is : known.len-3.result ≡ length rest = known.len-3.ensures.value in
+    let value_is : known.len-2.result ≡ length rest = known.len-2.ensures.value in
+    let filled : drop (length rest) filling ≡ end =
+      drop-replicate (length rest) 16 (16 - length rest) ∙ ap (λ n. replicate n n) missing in
+    let last_is : last ≡ rest ++ end =
+      known.index.ensures.value.1
+      ∙ ap₂ (λ a b. a ++ b) known.copy_from_slice.ensures.value
+          (ap₂ (λ n m. drop n (replicate 16 (16 - m))) count_is value_is ∙ filled) in
+    let whole : length last ≡ 16 = grind lengths in
+    let is : encrypted ≡ cipher key (xor last previous) =
+      known.next_block.ensures.value (expanded key) known.round_keys_256-keys.ensures.value
+      ∙ cipher-is key (xor last previous) in
+    let longer : known.borrow-extend_from_slice-2.new ≡ text ++ encrypted = grind with_lists in
+    let one : length rest / 16 + 1 ≡ 0 + 1 = omega only short in
+    let count : length plain / 16 + 1 ≡ length (plain ++ end) / 16 = grind lengths in
+    longer
+    ∙ ap (λ l. text ++ l) (
+        sym (
+          ap (λ l. chained key previous l (length rest / 16 + 1)) (sym last_is ∙ sym (append-nil last))
+          ∙ chained-next key previous last [] encrypted 0 _ one whole is
+          ∙ ap (λ l. encrypted ++ l) (chained-none key encrypted [])
+          ∙ append-nil encrypted))
+    ∙ so_far
+    ∙ ap (chained key known.args.iv.now (plain ++ end)) count

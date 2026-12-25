@@ -2,7 +2,7 @@
 -- AES-256 in CBC mode with its padding.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌
-use Rattle.aes.specs.Chaining as chaining
+use Rattle.aes_cbc.specs.Chaining as chaining
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.keys.types use MessageKeys
 from native.List use drop, get_or, length, take

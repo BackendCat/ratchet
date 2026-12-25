@@ -6,12 +6,12 @@ rattle_binary(
     deps = [
         "//curve/ed25519",
         "//curve/third_party/rattle-x25519/x25519",
-        "//encoding",
-        "//hashing/sha512",
+        "//matrix_encoding",
+        "//hashing/sha2_512",
         "//keys",
         "//megolm",
         "//olm",
-        "//sealing/aes",
+        "//sealing/aes_cbc",
         "@rattle//library/std",
     ],
 )

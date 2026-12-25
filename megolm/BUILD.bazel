@@ -6,7 +6,7 @@ rattle_library(
     name = "megolm",
     deps = [
         "//curve/ed25519",
-        "//encoding",
+        "//matrix_encoding",
         "//keys",
         "//randomness",
         "@passhash//hashing/kdf",

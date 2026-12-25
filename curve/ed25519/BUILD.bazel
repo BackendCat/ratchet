@@ -6,7 +6,7 @@ rattle_library(
     name = "ed25519",
     deps = [
         "//curve/third_party/rattle-x25519/rfc7748",
-        "//hashing/sha512",
+        "//hashing/sha2_512",
         "@rattle//library/std",
     ],
 )

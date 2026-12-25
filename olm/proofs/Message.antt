@@ -3,8 +3,8 @@ mod Message ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.encoding.specs.Fields use field, number
-from Rattle.encoding.specs.Lemmas.Cuts use cut-last, whole-again
+from Rattle.matrix_encoding.specs.Fields use field, number
+from Rattle.matrix_encoding.specs.Lemmas.Cuts use cut-last, whole-again
 from Rattle.olm.crate.needs use
     message-first_parts-returns-clause-complete-goal, message-parts-returns-clause-complete-goal,
     message-parts-returns-clause-read-goal, message-parts-returns-then-not-eq-clause-complete-goal

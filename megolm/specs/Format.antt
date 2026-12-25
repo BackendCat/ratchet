@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Numbers.Bits use big_endian
-from Rattle.encoding.specs.Fields use field, number
+from Rattle.matrix_encoding.specs.Fields use field, number
 use Rattle.keys.specs as keys
 from Rattle.megolm.specs.Ratchet use flat, message_keys
 from Rattle.megolm.types use message-Parts as Parts, ratchet-Ratchet as Ratchet

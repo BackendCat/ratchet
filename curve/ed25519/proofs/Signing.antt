@@ -10,7 +10,7 @@ from Rattle.ed25519.specs use
     Accepts, Point, add, basepoint, bytes_in, bytes_of, decode, encode, is_of_small_order, multiply, number, order, point,
     public_key, scalar, secret_scalar, sign
 from Rattle.ed25519.specs.Lemmas.Numbers use are-bytes, get_or-is, read-again, written-again
-from Rattle.sha512.specs use sha512
+from Rattle.sha2_512.specs use sha512
 from native.List use drop, get_elem?, get_or, length, set, take
 from native.Nat use mod-add-mod, mod-eq_of_lt
 from std.Bool use Bool, false, true

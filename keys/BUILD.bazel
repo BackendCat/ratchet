@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "keys",
     deps = [
-        "//sealing/aes",
+        "//sealing/aes_cbc",
         "@passhash//hashing/kdf",
         "@passhash//hashing/sha256",
         "@rattle//library/std",

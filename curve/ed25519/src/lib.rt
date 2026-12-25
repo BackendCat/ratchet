@@ -21,7 +21,7 @@ mod scalar;
 
 use point::{BASEPOINT, Point};
 use scalar::Scalar;
-use sha512::sha512;
+use sha2_512::sha512;
 
 /// The public key of a secret seed.
 pub fn public_key(seed: &[u8; 32]) -> [u8; 32]

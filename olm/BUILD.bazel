@@ -8,7 +8,7 @@ rattle_library(
         "//curve/ed25519",
         "//curve/third_party/rattle-x25519/rfc7748",
         "//curve/third_party/rattle-x25519/x25519",
-        "//encoding",
+        "//matrix_encoding",
         "//keys",
         "//randomness",
         "@passhash//hashing/kdf",

@@ -6,7 +6,7 @@
 #![total]
 
 pub use ed25519::verify;
-pub use encoding::{from_base64, to_base64};
+pub use matrix_encoding::{from_base64, to_base64};
 pub use megolm;
 pub use olm;
 pub use randomness::NoRandomness;

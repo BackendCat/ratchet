@@ -11,8 +11,8 @@ library=(core os access heap global alloc std)
 copied=curve/third_party/rattle-x25519
 # In the order in which they use each other.
 crates=(
-  .cache/passhash/hashing/sha256 .cache/passhash/hashing/kdf hashing/sha512 sealing/third_party/rattle-tls:fips197 sealing/aes
-  $copied/rfc7748 $copied/x25519 curve/ed25519 randomness encoding keys megolm olm .:ratchet
+  .cache/passhash/hashing/sha256 .cache/passhash/hashing/kdf hashing/sha2_512 sealing/third_party/rattle-tls:fips197_aes sealing/aes_cbc
+  $copied/rfc7748 $copied/x25519 curve/ed25519 randomness matrix_encoding keys megolm olm .:ratchet
 )
 out=.scratch/unproved
 mkdir -p $out

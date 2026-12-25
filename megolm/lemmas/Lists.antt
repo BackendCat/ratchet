@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
-from Rattle.encoding.specs.Lemmas.Cuts use cut-front
+from Rattle.matrix_encoding.specs.Lemmas.Cuts use cut-front
 from native.List use
     drop, drop-take, drop_left, get_elem?, length, length-append, length-take, lengths, take, take-append-drop, take-take, take_left
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌

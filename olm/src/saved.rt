@@ -225,11 +225,11 @@ impl Session {
         bytes
     }
 
-    /// `None` if the bytes are not what `save` gave for a session.
+    /// `None` if the bytes are not what `save` gives for a session, or not for one that this library can have made.
     pub fn restore(bytes: &[u8]) -> Option<Session>
         ensures {
             (session : _) → specs.WholeSession session
-                → result ≡ Some session ↔ bytes.now ≡ 1 ∷ specs.saved_session session
+                → result ≡ Some session ↔ (bytes.now ≡ 1 ∷ specs.saved_session session) × specs.IsSession session
         }
     {
         let (_, rest) = bytes.split_first()?;
@@ -238,7 +238,8 @@ impl Session {
         let (sending, rest) = Sending::read(rest);
         let (received, _) = Vec::<Received>::read(rest);
         let session = Session { beginning, root, sending, received };
-        if session.save().as_slice() == bytes { Some(session) } else { None }
+        let is_saved = session.save().as_slice() == bytes;
+        if is_saved && session.is_sound() { Some(session) } else { None }
     }
 }
 
@@ -256,11 +257,12 @@ impl Account {
         bytes
     }
 
-    /// `None` if the bytes are not what `save` gave for an account.
+    /// `None` if the bytes are not what `save` gives for an account, or not for one that this library can have made: each
+    /// public key has to belong to its secret one.
     pub fn restore(bytes: &[u8]) -> Option<Account>
         ensures {
             (account : _) → specs.WholeAccount account
-                → result ≡ Some account ↔ bytes.now ≡ 2 ∷ specs.saved_account account
+                → result ≡ Some account ↔ (bytes.now ≡ 2 ∷ specs.saved_account account) × specs.IsAccount account
         }
     {
         let (_, rest) = bytes.split_first()?;
@@ -269,6 +271,7 @@ impl Account {
         let (one_time, rest) = Vec::<OneTimeKey>::read(rest);
         let (fallback, _) = Vec::<OneTimeKey>::read(rest);
         let account = Account { identity_secret, signing_seed, one_time, fallback };
-        if account.save().as_slice() == bytes { Some(account) } else { None }
+        let is_saved = account.save().as_slice() == bytes;
+        if is_saved && account.is_sound() { Some(account) } else { None }
     }
 }

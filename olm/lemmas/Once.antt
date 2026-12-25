@@ -20,26 +20,26 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Something holds of each item
 
-all-append : {A : Type 0} (P : A → Type 0) (front back : List A) → All P front → All P back → All P (front ++ back)
+pub all-append : {A : Type 0} (P : A → Type 0) (front back : List A) → All P front → All P back → All P (front ++ back)
 all-append P [] back _ all = all
 all-append P (item ∷ front) back (here, rest) all = (here, all-append P front back rest all)
 
-all-drop : {A : Type 0} (P : A → Type 0) (count : ℕ) (items : List A) → All P items → All P (drop count items)
+pub all-drop : {A : Type 0} (P : A → Type 0) (count : ℕ) (items : List A) → All P items → All P (drop count items)
 all-drop P zero items all = all
 all-drop P (suc count) [] all = all
 all-drop P (suc count) (_ ∷ rest) (_, all) = all-drop P count rest all
 
-all-at : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → get_elem? items at ≡ some item → P item
+pub all-at : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → get_elem? items at ≡ some item → P item
 all-at P [] at item all is = absurd (grind only is)
 all-at P (first ∷ rest) zero item (here, _) is = subst P (grind only is) here
 all-at P (first ∷ rest) (suc at) item (_, all) is = all-at P rest at item all is
 
-all-set : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → P item → All P (set items at item)
+pub all-set : {A : Type 0} (P : A → Type 0) (items : List A) (at : ℕ) (item : A) → All P items → P item → All P (set items at item)
 all-set P [] at item all new = all
 all-set P (_ ∷ rest) zero item (_, all) new = (new, all)
 all-set P (first ∷ rest) (suc at) item (here, all) new = (here, all-set P rest at item all new)
 
-all-of : {A : Type 0} (P Q : A → Type 0) (items : List A) → ((item : A) → P item → Q item) → All P items → All Q items
+pub all-of : {A : Type 0} (P Q : A → Type 0) (items : List A) → ((item : A) → P item → Q item) → All P items → All Q items
 all-of P Q [] each all = all
 all-of P Q (item ∷ rest) each (here, all) = (each item here, all-of P Q rest each all)
 
@@ -50,7 +50,7 @@ without-later : {A : Type 0} (at : ℕ) (first : A) (rest : List A) → without 
 without-later at first rest =
     let place : suc at + 1 ≡ suc (at + 1) = omega in ap (λ n. first ∷ (take at rest ++ drop n (first ∷ rest))) place
 
-all-without : {A : Type 0} (P : A → Type 0) (at : ℕ) (items : List A) → All P items → All P (without at items)
+pub all-without : {A : Type 0} (P : A → Type 0) (at : ℕ) (items : List A) → All P items → All P (without at items)
 all-without P zero [] all = all
 all-without P zero (_ ∷ rest) (_, all) = all
 all-without P (suc at) [] all = subst (All P) (sym (without-none at)) all
@@ -70,7 +70,7 @@ ordered-from : (from later : ℕ) (skipped : List Skipped) (to : ℕ) → from �
 ordered-from from later [] to low order = omega only (low, order)
 ordered-from from later (item ∷ rest) to low (first, order) = (omega only (low, first), order)
 
-ordered-ends : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → from ≤ to
+pub ordered-ends : (from : ℕ) (skipped : List Skipped) (to : ℕ) → Ordered from skipped to → from ≤ to
 ordered-ends from [] to order = order
 ordered-ends from (item ∷ rest) to (first, order) =
     let behind = ordered-ends (item.index + 1) rest to order in omega only (first, behind)

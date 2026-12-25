@@ -24,6 +24,7 @@ mod message;
 mod received;
 mod saved;
 mod session;
+mod sound;
 
 pub use account::{Account, KEPT_KEYS, SessionError};
 pub use message::{Kind, Message};

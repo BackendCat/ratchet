@@ -9,5 +9,6 @@ pub mod Message
 pub mod Received
 pub mod Saved
 pub mod Sessions
+pub mod Sound
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

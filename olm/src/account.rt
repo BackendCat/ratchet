@@ -10,7 +10,7 @@ use randomness::{NoRandomness, random_key};
 /// write much later, so this is twenty times as many. More would make each save longer.
 pub const KEPT_KEYS: usize = 1000;
 /// The current fallback key and the one before.
-const KEPT_FALLBACK_KEYS: usize = 2;
+pub(crate) const KEPT_FALLBACK_KEYS: usize = 2;
 
 #[derive(Drop)]
 pub struct Account {

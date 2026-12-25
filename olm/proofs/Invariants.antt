@@ -4,13 +4,15 @@ from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.olm.crate.given use
     account-impl-Account-one_time_keys-given, account-is_among-given, account-mark-given, account-position-given,
     kept-keep_last-given, received-impl-Received-decrypt-given, received-position-given,
-    saved-impl-Saved-for-Vec-T-read-given, saved-impl-Saved-for-Vec-T-write_to-given, session-impl-Session-decrypt_parts-given
+    saved-impl-Saved-for-Vec-T-read-given, saved-impl-Saved-for-Vec-T-write_to-given, session-impl-Session-decrypt_parts-given,
+    sound-are_chains-given, sound-are_in_order-given, sound-are_pairs-given, sound-has_none-given
 from Rattle.olm.specs use
-    NoneBefore, WholeList, after, chain_key, is_among, last, missing, one_time_public, saved_list, skipped_index, unpublished
+    All, Distinct, IsChain, IsPair, NoneBefore, Ordered, WholeList, after, chain_key, is_among, last, missing, one_time_public, saved_list, skipped_index, unpublished
 from Rattle.olm.specs.Lemmas.Accounts use marked_until
 from Rattle.olm.types use account-OneTimeKey as OneTimeKey, received-Received as Received, received-Skipped as Skipped
 from native.List use drop, length, take
 from std.List use List, map, ◌++◌
+from std.Logic use ◌≢◌, ◌↔◌
 from std.Path use ◌≡◌
 
 abbrev pub kept-keep_last {𝓁} : (g : _) → kept-keep_last-given {𝓁, _} g
@@ -75,5 +77,33 @@ saved-impl-Saved-for-Vec-T-read g = record {
           → now.args.bytes.now ≡ saved_list g.T-Saved.saved it ++ rest
           → (left : List g.T.Value) × WholeList g.T-Saved.Whole left × (it ≡ now.items ++ left)
             × (now.rest.now ≡ saved_list g.T-Saved.saved left ++ rest));
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub sound-are_chains {𝓁} : sound-are_chains-given {𝓁, _}
+sound-are_chains = record {
+  loop-rest = λ now.
+      (Distinct now.chains.now × All IsChain now.chains.now) ↔ (Distinct now.rest.now × All IsChain now.rest.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub sound-are_in_order {𝓁} : sound-are_in_order-given {𝓁, _}
+sound-are_in_order = record {
+  loop-rest = λ now.
+      (now.from ≤ now.end) × (Ordered 0 now.skipped.now now.end ↔ Ordered now.from now.rest.now now.end);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub sound-has_none {𝓁} : sound-has_none-given {𝓁, _}
+sound-has_none = record {
+  loop-rest = λ now.
+      let Other = λ (other : Received). other.ratchet_key ≢ now.ratchet_key.now in
+      All Other now.chains.now ↔ All Other now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub sound-are_pairs {𝓁} : sound-are_pairs-given {𝓁, _}
+sound-are_pairs = record {
+  loop-rest = λ now. All IsPair now.keys.now ↔ All IsPair now.rest.now;
   loop-rest-measure = λ now. length now.rest;
 }

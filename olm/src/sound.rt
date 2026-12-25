@@ -1,0 +1,84 @@
+//! What holds of every session and account that this library made. Saved bytes come from outside, so `restore` checks it.
+
+use super::account::{Account, KEPT_FALLBACK_KEYS, KEPT_KEYS, OneTimeKey};
+use super::agreement::public_key;
+use super::received::{KEPT_SECRETS, Received, Skipped};
+use super::session::{KEPT_CHAINS, Session};
+
+impl Session {
+    pub(crate) fn is_sound(&self) -> bool
+        ensures { result ≡ true ↔ specs.IsSession self.now }
+    {
+        self.received.len() <= KEPT_CHAINS && are_chains(&self.received)
+    }
+}
+
+impl Account {
+    pub(crate) fn is_sound(&self) -> bool
+        ensures { result ≡ true ↔ specs.IsAccount self.now }
+    {
+        self.one_time.len() <= KEPT_KEYS
+            && self.fallback.len() <= KEPT_FALLBACK_KEYS
+            && are_pairs(&self.one_time)
+            && are_pairs(&self.fallback)
+    }
+}
+
+fn are_chains(chains: &[Received]) -> bool
+    ensures { result ≡ true ↔ specs.Distinct chains.now × specs.All specs.IsChain chains.now }
+{
+    let mut rest = chains;
+    while let Some((chain, others)) = rest.split_first() {
+        let is_sound = chain.skipped.len() <= KEPT_SECRETS
+            && are_in_order(&chain.skipped, chain.chain.index)
+            && has_none(&chain.ratchet_key, others);
+        if !is_sound {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}
+
+fn are_in_order(skipped: &[Skipped], end: u32) -> bool
+    ensures { result ≡ true ↔ specs.Ordered 0 skipped.now end }
+{
+    let mut from = 0;
+    let mut rest = skipped;
+    while let Some((item, later)) = rest.split_first() {
+        if item.index < from || end <= item.index {
+            return false;
+        }
+        from = item.index + 1;
+        rest = later;
+    }
+    true
+}
+
+fn has_none(ratchet_key: &[u8; 32], chains: &[Received]) -> bool
+    ensures {
+        result ≡ true ↔ specs.All (λ (other : types.received-Received). other.ratchet_key ≢ ratchet_key.now) chains.now
+    }
+{
+    let mut rest = chains;
+    while let Some((chain, others)) = rest.split_first() {
+        if chain.ratchet_key == *ratchet_key {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}
+
+fn are_pairs(keys: &[OneTimeKey]) -> bool
+    ensures { result ≡ true ↔ specs.All specs.IsPair keys.now }
+{
+    let mut rest = keys;
+    while let Some((key, others)) = rest.split_first() {
+        if key.public != public_key(&key.secret) {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}

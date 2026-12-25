@@ -1,0 +1,88 @@
+-- Every step keeps what `restore` checks. For reading a message, `read-once` says it.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.olm.specs.Accounts use IsAccepted, after_use, begun, mark, marked, new_key, with_fallback, with_key, with_lists
+from Rattle.olm.specs.Chains use last
+from Rattle.olm.specs.Invariants use All, IsAccount, IsPair, IsSession
+from Rattle.olm.specs.Lemmas.Lists use last-length
+from Rattle.olm.specs.Lemmas.Once use all-append, all-drop, all-without, read-once
+from Rattle.olm.specs.Receiving use without
+from Rattle.olm.specs.Sessions use IsWritten, if_all, inbound, outbound
+from Rattle.olm.types use
+    account-Account as Account, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, message-Message as Message,
+    session-Session as Session
+from native.List use drop, length, length-append, length-drop, length-map, length-take, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Sessions
+
+made : (P : Session → Type 0) (a b c : Option (List ℕ)) (make : (a b c : List ℕ) → Session) (session : Session)
+    → ((a b c : List ℕ) → P (make a b c)) → if_all a b c make ≡ some session → P session
+made P (some a) (some b) (some c) make session each is = let same : make a b c ≡ session = cc only is in subst P same (each a b c)
+made P (some _) (some _) none make session each is = absurd (grind only is)
+made P (some _) none _ make session each is = absurd (grind only is)
+made P none _ _ make session each is = absurd (grind only is)
+
+pub outbound-sound : (identity base ratchet their_identity their_one_time : List ℕ) (session : Session)
+    → outbound identity base ratchet their_identity their_one_time ≡ some session → IsSession session
+outbound-sound _ _ _ _ _ session = made IsSession _ _ _ _ session (λ _ _ _. (omega, _, _))
+
+pub inbound-sound : (identity one_time : List ℕ) (beginning : Beginning) (ratchet_key : List ℕ) (session : Session)
+    → inbound identity one_time beginning ratchet_key ≡ some session → IsSession session
+inbound-sound _ _ _ _ session = made IsSession _ _ _ _ session (λ _ _ _. (omega, (_, _), ((omega, omega), _)))
+
+pub written-keeps : (old : Session) (given plain : List ℕ) (message : Message) (new : Session) → IsSession old
+    → IsWritten old given plain message new → IsSession new
+written-keeps old given plain message new sound (_, _, _, _, _, _, is) = subst IsSession (sym is) sound
+
+-- ---- Accounts
+
+pub begun-sound : (identity_secret signing_seed : List ℕ) → IsAccount (begun identity_secret signing_seed)
+begun-sound _ _ = (omega, omega, _, _)
+
+added : (most : ℕ) (keys : List OneTimeKey) (secret : List ℕ) → All IsPair keys → All IsPair (last most (keys ++ [ new_key secret ]))
+added most keys secret all = all-drop _ _ _ (all-append _ keys [ new_key secret ] all (refl, _))
+
+pub with_key-keeps : (account : Account) (secret : List ℕ) → IsAccount account → IsAccount (with_key account secret)
+with_key-keeps account secret (_, few, pairs, fallback) =
+    (last-length 1000 (account.one_time ++ [ new_key secret ]), few, added 1000 account.one_time secret pairs, fallback)
+
+pub with_fallback-keeps : (account : Account) (secret : List ℕ) → IsAccount account → IsAccount (with_fallback account secret)
+with_fallback-keeps account secret (few, _, pairs, fallback) =
+    (few, last-length 2 (account.fallback ++ [ new_key secret ]), pairs, added 2 account.fallback secret fallback)
+
+pub forgotten-keeps : (account : Account) → IsAccount account
+    → IsAccount (with_lists account account.one_time (last 1 account.fallback))
+forgotten-keeps account (few, _, pairs, fallback) =
+    let one = last-length 1 account.fallback in (few, omega only one, pairs, all-drop _ _ _ fallback)
+
+marked-pairs : (taken : List (List ℕ)) (keys : List OneTimeKey) → All IsPair keys → All IsPair (marked taken keys)
+marked-pairs taken [] all = all
+marked-pairs taken (key ∷ rest) (here, all) = (here, marked-pairs taken rest all)
+
+pub marked-keeps : (account : Account) (taken : List (List ℕ)) → IsAccount account
+    → IsAccount (with_lists account (marked taken account.one_time) (marked taken account.fallback))
+marked-keeps account taken (few, few', pairs, fallback) =
+    let size = length-map account.one_time (mark taken) in
+    let size' = length-map account.fallback (mark taken) in
+    ( omega only (few, size), omega only (few', size'), marked-pairs taken account.one_time pairs
+    , marked-pairs taken account.fallback fallback )
+
+pub after_use-keeps : (account : Account) (at : Option ℕ) → IsAccount account → IsAccount (after_use account at)
+after_use-keeps account none sound = sound
+after_use-keeps account (some at) (few, few', pairs, fallback) =
+    let size : length (without at account.one_time) ≡ length (take at account.one_time) + length (drop (at + 1) account.one_time) =
+      length-append (take at account.one_time) (drop (at + 1) account.one_time) in
+    let front = length-take at account.one_time in
+    let back = length-drop (at + 1) account.one_time in
+    (omega only (few, size, front, back), few', all-without _ at account.one_time pairs, fallback)
+
+-- A session that begins with a message, and the account afterwards.
+pub accepted-keeps : (old : Account) (their_identity bytes : List ℕ) (session : Session) (plain : List ℕ) (new : Account)
+    → IsAccount old → IsAccepted old their_identity bytes session plain new → IsAccount new × IsSession session
+accepted-keeps old their_identity bytes session plain new sound
+    (beginning, letter, held, start, _, _, _, _, _, begins, reads, is) =
+    ( subst IsAccount (sym is) (after_use-keeps old held.one_time sound)
+    , (read-once start letter plain session (inbound-sound _ _ _ _ start begins) reads).0 )

@@ -11,7 +11,7 @@ from Rattle.olm.crate.needs use
     saved-impl-Saved-for-u8-32-read-returns-goal, saved-impl-Session-restore-returns-goal,
     saved-impl-Session-save-returns-clause-whole-goal
 from Rattle.olm.specs use
-    IsKey, WholeChain, WholeKey, WholeReceived, WholeSending, WholeSkipped, saved_account, saved_key, saved_list,
+    IsAccount, IsKey, IsSession, WholeChain, WholeKey, WholeReceived, WholeSending, WholeSkipped, saved_account, saved_key, saved_list,
     saved_received, saved_sending, saved_session
 from Rattle.olm.specs.Lemmas.Saving use all-whole, end-saved, never-empty, next-saved
 from Rattle.olm.types use account-Account as Account, chain-Chain as Chain, session-Sending, session-Session as Session
@@ -142,22 +142,27 @@ saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_
         let (c, after) = known.read-sending.ensures.read it.sending received whole_sending after in
         let (d, _) = known.read-received.ensures.read it.received [] whole_received (after ∙ sym (append-nil received)) in
         λ i. record { beginning = a i; root = b i; sending = c i; received = d i } in
-    elim known.if-eq.branch [
+    elim known.after-if-is_saved.branch [
       | inl way ↦
         let same : known.as_slice.result.now ≡ bytes =
-          same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ way.if-eq.is) (λ a b is. grind only is) in
+          same_if_list_eq _ _ _ (sym known.eq-is_saved.ensures.value ∙ way.if-is_saved.is) (λ a b is. grind only is) in
         ( (λ is.
             let found : read ≡ it = cc only (sym way.value-is ∙ is) in
-            sym same ∙ again ∙ ap (λ s. 1 ∷ saved_session s) found)
-        , λ is. way.value-is ∙ ap Some (only is) )
+            ( sym same ∙ again ∙ ap (λ s. 1 ∷ saved_session s) found
+            , subst IsSession found (way.is_sound.ensures.value.0 way.if-is_sound.is) ))
+        , λ (is, _). way.value-is ∙ ap Some (only is) )
       | inr way ↦
         ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
-        , λ is.
-            let yes_there : known.eq.result ≡ true =
-              known.eq.ensures.value
+        , λ (is, sound).
+            let yes_there : known.eq-is_saved.result ≡ true =
+              known.eq-is_saved.ensures.value
               ∙ ap (λ l. list_eq _ l bytes) (again ∙ ap (λ s. 1 ∷ saved_session s) (only is) ∙ sym is)
               ∙ list_eq_itself _ bytes (λ b. grind) in
-            absurd (cc only (yes_there, way.if-eq.is)) ) ]
+            elim way.not-then-is_saved.branch [
+              | inl other ↦ absurd (cc only (yes_there, other.if-is_saved.is))
+              | inr other ↦
+                let found = other.is_sound.ensures.value.1 (subst IsSession (sym (only is)) sound) in
+                absurd (cc only (found, other.if-is_sound.is)) ] ) ]
 
 pub saved-impl-Account-restore-returns {𝓁} : saved-impl-Account-restore-returns-goal {𝓁}
 saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_keys, whole_fallback) =
@@ -179,19 +184,24 @@ saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_k
         let (c, after) = known.read-one_time.ensures.read it.one_time fallback whole_keys after in
         let (d, _) = known.read-fallback.ensures.read it.fallback [] whole_fallback (after ∙ sym (append-nil fallback)) in
         λ i. record { identity_secret = a i; signing_seed = b i; one_time = c i; fallback = d i } in
-    elim known.if-eq.branch [
+    elim known.after-if-is_saved.branch [
       | inl way ↦
         let same : known.as_slice.result.now ≡ bytes =
-          same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ way.if-eq.is) (λ a b is. grind only is) in
+          same_if_list_eq _ _ _ (sym known.eq-is_saved.ensures.value ∙ way.if-is_saved.is) (λ a b is. grind only is) in
         ( (λ is.
             let found : read ≡ it = cc only (sym way.value-is ∙ is) in
-            sym same ∙ again ∙ ap (λ s. 2 ∷ saved_account s) found)
-        , λ is. way.value-is ∙ ap Some (only is) )
+            ( sym same ∙ again ∙ ap (λ s. 2 ∷ saved_account s) found
+            , subst IsAccount found (way.is_sound.ensures.value.0 way.if-is_sound.is) ))
+        , λ (is, _). way.value-is ∙ ap Some (only is) )
       | inr way ↦
         ( (λ is. absurd (grind only (sym way.value-is ∙ is)))
-        , λ is.
-            let yes_there : known.eq.result ≡ true =
-              known.eq.ensures.value
+        , λ (is, sound).
+            let yes_there : known.eq-is_saved.result ≡ true =
+              known.eq-is_saved.ensures.value
               ∙ ap (λ l. list_eq _ l bytes) (again ∙ ap (λ s. 2 ∷ saved_account s) (only is) ∙ sym is)
               ∙ list_eq_itself _ bytes (λ b. grind) in
-            absurd (cc only (yes_there, way.if-eq.is)) ) ]
+            elim way.not-then-is_saved.branch [
+              | inl other ↦ absurd (cc only (yes_there, other.if-is_saved.is))
+              | inr other ↦
+                let found = other.is_sound.ensures.value.1 (subst IsAccount (sym (only is)) sound) in
+                absurd (cc only (found, other.if-is_sound.is)) ] ) ]

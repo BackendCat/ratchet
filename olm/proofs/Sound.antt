@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sound ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.olm.crate.needs use sound-are_in_order-returns-then-end-index-goal
+from Rattle.olm.specs use Ordered
+from Rattle.olm.specs.Lemmas.Once use ordered-ends
+from Rattle.olm.types use received-Skipped as Skipped
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Path use subst, ◌≡◌
+
+pub sound-are_in_order-returns-then-end-index {𝓁} : sound-are_in_order-returns-then-end-index-goal {𝓁}
+sound-are_in_order-returns-then-end-index known =
+    let (item, later) = known.in-Some.field-0 in
+    let end = known.args.end in
+    let from = known.loop-rest.from in
+    let there : known.loop-rest.rest.now ≡ item.now ∷ later.now =
+      grind only (known.split_first.ensures.value, known.in-Some.is) in
+    ( λ is. absurd (grind only is)
+    , λ order.
+        let (first, rest) : Ordered from (item.now ∷ later.now) end =
+          subst (λ l. Ordered from l end) there (known.loop-rest.invariant.1.0 order) in
+        let ends = ordered-ends (item.now.index + 1) later.now end rest in
+        elim known.after-if-index-from-in-Some.branch [
+          | inl way ↦ absurd (omega only (way.if-index-from.is, first))
+          | inr way ↦ absurd (omega only (way.if-end-index.is, ends)) ] )

@@ -8,4 +8,5 @@ cd "$(dirname "$0")/.."
 tools/unproved.sh tests/driver
 "${PYTHON:-python3}" tests/vectors.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/states.py .scratch/unproved/driver
+"${PYTHON:-python3}" tests/drawn.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/compare.py .scratch/unproved/driver "$@"

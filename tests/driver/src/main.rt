@@ -56,7 +56,8 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         }
 
         ("new_sender", []) => {
-            kept.senders.push(GroupSession::new().unwrap());
+            let Ok(it) = GroupSession::new() else { return Err(String::from("NoRandomness")) };
+            kept.senders.push(it);
             return Ok(format!("{}", kept.senders.len() - 1));
         }
         ("sender_from", [secret, seed]) => {
@@ -112,7 +113,8 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         },
 
         ("new_account", []) => {
-            kept.accounts.push(Account::new().unwrap());
+            let Ok(it) = Account::new() else { return Err(String::from("NoRandomness")) };
+            kept.accounts.push(it);
             return Ok(format!("{}", kept.accounts.len() - 1));
         }
         ("account_from", [identity, seed]) => {
@@ -123,8 +125,10 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         ("signing_key", [at]) => kept.accounts[number(at) as usize].signing_key().to_vec(),
         ("account_sign", [at, message]) => kept.accounts[number(at) as usize].sign(&bytes(message)).to_vec(),
         ("new_one_time", [at]) => {
-            kept.accounts[number(at) as usize].generate_one_time_key().unwrap();
-            return Ok(String::from("done"));
+            return match kept.accounts[number(at) as usize].generate_one_time_key() {
+                Ok(()) => Ok(String::from("done")),
+                Err(error) => Err(format!("{error:?}")),
+            };
         }
         ("add_one_time", [at, secret]) => {
             kept.accounts[number(at) as usize].add_one_time_key(fixed::<32>(secret));
@@ -144,8 +148,10 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
             return Ok(String::from("done"));
         }
         ("new_fallback", [at]) => {
-            kept.accounts[number(at) as usize].generate_fallback_key().unwrap();
-            return Ok(String::from("done"));
+            return match kept.accounts[number(at) as usize].generate_fallback_key() {
+                Ok(()) => Ok(String::from("done")),
+                Err(error) => Err(format!("{error:?}")),
+            };
         }
         ("fallback_key", [at]) => match kept.accounts[number(at) as usize].fallback_key() {
             Some(key) => key.to_vec(),

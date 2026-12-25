@@ -14,8 +14,9 @@ class Refused(Exception):
 
 
 class Driver:
-    def __init__(self, program):
-        self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def __init__(self, program, preexec_fn=None):
+        self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                        preexec_fn=preexec_fn)
 
     def call(self, *words):
         self.process.stdin.write(" ".join(map(written, words)) + "\n")

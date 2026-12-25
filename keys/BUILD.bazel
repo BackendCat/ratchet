@@ -7,6 +7,7 @@ rattle_library(
     deps = [
         "//sealing/aes",
         "@passhash//hashing/kdf",
+        "@passhash//hashing/sha256",
         "@rattle//library/std",
     ],
 )

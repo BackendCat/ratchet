@@ -1,0 +1,42 @@
+-- How long hashes and codes are.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌
+from Rattle.kdf.specs.Hmac use hmac, whole_block, xor_each
+from Rattle.keys.specs use code_of
+from Rattle.keys.types use MessageKeys
+from Rattle.sha256.specs use bytes_of_words, compress, hash_blocks, initial, padding, sha256
+from native.List use drop, length, length-append, length-take, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+compressed : (state block : List ℕ) → length (compress state block) ≡ 8
+unfolding compress
+compressed state block = refl
+
+hashed-blocks : (state bytes : List ℕ) (count : ℕ) → length state ≡ 8 → length (hash_blocks state bytes count) ≡ 8
+unfolding hash_blocks
+hashed-blocks state bytes zero eight = eight
+hashed-blocks state bytes (suc more) eight =
+    hashed-blocks (compress state (take 64 bytes)) (drop 64 bytes) more (compressed state (take 64 bytes))
+
+words-length : (words : List ℕ) → length (bytes_of_words words) ≡ 4 * length words
+unfolding bytes_of_words
+words-length [] = refl
+words-length (word ∷ rest) = let behind = words-length rest in omega only behind
+
+pub hash-length : (message : List ℕ) → length (sha256 message) ≡ 32
+unfolding sha256 initial
+hash-length message =
+    let padded = message ++ padding (length message) in
+    let words = hash_blocks initial padded (length padded / 64) in
+    let eight = hashed-blocks initial padded (length padded / 64) refl in
+    words-length words ∙ omega only eight
+
+pub hmac-length : (key message : List ℕ) → length (hmac key message) ≡ 32
+unfolding hmac
+hmac-length key message =
+    hash-length (xor_each (whole_block key) 0x5c ++ sha256 (xor_each (whole_block key) 0x36 ++ message))
+
+pub code-length : (keys : MessageKeys) (body : List ℕ) → length (code_of keys body) ≡ 8
+code-length keys body =
+    let whole = hmac-length keys.code body in length-take 8 (hmac keys.code body) ∙ omega only whole

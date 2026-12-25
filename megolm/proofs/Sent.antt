@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sent ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.ed25519.specs use sign
+use Rattle.keys.specs as keys
+from Rattle.megolm.crate.needs use sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-returns-goal
+from Rattle.megolm.specs use IsNew, body, message, message_keys, signed, step, steps
+from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, one-more-step
+from Rattle.randomness.specs use Drawn, IsNewKey
+from RattleGenerated.Prelude use Ok
+from RattleIntegers.Integer use pos
+from native.List use get_or
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev IsDrawn : List ℕ → Type 0
+IsDrawn key = Drawn key (pos 32)
+
+each-drawn : (a b c d : List ℕ) → IsDrawn a → IsDrawn b → IsDrawn c → IsDrawn d
+    → (part : ℕ) → part < 4 → IsDrawn (get_or [ a, b, c, d ] part [])
+each-drawn a b c d is_a is_b is_c is_d zero low = is_a
+each-drawn a b c d is_a is_b is_c is_d (suc zero) low = is_b
+each-drawn a b c d is_a is_b is_c is_d (suc (suc zero)) low = is_c
+each-drawn a b c d is_a is_b is_c is_d (suc (suc (suc zero))) low = is_d
+each-drawn a b c d is_a is_b is_c is_d (suc (suc (suc (suc part)))) low = absurd omega
+
+pub sent-impl-GroupSession-new-returns {𝓁} : sent-impl-GroupSession-new-returns-goal {𝓁}
+sent-impl-GroupSession-new-returns known session is =
+    let first : Drawn known.in_ok-random_key.field-0 (pos 32) =
+      subst IsNewKey known.in_ok-random_key.is known.random_key.ensures.value in
+    let second : Drawn known.in_ok-random_key-2.field-0 (pos 32) =
+      subst IsNewKey known.in_ok-random_key-2.is known.random_key-2.ensures.value in
+    let third : Drawn known.in_ok-random_key-3.field-0 (pos 32) =
+      subst IsNewKey known.in_ok-random_key-3.is known.random_key-3.ensures.value in
+    let fourth : Drawn known.in_ok-random_key-4.field-0 (pos 32) =
+      subst IsNewKey known.in_ok-random_key-4.is known.random_key-4.ensures.value in
+    let seed : Drawn known.in_ok-random_key-5.field-0 (pos 32) =
+      subst IsNewKey known.in_ok-random_key-5.is known.random_key-5.ensures.value in
+    subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is) (refl, each-drawn _ _ _ _ first second third fourth, seed)
+
+pub sent-impl-GroupSession-encrypt-returns {𝓁} : sent-impl-GroupSession-encrypt-returns-goal {𝓁}
+sent-impl-GroupSession-encrypt-returns known =
+    let old = known.args.self.old in
+    let plain = known.args.plain.now in
+    let ratchet = old.ratchet in
+    let own = known.message_keys-keys.result in
+    let own_is : own ≡ message_keys ratchet = known.message_keys-keys.ensures.value in
+    let text : known.deref.result.now ≡ keys.encrypted (message_keys ratchet) plain =
+      let same : known.deref.result.now ≡ known.encrypted.result = grind with_lists in
+      same ∙ known.encrypted.ensures.value ∙ ap (λ k. keys.encrypted k plain) own_is in
+    let front = body ratchet.index (keys.encrypted (message_keys ratchet) plain) in
+    let front_is : known.body-message.result ≡ front =
+      known.body-message.ensures.value ∙ ap (body ratchet.index) text in
+    let code : known.code_of-code.result ≡ keys.code_of (message_keys ratchet) front =
+      let same : known.deref-2.result.now ≡ known.body-message.result = grind with_lists in
+      known.code_of-code.ensures.value ∙ ap₂ keys.code_of own_is (same ∙ front_is) in
+    let all : known.borrow-extend_from_slice.new ≡ signed ratchet plain =
+      let added : known.borrow-extend_from_slice.new ≡ known.body-message.result ++ known.code_of-code.result = grind with_lists in
+      added ∙ ap₂ (λ a b. a ++ b) front_is code in
+    let signature : known.sign-signature.result ≡ sign old.signing_seed (signed ratchet plain) =
+      let same : known.deref-3.result.now ≡ known.borrow-extend_from_slice.new = grind with_lists in
+      known.sign-signature.ensures.value ∙ ap (sign old.signing_seed) (same ∙ all) in
+    let written : known.borrow-extend_from_slice-2.new ≡ message old plain =
+      let added : known.borrow-extend_from_slice-2.new ≡ known.borrow-extend_from_slice.new ++ known.sign-signature.result =
+        grind with_lists in
+      added ∙ ap₂ (λ a b. a ++ b) all signature in
+    let one : ratchet.index + 1 - ratchet.index ≡ 0 + 1 = omega in
+    let next : known.at-ratchet.result ≡ step ratchet =
+      known.at-ratchet.ensures.value ∙ ap (steps ratchet) one ∙ one-more-step ratchet 0 ∙ ap step (no-steps ratchet) in
+    (omega, written, known.end-self ∙ ap (λ ratchet. record { ratchet = ratchet; signing_seed = old.signing_seed }) next)

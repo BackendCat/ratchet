@@ -1,0 +1,218 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Received ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs use Accepts
+use Rattle.keys.specs as keys
+from Rattle.megolm.crate.needs use
+    received-impl-InboundGroupSession-advance_to-returns-goal, received-impl-InboundGroupSession-decrypt-returns-else-parts-goal,
+    received-impl-InboundGroupSession-decrypt-returns-goal, received-impl-InboundGroupSession-decrypt-returns-then-index-index-goal,
+    received-impl-InboundGroupSession-decrypt-returns-then-not-accepts-goal,
+    received-impl-InboundGroupSession-decrypt-returns-then-not-verify-goal,
+    received-impl-InboundGroupSession-import-returns-goal, received-impl-InboundGroupSession-new-returns-goal
+from Rattle.megolm.specs use AreParts, IsExported, IsSessionKey, Reads, body, message_keys, session, signed, steps
+from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, steps-index
+from Rattle.megolm.types use
+    message-Parts as Parts, received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession,
+    ratchet-Ratchet as Ratchet
+from Rattle.keys.specs.Lemmas.Bytes use are-bytes
+from Rattle.keys.specs.Lemmas.Lengths use code-length
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, false, true
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub received-impl-InboundGroupSession-new-returns {𝓁} : received-impl-InboundGroupSession-new-returns-goal {𝓁}
+received-impl-InboundGroupSession-new-returns known it =
+    let bytes = known.args.session_key.now in
+    let read = known.read_signed.ensures.value (it.first, it.signing_key) in
+    elim known.match-read_signed.branch [
+      | inl way ↦
+          let found = way.in-Some.field-0 in
+          let whole = (known.read_signed.ensures.value found).0 way.in-Some.is in
+          ( (λ is. subst (IsSessionKey bytes) (cc only (sym way.value-is ∙ is)) whole)
+          , λ is.
+              let same : found ≡ (it.first, it.signing_key) = cc only (read.1 is, way.in-Some.is) in
+              way.value-is ∙ ap (λ (it : Ratchet × List ℕ). Ok (session it.0 it.1)) same )
+      | inr way ↦
+          ( (λ is. absurd (cc only (sym way.value-is ∙ is)))
+          , λ is. absurd (cc only (read.1 is, way.in-None.is)) ) ]
+
+pub received-impl-InboundGroupSession-import-returns {𝓁} : received-impl-InboundGroupSession-import-returns-goal {𝓁}
+received-impl-InboundGroupSession-import-returns known it =
+    let bytes = known.args.exported.now in
+    let read = known.read_exported.ensures.value (it.first, it.signing_key) in
+    elim known.match-read_exported.branch [
+      | inl way ↦
+          let found = way.in-Some.field-0 in
+          let whole = (known.read_exported.ensures.value found).0 way.in-Some.is in
+          ( (λ is. subst (IsExported bytes) (cc only (sym way.value-is ∙ is)) whole)
+          , λ is.
+              let same : found ≡ (it.first, it.signing_key) = cc only (read.1 is, way.in-Some.is) in
+              way.value-is ∙ ap (λ (it : Ratchet × List ℕ). Ok (session it.0 it.1)) same )
+      | inr way ↦
+          ( (λ is. absurd (cc only (sym way.value-is ∙ is)))
+          , λ is. absurd (cc only (read.1 is, way.in-None.is)) ) ]
+
+pub received-impl-InboundGroupSession-advance_to-returns {𝓁} : received-impl-InboundGroupSession-advance_to-returns-goal {𝓁}
+received-impl-InboundGroupSession-advance_to-returns known =
+    let old = known.args.self.old in
+    let first : known.if-index-index.self-first ≡ steps old.first (known.args.index - old.first.index) =
+      elim known.if-index-index.branch [
+        | inl way ↦ way.self-first-is ∙ way.at-first.ensures.value
+        | inr way ↦
+            let none : known.args.index - old.first.index ≡ 0 = omega only way.if-index-index.is in
+            way.self-first-is ∙ sym (no-steps old.first) ∙ ap (steps old.first) (sym none) ] in
+    known.end-self ∙ ap (λ first. record { first = first; signing_key = old.signing_key }) first
+
+-- ---- Messages
+
+-- What `parts` promises to find.
+abbrev Finds : (message : List ℕ) (found : Option Parts) → Type 0
+Finds message found =
+    (index : ℕ) (text code signature : List ℕ) → index < 2 ^ 32 → length code ≡ 8 → length signature ≡ 64
+    → message ≡ body index text ++ code ++ signature
+    → (it : Parts) × (found ≡ Some it) × (it.index ≡ index) × (it.text.now ≡ text) × (it.code.now ≡ code)
+        × (it.signature.now ≡ signature)
+
+abbrev ratchet_at : (reader : InboundGroupSession) (index : ℕ) → Ratchet
+ratchet_at reader index = steps reader.first (index - reader.first.index)
+
+index-there : (reader : InboundGroupSession) (index : ℕ) → reader.first.index ≤ index
+    → (ratchet_at reader index).index ≡ index
+index-there reader index later = steps-index reader.first (index - reader.first.index) ∙ omega only later
+
+-- The parts of a message that the session reads.
+readable : (reader : InboundGroupSession) (message : List ℕ) (found : Option Parts) (it : Decrypted)
+    → Finds message found → ((p : Parts) → found ≡ Some p → AreParts message p) → Reads reader message it
+    → (p : Parts) × (found ≡ Some p) × (p.index ≡ it.index) × (reader.first.index ≤ it.index)
+      × (let own = message_keys (ratchet_at reader it.index) in
+          (p.text.now ≡ keys.encrypted own it.plain) × (p.code.now ≡ keys.code_of own p.body.now))
+      × Accepts reader.signing_key p.signed.now p.signature.now
+readable reader message found it finds are is =
+    let (later, low, _, signature, size, written, accepted) = is in
+    let ratchet = ratchet_at reader it.index in
+    let own = message_keys ratchet in
+    let text = keys.encrypted own it.plain in
+    let place : ratchet.index ≡ it.index = index-there reader it.index later in
+    let front : body ratchet.index text ≡ body it.index text = ap (λ n. body n text) place in
+    let code = keys.code_of own (body ratchet.index text) in
+    let (p, there, index, same_text, same_code, same_signature) =
+      finds it.index text code signature low (code-length own (body ratchet.index text)) size
+        (written ∙ ap (λ l. (l ++ code) ++ signature) front) in
+    let (_, is_signed, is_body) = are p there in
+    let body_is : p.body.now ≡ body ratchet.index text = is_body ∙ ap₂ body index same_text ∙ sym front in
+    let signed_is : p.signed.now ≡ signed ratchet it.plain = is_signed ∙ ap₂ (λ a b. a ++ b) body_is same_code in
+    ( p, there, index, later, (same_text, same_code ∙ ap (keys.code_of own) (sym body_is))
+    , subst (λ s. Accepts reader.signing_key p.signed.now s) (sym same_signature)
+        (subst (λ m. Accepts reader.signing_key m signature) (sym signed_is) accepted) )
+
+pub received-impl-InboundGroupSession-decrypt-returns-else-parts {𝓁} :
+    received-impl-InboundGroupSession-decrypt-returns-else-parts-goal {𝓁}
+received-impl-InboundGroupSession-decrypt-returns-else-parts known it =
+    ( (λ is. absurd (cc only is))
+    , λ is.
+        let (p, there, _, _, _, _) = readable known.args.self.now known.args.message.now known.parts-it.result it
+            known.parts-it.ensures.complete known.parts-it.ensures.read is in
+        absurd (cc only (there, known.in-None.is)) )
+
+pub received-impl-InboundGroupSession-decrypt-returns-then-not-verify {𝓁} :
+    received-impl-InboundGroupSession-decrypt-returns-then-not-verify-goal {𝓁}
+received-impl-InboundGroupSession-decrypt-returns-then-not-verify known it =
+    let key = known.args.self.now.signing_key in
+    ( (λ is. absurd (cc only is))
+    , λ is.
+        let (p, there, _, _, _, accepted) = readable known.args.self.now known.args.message.now known.parts-it.result it
+            known.parts-it.ensures.complete known.parts-it.ensures.read is in
+        let same : p ≡ known.in-Some.field-0 = cc only (there, known.in-Some.is) in
+        let yes : known.verify.result ≡ true =
+          known.verify.ensures.value.1 (subst (λ (p : Parts). Accepts key p.signed.now p.signature.now) same accepted) in
+        absurd (cc only (yes, known.if-not-verify.is)) )
+
+pub received-impl-InboundGroupSession-decrypt-returns-then-index-index {𝓁} :
+    received-impl-InboundGroupSession-decrypt-returns-then-index-index-goal {𝓁}
+received-impl-InboundGroupSession-decrypt-returns-then-index-index known it =
+    ( (λ is. absurd (cc only is))
+    , λ is.
+        let (p, there, index, later, _, _) = readable known.args.self.now known.args.message.now known.parts-it.result it
+            known.parts-it.ensures.complete known.parts-it.ensures.read is in
+        let same : p ≡ known.in-Some.field-0 = cc only (there, known.in-Some.is) in
+        let place : known.in-Some.field-0.index ≡ it.index = ap (λ (p : Parts). p.index) (sym same) ∙ index in
+        absurd (omega only (place, later, known.if-index-index.is)) )
+
+pub received-impl-InboundGroupSession-decrypt-returns-then-not-accepts {𝓁} :
+    received-impl-InboundGroupSession-decrypt-returns-then-not-accepts-goal {𝓁}
+received-impl-InboundGroupSession-decrypt-returns-then-not-accepts known it =
+    let reader = known.args.self.now in
+    let parts = known.in-Some.field-0 in
+    let keys_are : known.message_keys-keys.result ≡ message_keys (ratchet_at reader parts.index) =
+      known.message_keys-keys.ensures.value ∙ ap message_keys known.at.ensures.value in
+    ( (λ is. absurd (cc only is))
+    , λ is.
+        let (p, there, index, _, (_, code), _) = readable reader known.args.message.now known.parts-it.result it
+            known.parts-it.ensures.complete known.parts-it.ensures.read is in
+        let same : p ≡ parts = cc only (there, known.in-Some.is) in
+        let place : parts.index ≡ it.index = ap (λ (p : Parts). p.index) (sym same) ∙ index in
+        let own : known.message_keys-keys.result ≡ message_keys (ratchet_at reader it.index) =
+          keys_are ∙ ap (λ n. message_keys (ratchet_at reader n)) place in
+        let yes : known.accepts.result ≡ true =
+          known.accepts.ensures.value.1 (
+            ap (λ k. keys.code_of k parts.body.now) own
+            ∙ sym (subst (λ (p : Parts). p.code.now ≡ keys.code_of (message_keys (ratchet_at reader it.index)) p.body.now) same code)) in
+        absurd (cc only (yes, known.if-not-accepts.is)) )
+
+pub received-impl-InboundGroupSession-decrypt-returns {𝓁} : received-impl-InboundGroupSession-decrypt-returns-goal {𝓁}
+received-impl-InboundGroupSession-decrypt-returns known it =
+    let reader = known.args.self.now in
+    let message = known.args.message.now in
+    let parts = known.in-Some.field-0 in
+    let own = known.message_keys-keys.result in
+    let ratchet = ratchet_at reader parts.index in
+    let keys_are : own ≡ message_keys ratchet =
+      known.message_keys-keys.ensures.value ∙ ap message_keys known.at.ensures.value in
+    let place : ratchet.index ≡ parts.index = index-there reader parts.index known.if-index-index.is in
+    let (all, is_signed, is_body) = known.parts-it.ensures.read parts known.in-Some.is in
+    let accepted : Accepts reader.signing_key parts.signed.now parts.signature.now =
+      known.verify.ensures.value.0 known.if-not-verify.is in
+    let right_code : keys.code_of own parts.body.now ≡ parts.code.now = known.accepts.ensures.value.0 known.if-not-accepts.is in
+    elim known.match-decrypted.branch [
+      | inl way ↦
+          let plain = way.in-Some-decrypted.field-0 in
+          let text : keys.encrypted own plain ≡ parts.text.now = known.decrypted.ensures.read plain way.in-Some-decrypted.is in
+          let body_is : parts.body.now ≡ body ratchet.index (keys.encrypted (message_keys ratchet) plain) =
+            is_body ∙ ap₂ body (sym place) (sym text ∙ ap (λ k. keys.encrypted k plain) keys_are) in
+          let signed_is : parts.signed.now ≡ signed ratchet plain =
+            is_signed ∙ ap₂ (λ a b. a ++ b) body_is (sym right_code ∙ ap₂ keys.code_of keys_are body_is) in
+          let bytes = (known.decrypted.range-variants.Some plain way.in-Some-decrypted.is).1 in
+          let facts = known.parts-it.range-variants.Some parts known.in-Some.is in
+          let size : length parts.signature.now ≡ 64 = grind only facts in
+          let found : Decrypted = record { plain = plain; index = parts.index } in
+          let here : Reads reader message found =
+            ( known.if-index-index.is, omega, are-bytes plain bytes, parts.signature.now, size
+            , all ∙ ap (λ l. l ++ parts.signature.now) signed_is
+            , subst (λ m. Accepts reader.signing_key m parts.signature.now) signed_is accepted ) in
+          ( (λ is. subst (Reads reader message) (cc only (sym way.value-is ∙ is)) here)
+          , λ is.
+              let (_, _, bytes, _, _, _, _) = is in
+              let (p, there, index, _, (same_text, _), _) = readable reader message known.parts-it.result it
+                  known.parts-it.ensures.complete known.parts-it.ensures.read is in
+              let same : p ≡ parts = cc only (there, known.in-Some.is) in
+              let at_it : parts.index ≡ it.index = ap (λ (p : Parts). p.index) (sym same) ∙ index in
+              let encrypted : keys.encrypted own it.plain ≡ parts.text.now =
+                ap (λ k. keys.encrypted k it.plain) (keys_are ∙ ap (λ n. message_keys (ratchet_at reader n)) at_it)
+                ∙ sym same_text ∙ ap (λ (p : Parts). p.text.now) same in
+              let same_plain : plain ≡ it.plain =
+                cc only (known.decrypted.ensures.complete it.plain bytes encrypted, way.in-Some-decrypted.is) in
+              way.value-is ∙ λ i. Ok (record { plain = same_plain i; index = at_it i }) )
+      | inr way ↦
+          ( (λ is. absurd (cc only (sym way.value-is ∙ is)))
+          , λ is.
+              let (_, _, bytes, _, _, _, _) = is in
+              let (p, there, index, _, (same_text, _), _) = readable reader message known.parts-it.result it
+                  known.parts-it.ensures.complete known.parts-it.ensures.read is in
+              let same : p ≡ parts = cc only (there, known.in-Some.is) in
+              let at_it : parts.index ≡ it.index = ap (λ (p : Parts). p.index) (sym same) ∙ index in
+              let encrypted : keys.encrypted own it.plain ≡ parts.text.now =
+                ap (λ k. keys.encrypted k it.plain) (keys_are ∙ ap (λ n. message_keys (ratchet_at reader n)) at_it)
+                ∙ sym same_text ∙ ap (λ (p : Parts). p.text.now) same in
+              absurd (cc only (known.decrypted.ensures.complete it.plain bytes encrypted, way.in-None-decrypted.is)) ) ]

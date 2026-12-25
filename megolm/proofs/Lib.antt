@@ -5,6 +5,8 @@ from std.List use append-nil, append_assoc
 
 pub mod Message
 pub mod Ratchet
+pub mod Received
+pub mod Sent
 pub mod Shared
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

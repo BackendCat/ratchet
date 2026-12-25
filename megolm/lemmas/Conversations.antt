@@ -1,0 +1,64 @@
+-- What the contracts of both sides give together.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs use Accepts, public_key, sign
+from Rattle.keys.specs use AreBytes
+from Rattle.megolm.specs.Format use signed
+from Rattle.megolm.specs.Lemmas.Ratchet use steps-add, steps-index
+from Rattle.megolm.specs.Ratchet use steps
+from Rattle.megolm.specs.Sessions use Reads, advanced, message
+from Rattle.megolm.types use
+    received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, sent-GroupSession as GroupSession
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The signature of this message is one that its reader accepts. That Ed25519 always gives such a signature is a fact about the
+-- curve, which is not proved here.
+abbrev pub IsSigned : (sender : GroupSession) (plain : List ℕ) → Type 0
+IsSigned sender plain =
+    let all = signed sender.ratchet plain in
+    let signature = sign sender.signing_seed all in
+    (length signature ≡ 64) × Accepts (public_key sender.signing_seed) all signature
+
+-- Whoever has the sender's ratchet from some message on reads each later one, whatever came in between.
+pub reads-message : (reader : InboundGroupSession) (sender : GroupSession) (count : ℕ) (plain : List ℕ)
+    → sender.ratchet ≡ steps reader.first count
+    → reader.signing_key ≡ public_key sender.signing_seed
+    → sender.ratchet.index < 2 ^ 32
+    → AreBytes plain
+    → IsSigned sender plain
+    → Reads reader (message sender plain) (record { plain = plain; index = sender.ratchet.index })
+reads-message reader sender count plain ratchet key low bytes (size, accepted) =
+    let all = signed sender.ratchet plain in
+    let signature = sign sender.signing_seed all in
+    let place : sender.ratchet.index ≡ reader.first.index + count = ap (λ r. r.index) ratchet ∙ steps-index reader.first count in
+    let later : sender.ratchet.index - reader.first.index ≡ count = omega only place in
+    let same : all ≡ signed (steps reader.first (sender.ratchet.index - reader.first.index)) plain =
+      ap (λ r. signed r plain) (ratchet ∙ ap (steps reader.first) (sym later)) in
+    ( omega only place, low, bytes, signature, size, ap (λ l. l ++ signature) same
+    , subst (λ m. Accepts reader.signing_key m signature) same (subst (λ k. Accepts k all signature) (sym key) accepted) )
+
+-- A session that was moved on, or exported at an index, reads the same messages from there on, and no others.
+pub later-reads : (reader : InboundGroupSession) (index : ℕ) (bytes : List ℕ) (it : Decrypted)
+    → reader.first.index ≤ index
+    → (Reads (advanced reader index) bytes it → Reads reader bytes it × (index ≤ it.index))
+      × (index ≤ it.index → Reads reader bytes it → Reads (advanced reader index) bytes it)
+later-reads reader index bytes it inside =
+    let first = reader.first in
+    let moved = steps first (index - first.index) in
+    let place : moved.index ≡ index = steps-index first (index - first.index) ∙ omega only inside in
+    let all : index ≤ it.index → signed (steps moved (it.index - moved.index)) it.plain ≡ signed (steps first (it.index - first.index)) it.plain =
+      λ after.
+        let count : (index - first.index) + (it.index - moved.index) ≡ it.index - first.index = omega only (place, inside, after) in
+        ap (λ r. signed r it.plain) (steps-add first (index - first.index) (it.index - moved.index) ∙ ap (steps first) count) in
+    ( (λ (from, low, plain, signature, size, written, accepted).
+        let after : index ≤ it.index = omega only (from, place) in
+        let same = all after in
+        ( ( omega only (after, inside), low, plain, signature, size, written ∙ ap (λ l. l ++ signature) same
+          , subst (λ m. Accepts reader.signing_key m signature) same accepted )
+        , after ))
+    , λ after (from, low, plain, signature, size, written, accepted).
+        let same = sym (all after) in
+        ( omega only (after, place), low, plain, signature, size, written ∙ ap (λ l. l ++ signature) same
+        , subst (λ m. Accepts reader.signing_key m signature) same accepted ) )

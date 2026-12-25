@@ -1,11 +1,12 @@
 -- Two lists of bytes compared one by one.
 
-from Prim.Native.Nat use bit_or, bit_xor, ℕ, ◌+◌
+from Prim.Native.Nat use bit_or, bit_xor, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.keys.specs use AreBytes
 from native.Bits use bit_or-eq-zero_iff, bit_xor-eq-zero_iff
-from native.List use get_elem?, take
+from native.List use elements, get_elem?, get_elem?-eq-get_or, length, lengths, take
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌↔◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
 from std.Option use some
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
@@ -39,3 +40,8 @@ one_more left right i x y difference is_x is_y so_far =
         let parts = pushed_apart _ _ x y (sym grown_left ∙ same ∙ grown_right) in
         (bit_or-eq-zero_iff difference (bit_xor x y)).1
           (so_far.1 parts.0, (bit_xor-eq-zero_iff x y).1 parts.1))
+
+pub are-bytes : (l : List ℕ) → ((i byte : ℕ) → get_elem? l i ≡ some byte → byte < 256) → AreBytes l
+are-bytes l items i =
+    let cases : (i < length l) ⊎ (length l ≤ i) = omega in
+    elim cases [ inl inside ↦ items i _ (get_elem?-eq-get_or l 0 inside) | inr outside ↦ grind (elements, lengths) ]

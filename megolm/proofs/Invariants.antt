@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.megolm.crate.given use
+    ratchet-impl-Ratchet-at-given, ratchet-impl-Ratchet-changed-given, ratchet-impl-Ratchet-from_secret-given,
+    ratchet-impl-Ratchet-secret-given, ratchet-next_stop-given
+from Rattle.megolm.specs use flat, new_part, steps
+from native.List use get_or, length, take
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub ratchet-impl-Ratchet-at {𝓁} : ratchet-impl-Ratchet-at-given {𝓁, _}
+ratchet-impl-Ratchet-at = record {
+  loop-now = λ now.
+      (now.now.index ≤ now.index)
+      × (steps now.now (now.index - now.now.index) ≡ steps now.self (now.index - now.self.index));
+  loop-now-measure = λ now. now.index - now.now.index;
+}
+
+abbrev pub ratchet-impl-Ratchet-changed {𝓁} : ratchet-impl-Ratchet-changed-given {𝓁, _}
+ratchet-impl-Ratchet-changed = record {
+  loop-part = λ now.
+      ((j : ℕ) → j < now.part → get_or now.parts j [] ≡ new_part now.self.parts now.args.index j)
+      × ((j : ℕ) → now.part ≤ j → get_or now.parts j [] ≡ get_or now.self.parts j []);
+}
+
+abbrev pub ratchet-impl-Ratchet-secret {𝓁} : ratchet-impl-Ratchet-secret-given {𝓁, _}
+ratchet-impl-Ratchet-secret = record {
+  loop-part = λ now. take (32 * now.part) now.bytes ≡ flat (take now.part now.self.now.parts);
+}
+
+abbrev pub ratchet-impl-Ratchet-from_secret {𝓁} : ratchet-impl-Ratchet-from_secret-given {𝓁, _}
+ratchet-impl-Ratchet-from_secret = record {
+  loop-part = λ now. flat (take now.part now.parts) ≡ take (32 * now.part) now.secret.now;
+}
+
+abbrev pub ratchet-next_stop {𝓁} : ratchet-next_stop-given {𝓁, _}
+ratchet-next_stop = record {
+  loop-period = λ now.
+      (now.period ≡ 2 ^ 24) ⊎ (now.period ≡ 2 ^ 16) ⊎ (now.period ≡ 2 ^ 8) ⊎ (now.period ≡ 1);
+  loop-period-measure = λ now. now.period;
+}

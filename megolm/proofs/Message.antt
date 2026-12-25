@@ -1,0 +1,117 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Message ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.encoding.specs.Fields use field, number
+from Rattle.megolm.crate.needs use
+    message-parts-returns-clause-complete-goal, message-parts-returns-clause-read-goal,
+    message-parts-returns-then-not-eq-clause-complete-goal
+from Rattle.megolm.specs use AreParts, body
+from Rattle.megolm.specs.Lemmas.Lists use cut-front, cut-last, whole-again
+from RattleGenerated.Prelude use Some, false, true
+from native.List use drop, length, length-append, lengths, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub message-parts-returns-clause-read {𝓁} : message-parts-returns-clause-read-goal {𝓁}
+message-parts-returns-clause-read known it found =
+    let message = known.args.message.now in
+    let (signed, signature) = known.in_ok-signed.field-0 in
+    let (front, code) = known.in_ok-body.field-0 in
+    let (_, is_signed, is_signature) : (64 ≤ length message) × (signed.now ≡ take (length message - 64) message)
+        × (signature.now ≡ drop (length message - 64) message) =
+      grind only (known.split_last_chunk-signed.ensures.value, known.in_ok-signed.is) in
+    let (_, is_front, is_code) : (8 ≤ length signed.now) × (front.now ≡ take (length signed.now - 8) signed.now)
+        × (code.now ≡ drop (length signed.now - 8) signed.now) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let same : known.as_slice.result.now ≡ front.now =
+      same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is) in
+    subst (AreParts message) (cc found)
+      ( whole-again message signed.now signature.now (length message - 64) is_signed is_signature
+      , whole-again signed.now front.now code.now (length signed.now - 8) is_front is_code
+      , sym same ∙ known.as_slice.ensures.value ∙ known.body.ensures.value )
+
+-- What the message was cut into, if it is one.
+abbrev cut : (message : List ℕ) (index : ℕ) (text code signature signed signature_there front code_there fields : List ℕ)
+    → Type 0
+cut message index text code signature signed signature_there front code_there fields =
+    (signature_there ≡ signature) × (code_there ≡ code) × (front ≡ body index text)
+    × (fields ≡ number index ++ (field 0x12 text ++ []))
+
+is-cut : (message : List ℕ) (index : ℕ) (text code signature signed signature_there front code_there fields : List ℕ)
+    → length code ≡ 8 → length signature ≡ 64
+    → message ≡ body index text ++ code ++ signature
+    → signed ≡ take (length message - 64) message → signature_there ≡ drop (length message - 64) message
+    → front ≡ take (length signed - 8) signed → code_there ≡ drop (length signed - 8) signed
+    → fields ≡ drop 2 front
+    → cut message index text code signature signed signature_there front code_there fields
+is-cut message index text code signature signed signature_there front code_there fields size_code size_signature is
+    is_signed is_signature is_front is_code is_fields =
+    let outer = cut-last message (body index text ++ code) signature 64 is size_signature in
+    let inner = cut-last signed (body index text) code 8 (is_signed ∙ outer.0) size_code in
+    let whole : front ≡ body index text = is_front ∙ inner.0 in
+    let split : body index text ≡ [ 3, 0x08 ] ++ (number index ++ field 0x12 text) =
+      append_assoc [ 3, 0x08 ] (number index) (field 0x12 text) in
+    ( is_signature ∙ outer.1
+    , is_code ∙ inner.1
+    , whole
+    , is_fields ∙ ap (drop 2) (whole ∙ split) ∙ ap (λ l. number index ++ l) (sym (append-nil (field 0x12 text))) )
+
+pub message-parts-returns-clause-complete {𝓁} : message-parts-returns-clause-complete-goal {𝓁}
+message-parts-returns-clause-complete known index text code signature low size_code size_signature is =
+    let message = known.args.message.now in
+    let (signed, signature_there) = known.in_ok-signed.field-0 in
+    let (front, code_there) = known.in_ok-body.field-0 in
+    let fields = known.in_ok-fields.field-0.1 in
+    let (_, is_signed, is_signature) : (64 ≤ length message) × (signed.now ≡ take (length message - 64) message)
+        × (signature_there.now ≡ drop (length message - 64) message) =
+      grind only (known.split_last_chunk-signed.ensures.value, known.in_ok-signed.is) in
+    let (_, is_front, is_code) : (8 ≤ length signed.now) × (front.now ≡ take (length signed.now - 8) signed.now)
+        × (code_there.now ≡ drop (length signed.now - 8) signed.now) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let (_, _, is_fields) : (2 ≤ length front.now) × (known.in_ok-fields.field-0.0.now ≡ take 2 front.now)
+        × (fields.now ≡ drop 2 front.now) =
+      grind only (known.split_at_checked-fields.ensures.value, known.in_ok-fields.is) in
+    let (same_signature, same_code, _, fields_are) =
+      is-cut message index text code signature signed.now signature_there.now front.now code_there.now fields.now
+        size_code size_signature is is_signed is_signature is_front is_code is_fields in
+    let (same_index, rest) =
+      known.read_number-index.ensures.value index (field 0x12 text ++ []) omega fields_are in
+    let short : length text < 2 ^ 64 = grind lengths in
+    let (same_text, _) = known.read_field-text.ensures.value 0x12 text [] short rest in
+    (_, refl, same_index, same_text, same_code, same_signature)
+
+pub message-parts-returns-then-not-eq-clause-complete {𝓁} : message-parts-returns-then-not-eq-clause-complete-goal {𝓁}
+message-parts-returns-then-not-eq-clause-complete known index text code signature low size_code size_signature is =
+    let message = known.args.message.now in
+    let (signed, signature_there) = known.in_ok-signed.field-0 in
+    let (front, code_there) = known.in_ok-body.field-0 in
+    let fields = known.in_ok-fields.field-0.1 in
+    let (_, is_signed, is_signature) : (64 ≤ length message) × (signed.now ≡ take (length message - 64) message)
+        × (signature_there.now ≡ drop (length message - 64) message) =
+      grind only (known.split_last_chunk-signed.ensures.value, known.in_ok-signed.is) in
+    let (_, is_front, is_code) : (8 ≤ length signed.now) × (front.now ≡ take (length signed.now - 8) signed.now)
+        × (code_there.now ≡ drop (length signed.now - 8) signed.now) =
+      grind only (known.split_last_chunk-body.ensures.value, known.in_ok-body.is) in
+    let (_, _, is_fields) : (2 ≤ length front.now) × (known.in_ok-fields.field-0.0.now ≡ take 2 front.now)
+        × (fields.now ≡ drop 2 front.now) =
+      grind only (known.split_at_checked-fields.ensures.value, known.in_ok-fields.is) in
+    let (_, _, front_is, fields_are) =
+      is-cut message index text code signature signed.now signature_there.now front.now code_there.now fields.now
+        size_code size_signature is is_signed is_signature is_front is_code is_fields in
+    let (same_index, rest) =
+      known.read_number-index.ensures.value index (field 0x12 text ++ []) omega fields_are in
+    let short : length text < 2 ^ 64 = grind lengths in
+    let (same_text, _) = known.read_field-text.ensures.value 0x12 text [] short rest in
+    elim known.after-if-index-2.branch [
+      | inl way ↦ absurd (omega only (way.if-index.is, same_index, low))
+      | inr way ↦
+          let written : way.as_slice.result.now ≡ front.now =
+            way.as_slice.ensures.value ∙ way.body.ensures.value ∙ ap₂ body same_index same_text ∙ sym front_is in
+          let yes : way.eq.result ≡ true =
+            way.eq.ensures.value
+            ∙ ap (λ l. list_eq _ l front.now) written
+            ∙ list_eq_itself _ front.now (λ b. grind) in
+          absurd (cc (sym yes ∙ way.if-not-eq.is)) ]

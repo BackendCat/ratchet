@@ -1,0 +1,47 @@
+-- The ratchet: section "The Megolm ratchet algorithm" of the description.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌^◌
+from Rattle.kdf.specs.Hmac use hmac
+use Rattle.keys.specs as keys
+from Rattle.keys.types use MessageKeys
+from Rattle.megolm.types use ratchet-Ratchet as Ratchet
+from native.Bool use eqb, ltb
+from native.List use get_or
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Part 0 is new every 2^24 messages, part 1 every 2^16, part 2 every 2^8 and part 3 with each one. A part that is new makes
+-- those behind it new as well.
+abbrev pub first_changed : (index : ℕ) → ℕ
+first_changed index =
+    cond (eqb (index % 2 ^ 24) 0) 0 (cond (eqb (index % 2 ^ 16) 0) 1 (cond (eqb (index % 2 ^ 8) 0) 2 3))
+
+-- H_j of the description is HMAC of the byte j.
+abbrev pub new_part : (parts : List (List ℕ)) (index part : ℕ) → List ℕ
+new_part parts index part =
+    let first = first_changed index in
+    cond (ltb part first) (get_or parts part []) (hmac (get_or parts first []) [ part ])
+
+unfoldable pub changed : (parts : List (List ℕ)) (index : ℕ) → Ratchet
+changed parts index = record {
+  parts = [ new_part parts index 0, new_part parts index 1, new_part parts index 2, new_part parts index 3 ];
+  index = index
+}
+
+abbrev pub step : Ratchet → Ratchet
+step ratchet = changed ratchet.parts (ratchet.index + 1)
+
+unfoldable pub steps : (ratchet : Ratchet) (count : ℕ) → Ratchet
+steps ratchet zero = ratchet
+steps ratchet (suc count) = step (steps ratchet count)
+
+abbrev pub flat : List (List ℕ) → List ℕ
+flat [] = []
+flat (part ∷ rest) = part ++ flat rest
+
+-- "MEGOLM_KEYS"
+abbrev pub purpose : List ℕ
+purpose = [ 77, 69, 71, 79, 76, 77, 95, 75, 69, 89, 83 ]
+
+abbrev pub message_keys : Ratchet → MessageKeys
+message_keys ratchet = keys.message_keys (flat ratchet.parts) purpose

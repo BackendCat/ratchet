@@ -1,0 +1,94 @@
+-- What the sessions do.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs use Accepts, public_key, sign
+from Rattle.keys.specs use AreBytes
+from Rattle.megolm.specs.Format use shared, signed
+from Rattle.megolm.specs.Ratchet use step, steps
+from Rattle.megolm.types use
+    received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, ratchet-Ratchet as Ratchet,
+    sent-GroupSession as GroupSession
+from Rattle.randomness.specs use Drawn
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use pos
+from native.List use get_elem?, get_or, length
+from std.List use List, [], ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- ---- The sender
+
+abbrev pub begun : (parts : List (List ℕ)) (signing_seed : List ℕ) → GroupSession
+begun parts signing_seed = record { ratchet = record { parts = parts; index = 0 }; signing_seed = signing_seed }
+
+-- All of its secrets were drawn.
+abbrev pub IsNew : GroupSession → Type 0
+IsNew session =
+    (session.ratchet.index ≡ 0)
+    × ((part : ℕ) → part < 4 → Drawn (get_or session.ratchet.parts part []) (pos 32))
+    × Drawn session.signing_seed (pos 32)
+
+abbrev pub session_key : GroupSession → List ℕ
+session_key session =
+    let unsigned = shared 2 session.ratchet (public_key session.signing_seed) in
+    unsigned ++ sign session.signing_seed unsigned
+
+abbrev pub message : (session : GroupSession) (plain : List ℕ) → List ℕ
+message session plain =
+    let all = signed session.ratchet plain in all ++ sign session.signing_seed all
+
+-- The message is written with the ratchet as it was, and then the ratchet is one step on, which holds no part that the step
+-- replaced. At the last index there is no message, and nothing changes.
+abbrev pub IsSent : (old : GroupSession) (plain : List ℕ) (result : Option (List ℕ)) (new : GroupSession) → Type 0
+IsSent old plain None new = (2 ^ 32 ≤ old.ratchet.index + 1) × (new ≡ old)
+IsSent old plain (Some bytes) new =
+    (old.ratchet.index + 1 < 2 ^ 32)
+    × (bytes ≡ message old plain)
+    × (new ≡ record { ratchet = step old.ratchet; signing_seed = old.signing_seed })
+
+-- ---- The reader
+
+abbrev pub session : (first : Ratchet) (signing_key : List ℕ) → InboundGroupSession
+session first signing_key = record { first = first; signing_key = signing_key }
+
+-- Four parts and a key of 32 bytes each, and an index of 32 bits.
+abbrev pub IsWhole : InboundGroupSession → Type 0
+IsWhole session =
+    (length session.first.parts ≡ 4)
+    × ((i : ℕ) (part : List ℕ) → get_elem? session.first.parts i ≡ some part → length part ≡ 32)
+    × (session.first.index < 2 ^ 32)
+    × (length session.signing_key ≡ 32)
+
+-- The bytes give this session, and the signature is that of the key inside.
+abbrev pub IsSessionKey : (bytes : List ℕ) (session : InboundGroupSession) → Type 0
+IsSessionKey bytes session =
+    let unsigned = shared 2 session.first session.signing_key in
+    IsWhole session
+    × (signature : List ℕ) × (length signature ≡ 64)
+    × (bytes ≡ unsigned ++ signature)
+    × Accepts session.signing_key unsigned signature
+
+abbrev pub IsExported : (bytes : List ℕ) (session : InboundGroupSession) → Type 0
+IsExported bytes session = IsWhole session × (bytes ≡ shared 1 session.first session.signing_key)
+
+abbrev pub Exports : (session : InboundGroupSession) (index : ℕ) (result : Option (List ℕ)) → Type 0
+Exports session index None = index < session.first.index
+Exports session index (Some bytes) =
+    (session.first.index ≤ index)
+    × (bytes ≡ shared 1 (steps session.first (index - session.first.index)) session.signing_key)
+
+abbrev pub advanced : (session : InboundGroupSession) (index : ℕ) → InboundGroupSession
+advanced session index =
+    record { first = steps session.first (index - session.first.index); signing_key = session.signing_key }
+
+-- The message is what a sender with this ratchet writes for the text at the index, with a signature that the session's key
+-- accepts. The session has the ratchet from its first index on.
+abbrev pub Reads : (session : InboundGroupSession) (bytes : List ℕ) (it : Decrypted) → Type 0
+Reads session bytes it =
+    let all = signed (steps session.first (it.index - session.first.index)) it.plain in
+    (session.first.index ≤ it.index)
+    × (it.index < 2 ^ 32)
+    × AreBytes it.plain
+    × (signature : List ℕ) × (length signature ≡ 64)
+    × (bytes ≡ all ++ signature)
+    × Accepts session.signing_key all signature

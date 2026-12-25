@@ -1,0 +1,128 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ratchet ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
+from Rattle.megolm.crate.needs use
+    ratchet-impl-Ratchet-at-loop-now-preserved-goal, ratchet-impl-Ratchet-at-loop-now-smaller-goal,
+    ratchet-impl-Ratchet-at-returns-goal, ratchet-impl-Ratchet-changed-loop-part-preserved-goal,
+    ratchet-impl-Ratchet-changed-returns-goal, ratchet-impl-Ratchet-from_secret-loop-part-preserved-goal,
+    ratchet-impl-Ratchet-secret-loop-part-preserved-goal
+from Rattle.megolm.specs use changed, first_changed, flat, new_part, steps
+from Rattle.megolm.specs.Lemmas.Ratchet use changed-index, flat-next, is-changed, jumped, no-steps
+from RattleGenerated.Prelude use Some
+from RattleLanguage.Target use address_space
+from native.List use
+    drop, elements, get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, lengths, set, take,
+    take-add, take-append_of_le, take_of_length-le, take-take, drop-take, take-set_of_le
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub ratchet-impl-Ratchet-at-loop-now-preserved {𝓁} : ratchet-impl-Ratchet-at-loop-now-preserved-goal {𝓁}
+ratchet-impl-Ratchet-at-loop-now-preserved known =
+    let now = known.loop-now.now in
+    let stop = known.next_stop.result in
+    let (later, inside) = known.next_stop.ensures.range in
+    let is : known.changed-now.result ≡ changed now.parts stop = known.changed-now.ensures.value in
+    rw is
+      ( (let index = changed-index now.parts stop in omega only (index, inside))
+      , ap (λ n. steps (changed now.parts stop) (known.args.index - n)) (changed-index now.parts stop)
+        ∙ jumped known.args.self now known.args.index stop later inside known.next_stop.ensures.alone
+            known.loop-now.invariant.1 )
+
+pub ratchet-impl-Ratchet-at-loop-now-smaller {𝓁} : ratchet-impl-Ratchet-at-loop-now-smaller-goal {𝓁}
+ratchet-impl-Ratchet-at-loop-now-smaller known =
+    let now = known.loop-now.now in
+    let stop = known.next_stop.result in
+    let index : known.changed-now.result.index ≡ stop =
+      ap (λ r. r.index) known.changed-now.ensures.value ∙ changed-index now.parts stop in
+    omega only (index, known.next_stop.ensures.range, known.loop-now-test.is)
+
+pub ratchet-impl-Ratchet-at-returns {𝓁} : ratchet-impl-Ratchet-at-returns-goal {𝓁}
+ratchet-impl-Ratchet-at-returns known =
+    let now = known.loop-now.now in
+    let none : known.args.index - now.index ≡ 0 = omega only known.loop-now-test.is in
+    sym (no-steps now) ∙ ap (steps now) (sym none) ∙ known.loop-now.invariant.1
+
+pub ratchet-impl-Ratchet-changed-loop-part-preserved {𝓁} : ratchet-impl-Ratchet-changed-loop-part-preserved-goal {𝓁}
+ratchet-impl-Ratchet-changed-loop-part-preserved known =
+    let old = known.args.self.parts in
+    let parts = known.loop-part.parts in
+    let part = known.loop-part.part in
+    let value = known.hmac_sha256-parts.result in
+    let first_is = known.first_changed-first.ensures.value in
+    let next : (part + 1) % (address_space known.target) ≡ part + 1 = grind in
+    let inside : part < length parts = grind in
+    let source : get_or old known.first_changed-first.result [] ≡ known.element-self-parts.value =
+      grind (get_elem?-eq-get_or, elements) in
+    let from : first_changed known.args.index ≤ part = omega in
+    let new : value ≡ new_part old known.args.index part =
+      let hashed = known.hmac_sha256-parts.ensures.value in
+      let source_is = ap (λ n. get_or old n []) (sym first_is) ∙ source in
+      grind only (hashed, source_is, from) in
+    let (done, left) = known.loop-part.invariant in
+    rw next
+      ( (λ j before.
+          let cases : (j < part) ⊎ (part ≡ j) = omega in
+          elim cases [
+            | inl low ↦ get_or-set-ne parts part j value [] (λ same. omega) ∙ done j low
+            | inr same ↦
+                ap (λ j. get_or (set parts part value) j []) (sym same)
+                ∙ get_or-set_same parts part value [] inside
+                ∙ new
+                ∙ ap (new_part old known.args.index) same ])
+      , λ j behind. get_or-set-ne parts part j value [] (λ same. omega) ∙ left j omega )
+
+pub ratchet-impl-Ratchet-changed-returns {𝓁} : ratchet-impl-Ratchet-changed-returns-goal {𝓁}
+ratchet-impl-Ratchet-changed-returns known =
+    let size : length known.loop-part.parts ≡ 4 = grind in
+    is-changed known.loop-part.parts known.args.self.parts known.args.index size λ j low.
+      known.loop-part.invariant.0 j (omega (low, known.loop-part-test.is))
+
+pub ratchet-impl-Ratchet-secret-loop-part-preserved {𝓁} : ratchet-impl-Ratchet-secret-loop-part-preserved-goal {𝓁}
+ratchet-impl-Ratchet-secret-loop-part-preserved known =
+    let bytes = known.loop-part.bytes in
+    let part = known.loop-part.part in
+    let parts = known.args.self.now.parts in
+    let here = known.element-self-parts.value in
+    let next : (part + 1) % (address_space known.target) ≡ part + 1 = grind in
+    let size : length bytes ≡ 128 = grind in
+    let whole : length here ≡ 32 = grind in
+    let front = take (32 * part) bytes in
+    let long : length (front ++ here) ≡ 32 * (part + 1) = grind lengths in
+    let kept : take (32 * part) (take (32 * part + 32) bytes) ≡ front =
+      take-take (32 * part) (32 * part + 32) bytes ∙ ap (λ n. take n bytes) grind in
+    let now : known.borrow-index.new ≡ front ++ here ++ drop (32 * part + 32) bytes =
+      known.index.ensures.value.1
+      ∙ ap₂ (λ a b. (a ++ b) ++ drop (32 * part + 32) bytes) kept known.copy_from_slice.ensures.value in
+    let behind = drop (32 * part + 32) bytes in
+    rw next (
+      ap₂ take (sym long) now
+      ∙ take-append_of_le (length (front ++ here)) (front ++ here) behind omega
+      ∙ take_of_length-le (front ++ here) {i = length (front ++ here)} omega
+      ∙ ap (λ l. l ++ here) known.loop-part.invariant
+      ∙ sym (flat-next parts part here known.element-self-parts.is))
+
+pub ratchet-impl-Ratchet-from_secret-loop-part-preserved {𝓁} : ratchet-impl-Ratchet-from_secret-loop-part-preserved-goal {𝓁}
+ratchet-impl-Ratchet-from_secret-loop-part-preserved known =
+    let secret = known.args.secret.now in
+    let parts = known.loop-part.parts in
+    let part = known.loop-part.part in
+    let here = known.borrow-copy_from_slice.new in
+    let next : (part + 1) % (address_space known.target) ≡ part + 1 = grind in
+    let count : 32 * (part + 1) ≡ 32 * part + 32 = omega in
+    let inside : part < length parts = omega (known.ranges-loop-part.parts-length, known.loop-part-test.is) in
+    let width : 32 * part + 32 - 32 * part ≡ 32 = omega in
+    let here_is : here ≡ take 32 (drop (32 * part) secret) =
+      known.copy_from_slice.ensures.value
+      ∙ known.index.ensures.value
+      ∙ drop-take (32 * part) (32 * part + 32) secret
+      ∙ ap (λ n. take n (drop (32 * part) secret)) width in
+    let is : get_elem? (set parts part here) part ≡ Some here = at_set_same parts part here inside in
+    let before : take part (set parts part here) ≡ take part parts = take-set_of_le part parts part here omega in
+    rw next (
+      flat-next (set parts part here) part here is
+      ∙ ap₂ (λ a b. flat a ++ b) before here_is
+      ∙ ap (λ l. l ++ take 32 (drop (32 * part) secret)) known.loop-part.invariant
+      ∙ sym (ap (λ n. take n secret) count ∙ take-add (32 * part) 32 secret))

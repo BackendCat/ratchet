@@ -26,7 +26,15 @@ pub(crate) struct Parts<'a> {
 }
 
 /// `None` if the bytes are not what a sender writes for some index, text, code and signature.
-pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>> {
+pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>>
+    ensures read { (it : _) → result ≡ Some it → specs.AreParts message.now it }
+    ensures complete {
+        (index : ℕ) (text code signature : List ℕ) → index < 2 ^ 32 → length code ≡ 8 → length signature ≡ 64
+            → message.now ≡ specs.body index text ++ code ++ signature
+            → (it : _) × (result ≡ Some it) × (it.index ≡ index) × (it.text.now ≡ text) × (it.code.now ≡ code)
+                × (it.signature.now ≡ signature)
+    }
+{
     let (signed, signature) = message.split_last_chunk::<64>()?;
     let (body, code) = signed.split_last_chunk::<8>()?;
     let (_, fields) = body.split_at_checked(2)?;

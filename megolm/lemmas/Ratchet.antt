@@ -1,0 +1,134 @@
+-- Many steps of the ratchet at once.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.megolm.specs.Ratchet use changed, first_changed, flat, new_part, step, steps
+from Rattle.megolm.types use ratchet-Ratchet as Ratchet
+from native.Bool use ltb
+from native.List use elements, ext_get_or, get_elem?, get_or, length, length-append, lengths, take
+from std.Bool use cond
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub no-steps : (r : Ratchet) → steps r 0 ≡ r
+unfolding steps
+no-steps r = refl
+
+pub one-more-step : (r : Ratchet) (n : ℕ) → steps r (n + 1) ≡ step (steps r n)
+unfolding steps
+one-more-step r n = let next : n + 1 ≡ suc n = omega in ap (steps r) next
+
+pub changed-index : (parts : List (List ℕ)) (index : ℕ) → (changed parts index).index ≡ index
+unfolding changed
+changed-index parts index = refl
+
+pub steps-index : (r : Ratchet) (n : ℕ) → (steps r n).index ≡ r.index + n
+unfolding steps
+steps-index r zero = omega
+steps-index r (suc n) =
+    let before = steps-index r n in
+    changed-index (steps r n).parts ((steps r n).index + 1) ∙ omega only before
+
+pub steps-add : (r : Ratchet) (a b : ℕ) → steps (steps r a) b ≡ steps r (a + b)
+unfolding steps
+steps-add r a zero = let same : a ≡ a + 0 = omega in ap (steps r) same
+steps-add r a (suc b) = let next : suc (a + b) ≡ a + suc b = omega in ap step (steps-add r a b) ∙ ap (steps r) next
+
+pub changed-part : (parts : List (List ℕ)) (index j : ℕ) → j < 4
+    → get_or (changed parts index).parts j [] ≡ new_part parts index j
+unfolding changed
+changed-part parts index zero low = refl
+changed-part parts index (suc zero) low = refl
+changed-part parts index (suc (suc zero)) low = refl
+changed-part parts index (suc (suc (suc zero))) low = refl
+changed-part parts index (suc (suc (suc (suc j)))) low = absurd omega
+
+pub is-changed : (parts old : List (List ℕ)) (index : ℕ) → length parts ≡ 4
+    → ((j : ℕ) → j < 4 → get_or parts j [] ≡ new_part old index j)
+    → record { parts = parts; index = index } ≡ changed old index
+unfolding changed
+is-changed parts old index four are =
+    let same : parts ≡ (changed old index).parts =
+      ext_get_or [] parts _ four λ j inside.
+        let low : j < 4 = omega only (inside, four) in are j low ∙ sym (changed-part old index j low) in
+    λ i. record { parts = same i; index = index }
+
+last-part : (index : ℕ) → first_changed index < 4
+last-part index = grind
+
+-- Only the parts up to the first new one count.
+changed-same : (p q : List (List ℕ)) (index : ℕ)
+    → ((j : ℕ) → j ≤ first_changed index → get_or p j [] ≡ get_or q j [])
+    → changed p index ≡ changed q index
+unfolding changed
+changed-same p q index same =
+    let first = first_changed index in
+    let one : (j : ℕ) → new_part p index j ≡ new_part q index j =
+      λ j.
+        let source : hmac (get_or p first []) [ j ] ≡ hmac (get_or q first []) [ j ] =
+          ap (λ part. hmac part [ j ]) (same first omega) in
+        let cases : (j < first) ⊎ (first ≤ j) = omega in
+        elim cases [
+          | inl before ↦ let there = same j omega in grind only (before, there)
+          | inr behind ↦ grind only (behind, source) ] in
+    λ i. record { parts = [ one 0 i, one 1 i, one 2 i, one 3 i ]; index = index }
+
+abbrev Alone : (from stop : ℕ) → Type 0
+Alone from stop = (between : ℕ) → from < between → between < stop → first_changed stop < first_changed between
+
+kept : (r : Ratchet) (stop n : ℕ) → Alone r.index stop → r.index + n < stop
+    → (j : ℕ) → j ≤ first_changed stop → get_or (steps r n).parts j [] ≡ get_or r.parts j []
+unfolding steps
+kept r stop zero alone below j old = refl
+kept r stop (suc n) alone below j old =
+    let before = steps r n in
+    let index : before.index + 1 ≡ r.index + suc n = let is = steps-index r n in omega only is in
+    let later : first_changed stop < first_changed (r.index + suc n) = alone (r.index + suc n) omega below in
+    let most = last-part (r.index + suc n) in
+    let low : j < 4 = omega only (old, later, most) in
+    let stays : j < first_changed (r.index + suc n) = omega only (old, later) in
+    let same : new_part before.parts (r.index + suc n) j ≡ get_or before.parts j [] = grind only stays in
+    ap (λ index. get_or (changed before.parts index).parts j []) index
+    ∙ changed-part before.parts (r.index + suc n) j low
+    ∙ same
+    ∙ kept r stop n alone omega j old
+
+-- One change instead of many steps.
+pub jump : (r : Ratchet) (stop : ℕ) → r.index < stop → Alone r.index stop
+    → steps r (stop - r.index) ≡ changed r.parts stop
+jump r stop later alone =
+    let n = stop - r.index - 1 in
+    let count : stop - r.index ≡ n + 1 = omega in
+    let before = steps r n in
+    let index : before.index + 1 ≡ stop = let is = steps-index r n in omega in
+    ap (steps r) count
+    ∙ one-more-step r n
+    ∙ ap (changed before.parts) index
+    ∙ changed-same before.parts r.parts stop (kept r stop n alone omega)
+
+pub jumped : (r now : Ratchet) (index stop : ℕ) → now.index < stop → stop ≤ index
+    → Alone now.index stop
+    → steps now (index - now.index) ≡ steps r (index - r.index)
+    → steps (changed now.parts stop) (index - stop) ≡ steps r (index - r.index)
+jumped r now index stop later inside alone so_far =
+    let count : (stop - now.index) + (index - stop) ≡ index - now.index = omega in
+    ap (λ r. steps r (index - stop)) (sym (jump now stop later alone))
+    ∙ steps-add now (stop - now.index) (index - stop)
+    ∙ ap (steps now) count
+    ∙ so_far
+
+-- ---- The parts behind each other
+
+pub flat-append : (front rest : List (List ℕ)) → flat (front ++ rest) ≡ flat front ++ flat rest
+flat-append [] rest = refl
+flat-append (part ∷ front) rest = ap (λ l. part ++ l) (flat-append front rest) ∙ sym (append_assoc part (flat front) (flat rest))
+
+pub flat-next : (parts : List (List ℕ)) (n : ℕ) (part : List ℕ) → get_elem? parts n ≡ some part
+    → flat (take (n + 1) parts) ≡ flat (take n parts) ++ part
+flat-next parts n part is =
+    ap flat (take_next parts n is)
+    ∙ flat-append (take n parts) [ part ]
+    ∙ ap (λ l. flat (take n parts) ++ l) (append-nil part)

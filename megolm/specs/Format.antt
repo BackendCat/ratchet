@@ -1,0 +1,32 @@
+-- The bytes of a message and of a shared session: sections "Message format", "Session sharing format" and "Session export
+-- format" of the description.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.encoding.specs.Fields use field, number
+use Rattle.keys.specs as keys
+from Rattle.megolm.specs.Ratchet use flat, message_keys
+from Rattle.megolm.types use message-Parts as Parts, ratchet-Ratchet as Ratchet
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- Version 3, the index and the encrypted text.
+abbrev pub body : (index : ℕ) (text : List ℕ) → List ℕ
+body index text = ([ 3, 0x08 ] ++ number index) ++ field 0x12 text
+
+-- What the signature of a message is made of: the body and its authentication code.
+abbrev pub signed : (ratchet : Ratchet) (plain : List ℕ) → List ℕ
+signed ratchet plain =
+    let own = message_keys ratchet in
+    let front = body ratchet.index (keys.encrypted own plain) in front ++ keys.code_of own front
+
+-- Version 1 is what a reader exports, version 2 what the sender signs.
+abbrev pub shared : (version : ℕ) (ratchet : Ratchet) (signing_key : List ℕ) → List ℕ
+shared version ratchet signing_key = version ∷ (big_endian 4 ratchet.index ++ flat ratchet.parts ++ signing_key)
+
+-- A message taken apart.
+abbrev pub AreParts : (message : List ℕ) (it : Parts) → Type 0
+AreParts message it =
+    (message ≡ it.signed.now ++ it.signature.now)
+    × (it.signed.now ≡ it.body.now ++ it.code.now)
+    × (it.body.now ≡ body it.index it.text.now)

@@ -44,7 +44,7 @@ impl Ratchet {
 
     /// The four parts, one behind the other.
     pub(crate) fn secret(&self) -> [u8; 128]
-        ensures { result ≡ specs.secret self.now }
+        ensures { result ≡ specs.flat self.now.parts }
     {
         let mut bytes = [0; 128];
         for part in 0..4 {
@@ -54,7 +54,7 @@ impl Ratchet {
     }
 
     pub(crate) fn from_secret(secret: &[u8; 128], index: u32) -> Ratchet
-        ensures { (specs.secret result ≡ secret.now) × (result.index ≡ index) }
+        ensures { (specs.flat result.parts ≡ secret.now) × (result.index ≡ index) }
     {
         let mut parts = [[0; 32]; 4];
         for part in 0..4 {
@@ -79,7 +79,7 @@ fn first_changed(index: u32) -> usize
     }
 }
 
-/// The last index up to `target` at which every part is new that has changed since `from`.
+/// An index after `from`, up to `target`, at which a part is new that has not changed at any index between.
 fn next_stop(from: u32, target: u32) -> u32
     requires { from < target }
     ensures range { (from < result) × (result ≤ target) }
@@ -87,10 +87,13 @@ fn next_stop(from: u32, target: u32) -> u32
         (between : ℕ) → from < between → between < result → specs.first_changed result < specs.first_changed between
     }
 {
-    for period in [1 << 24, 1 << 16, 1 << 8] {
-        if target - from >= period - from % period {
-            return from + (period - from % period);
+    let mut period = 1 << 24;
+    while period > 1 {
+        let left = period - from % period;
+        if left <= target - from {
+            return from + left;
         }
+        period /= 1 << 8;
     }
     from + 1
 }

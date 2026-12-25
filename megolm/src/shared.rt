@@ -32,12 +32,16 @@ fn shared(version: u8, ratchet: &Ratchet, signing_key: &[u8; 32]) -> [u8; 165]
     bytes
 }
 
-pub(crate) fn read_exported(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])> {
+pub(crate) fn read_exported(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])>
+    ensures { (it : _) → result ≡ Some it ↔ specs.IsExported bytes.now (specs.session it.0 it.1) }
+{
     read(EXPORTED, bytes.as_array::<165>()?)
 }
 
 /// `None` also if the signature is not that of the key inside.
-pub(crate) fn read_signed(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])> {
+pub(crate) fn read_signed(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])>
+    ensures { (it : _) → result ≡ Some it ↔ specs.IsSessionKey bytes.now (specs.session it.0 it.1) }
+{
     let (unsigned, signature) = bytes.split_last_chunk::<64>()?;
     let (ratchet, signing_key) = read(SIGNED, unsigned.as_array::<165>()?)?;
     if verify(&signing_key, unsigned, signature) { Some((ratchet, signing_key)) } else { None }
@@ -45,7 +49,8 @@ pub(crate) fn read_signed(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])> {
 
 fn read(version: u8, bytes: &[u8; 165]) -> Option<(Ratchet, [u8; 32])>
     ensures {
-        (it : _) → result ≡ Some it → bytes.now ≡ specs.shared version it.0 it.1
+        (it : _) → result ≡ Some it
+            ↔ specs.IsWhole (specs.session it.0 it.1) × (bytes.now ≡ specs.shared version it.0 it.1)
     }
 {
     if bytes[0] != version {

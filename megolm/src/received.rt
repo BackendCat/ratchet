@@ -40,7 +40,9 @@ pub struct Decrypted {
 
 impl InboundGroupSession {
     /// From what the sender's `session_key` gave.
-    pub fn new(session_key: &[u8]) -> Result<InboundGroupSession, SessionKeyError> {
+    pub fn new(session_key: &[u8]) -> Result<InboundGroupSession, SessionKeyError>
+        ensures { (session : _) → result ≡ Ok session ↔ specs.IsSessionKey session_key.now session }
+    {
         match read_signed(session_key) {
             Some((first, signing_key)) => Ok(InboundGroupSession { first, signing_key }),
             None => Err(SessionKeyError),
@@ -48,23 +50,31 @@ impl InboundGroupSession {
     }
 
     /// From what another reader's `export_at` gave. Nothing in it says who made it.
-    pub fn import(exported: &[u8]) -> Result<InboundGroupSession, SessionKeyError> {
+    pub fn import(exported: &[u8]) -> Result<InboundGroupSession, SessionKeyError>
+        ensures { (session : _) → result ≡ Ok session ↔ specs.IsExported exported.now session }
+    {
         match read_exported(exported) {
             Some((first, signing_key)) => Ok(InboundGroupSession { first, signing_key }),
             None => Err(SessionKeyError),
         }
     }
 
-    pub fn session_id(&self) -> [u8; 32] {
+    pub fn session_id(&self) -> [u8; 32]
+        ensures { result ≡ self.now.signing_key }
+    {
         self.signing_key
     }
 
-    pub fn first_known_index(&self) -> u32 {
+    pub fn first_known_index(&self) -> u32
+        ensures { result ≡ self.now.first.index }
+    {
         self.first.index
     }
 
     /// What another reader needs from `index` on. `None` if this session does not know that itself.
-    pub fn export_at(&self, index: u32) -> Option<[u8; 165]> {
+    pub fn export_at(&self, index: u32) -> Option<[u8; 165]>
+        ensures { specs.Exports self.now index result }
+    {
         if index < self.first.index {
             return None;
         }
@@ -72,14 +82,18 @@ impl InboundGroupSession {
     }
 
     /// Forgets how to read what is before `index`. Nothing changes if that is forgotten already.
-    pub fn advance_to(&mut self, index: u32) {
+    pub fn advance_to(&mut self, index: u32)
+        ensures { self.new ≡ specs.advanced self.old index }
+    {
         if index > self.first.index {
             self.first = self.first.at(index);
         }
     }
 
     /// Reads messages in any order, and each as often as it comes.
-    pub fn decrypt(&self, message: &[u8]) -> Result<Decrypted, ReadError> {
+    pub fn decrypt(&self, message: &[u8]) -> Result<Decrypted, ReadError>
+        ensures { (it : _) → result ≡ Ok it ↔ specs.Reads self.now message.now it }
+    {
         let Some(it) = parts(message) else { return Err(ReadError::Malformed) };
         if !verify(&self.signing_key, it.signed, it.signature) {
             return Err(ReadError::Signature);

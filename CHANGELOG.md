@@ -5,7 +5,8 @@
 What a client needs to verify itself, and what was missing in the promises of 0.1.0. States that 0.1.0 saved are read.
 
 - New package `secret_storage`: the recovery key as people write it down, secrets of the account data, and the signing keys among them.
-- `InboundGroupSession::continues` says whether an imported session can take the place of another one.
+- `InboundGroupSession::continues` says whether two sessions read the same from the higher of their first indices on. An imported one should replace
+  yours only if that is true and its `first_known_index()` is lower.
 - Stronger contracts: each secret key of a new account, session or room comes from a request of its own to the kernel. The new clause is `io`, in
   `Account::new`, `generate_one_time_key`, `generate_fallback_key`, `begin_session`, `encrypt` of Olm and `GroupSession::new`.
 - [docs/guarantees.md](docs/guarantees.md) has each promise with what holds it. README says what to do with an error, and what to store first after reading.

@@ -68,13 +68,13 @@ does not keep them, and that good messages of others are taken is tested.
 
 | Promise | Held by | Where |
 |---|---|---|
-| A recovery key by another program is read, with any white space in it | proof that each text of the specified form is; tests with published keys and those of mautrix | `from_text` (`complete`); `vectors.py` (`RECOVERY_KEY`), `compare.py: compare_storage` |
+| A recovery key by another program is read, with any white space of Unicode in it | proof that each text of the specified form is; tests with published keys and those of mautrix | `from_text` (`complete`); `vectors.py` (`RECOVERY_KEY`), `compare.py: compare_storage` |
 | A mistyped one is `Text`, or `OtherKey` if the storage says something about its key. Without that, one wrong symbol in 256 can pass | proof of what is taken, tests with every single wrong symbol of one key | `from_text` (`read`, `failed`); `vectors.py` (`mistyped`) |
 | A key that is not the storage's is `OtherKey`, and a check that is none is `Check` | proof, tests | `from_bytes` (`IsRefused`); `vectors.py` |
 | What another program sealed is opened, and what `seal` writes others open | tests with secrets of mautrix, and with the same steps out of OpenSSL's parts; **nothing** for Element itself | `vectors.py` (`SEALED`), `compare.py: compare_storage` |
 | `open` gives back what `seal` got, with the same key and name | proof | `seal` (`opens`), `open` (`complete`) |
 | A secret that was damaged, or belongs to another name or key, is `Code`, and nothing of it is given out. Only the vector, `iv`, can be changed [without an error](#what-we-do-not-promise) | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
-| Each `seal` and `check` has a vector of its own from the system, with bit 63 cleared as Matrix wants it | proof for `seal`, tests for both | `seal` (`io`); `drawn.py`, `compare.py: compare_storage` |
+| Each `seal` and `check` has a vector of its own from the system, with bit 63 cleared as Matrix wants it | proof, tests | `seal`, `check` (`io`); `drawn.py`, `compare.py: compare_storage` |
 | `SigningKey` signs like the key of the seed that was stored, and shows its public key | proof, tests | `from_secret` (`IsStoredKey`), `sign`, `public_key`; `vectors.py` |
 
 **In any program**
@@ -97,7 +97,7 @@ does not keep them, and that good messages of others are taken is tested.
 | A second first message that overtakes the first is read, and so is the first | tests | `compare.py: compare_crossed` |
 | Messages in any order are read also if both sides are saved and restored in between | tests | `compare.py: again`, `compare_conversations` |
 | A saved room and an exported one are not taken for each other, though both have 165 bytes | proof, tests | `shared.rt` (`read`); `vectors.py` |
-| An imported session `continues` the one it was exported from | tests | `compare.py: compare_readers` |
+| An imported session `continues` the one it was exported from. If it replaces yours only when it also starts earlier, no message that yours could read is lost | tests | `compare.py: compare_readers`, `compare_imported` |
 | What the stored seed signs, `verify` accepts with the published key | tests; proof but for the [premise](#what-we-rely-on) on Ed25519 | `vectors.py` |
 | Keys that you make while others are uploaded are not marked as published | proof, tests | `marked`; `compare.py: compare_turnover` |
 | Two threads can't use one session at once. Two programs with one stored state can, and must not | the type (`&mut`) | |
@@ -128,11 +128,14 @@ does not keep them, and that good messages of others are taken is tested.
 - **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.
 - **Who made an imported key.** `import` proves nothing, also if the session's id is right: a false one can't show you a false message, but can keep you from reading the
-  true ones. Before it replaces one that you have, ask `continues`. For the messages before that, only a source that you trust helps.
+  true ones. Let it replace yours only if `continues` is true **and** its `first_known_index()` is lower. Else keep
+  yours, since one that starts later can't read what is before. For the messages that only the imported one reads, a source that you trust is all there is.
 - **That a secret is the one that was stored.** Matrix's code does not cover `iv`, so whoever can write to the account data can turn the secret into another one, though not
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
-- **A passphrase for the secret storage, comparing emoji, backups of room keys.** Not in 0.2.0.
+- **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Not in 0.2.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+  does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.
 - **To tell a newer version's state from a broken one.** Both are `None`. Put a version of your own in front.

@@ -66,28 +66,28 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 |---|---|
 | `Account::new()` | The keys of a device: `identity_key()`, `signing_key()`, `sign(message)`. |
 | `generate_one_time_key()`, `one_time_keys()` | One-time keys, each for one session. The newest 1000 are kept. |
-| `generate_fallback_key()`, `fallback_key()`, `forget_previous_fallback_key()` | The key that a server hands out when the one-time keys have run out. It and the one before work. |
-| `mark_keys_as_published(keys)` | Say so when the server has them, with the keys that were uploaded. |
-| `begin_session(identity, one_time)` | A session with a device whose keys you have checked. |
+| `generate_fallback_key()`, `fallback_key()`, `forget_previous_fallback_key()` | The key for when the one-time keys have run out. It and the one before work. |
+| `mark_keys_as_published(keys)` | Call it once the server has these keys. |
+| `begin_session(identity, one_time)` | A session with a device whose keys you checked. |
 | `accept_session(identity, message)` | The session that a first message begins, and its text. Before, ask your sessions with the sender `is_begun_by(message)`, and give it to the one that says yes. |
 | `encrypt(plain)`, `decrypt(kind, message)` | Messages of a session, in any order and, [within the limits](#limits), each once. |
 
 | `ratchet::megolm` | |
 |---|---|
-| `GroupSession::new()` | The sender's session. Each device has its own for a room, and a new one after 100 messages, after a week, and when somebody left. |
+| `GroupSession::new()` | The sender's session, one for each device and room. Take a new one after 100 messages, a week, or when somebody left. |
 | `encrypt(plain)` | The next message. `None` after 2^32 - 1 of them. |
-| `session_key()` | What a reader needs for the next message and all later ones. It is as secret as they are, so send it through Olm. |
+| `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it through Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |
 | `decrypt(message)` | The text and its index, **as often as the message comes**. Remember the indices that you have seen. |
 | `advance_to(index)`, `export_at(index)`, `import(exported)` | Forget what is before an index, or pass the session on from there. `import` can't check who made the bytes. |
-| `continues(other)` | Whether both read the same, from the higher of their first indices on. Ask before an imported session replaces one with its `session_id`. |
+| `continues(other)` | Whether both read the same, from the higher of their first indices on. Replace yours by an imported one only if this is true **and** the imported `first_known_index()` is lower. |
 
 | `ratchet::secret_storage` | |
 |---|---|
-| `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. `check` is what the storage says about its key, and shows whether this is the one. |
-| `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. |
+| `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. `check` is what the storage says about its key, or `None` if `iv` or `mac` is missing there. |
+| `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. A key goes in as `to_base64` of its bytes. |
 | `SigningKey::from_secret(secret)` | A key for cross-signing. Compare `public_key()` with the published one, then `sign` the keys of your own device. |
-| `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish about it. |
+| `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. New keys for cross-signing are not made here: each is 32 random bytes. |
 
 `verify` checks signatures. It and `sign` take exact bytes: for Matrix, canonical JSON without `signatures` and `unsigned`. `to_base64` and `from_base64` are for the text that Matrix sends. Calls whose names have `secret` or `with_iv` in them, and `add_one_time_key` and `add_fallback_key`, are for tests, except `SigningKey::from_secret`.
 
@@ -107,10 +107,10 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 
 ## Limits
 
-- An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. The newest 40 secrets of missing messages are kept in each chain, and the five chains that began last. `Used` can therefore also mean that a message came too late.
-- Olm writes at most 2^32 - 1 messages before the other side answers, and then `encrypt` gives `Exhausted`.
+- An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains, so `Used` can also mean that a message came too late.
+- After 2^32 - 1 messages of Olm without an answer, `encrypt` gives `Exhausted`.
 - Only messages of version 3, with a code of 8 bytes, as Matrix sends them.
-- It does not read saved sessions of other libraries.
+- No saved sessions of other libraries, and no passphrases: ask for the recovery key.
 
 [Measured](tests/speed.py) on an Intel Core Ultra 9 285H, for 100 bytes of text:
 
@@ -135,7 +135,7 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 
 **Not proved** is that anything is secret, that nobody can forge a message, that no time depends on a key, and that old keys are gone from memory. [docs/guarantees.md](docs/guarantees.md) has each promise with what holds it, the premises, and what to do about the rest.
 
-[CONTRIBUTING](CONTRIBUTING.md) says how to run the tests, which compare with version 0.10.0 of vodozemac in both directions.
+[CONTRIBUTING](CONTRIBUTING.md) says how to run the tests, which compare with vodozemac 0.10.0.
 
 ## Others
 

@@ -1,58 +1,98 @@
 -- The keys of a device, and the sessions that begin with them.
 
 from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.olm.specs.Agreement use public_key
 from Rattle.olm.specs.Chains use last
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter, first_message, written
-from Rattle.olm.specs.Receiving use IsFirst, without
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, without
 from Rattle.olm.specs.Sessions use IsDrawn, Reads, inbound, outbound
 from Rattle.olm.types use
-    account-Account as Account, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, session-Session as Session
-from std.Bool use cond, false, true
+    account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, session-Session as Session
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use some
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub begun : (identity_secret signing_seed : List ℕ) → Account
 begun identity_secret signing_seed =
-    record { identity_secret = identity_secret; signing_seed = signing_seed; one_time = [] }
+    record { identity_secret = identity_secret; signing_seed = signing_seed; one_time = []; fallback = [] }
 
-abbrev pub with_keys : (account : Account) (one_time : List OneTimeKey) → Account
-with_keys account one_time =
-    record { identity_secret = account.identity_secret; signing_seed = account.signing_seed; one_time = one_time }
+abbrev pub with_lists : (account : Account) (one_time fallback : List OneTimeKey) → Account
+with_lists account one_time fallback =
+    record {
+      identity_secret = account.identity_secret;
+      signing_seed = account.signing_seed;
+      one_time = one_time;
+      fallback = fallback
+    }
 
--- The newest 100 are kept.
+abbrev pub new_key : (secret : List ℕ) → OneTimeKey
+new_key secret = record { secret = secret; public = public_key secret; is_published = false }
+
+-- The newest 1000 are kept.
 abbrev pub with_key : (account : Account) (secret : List ℕ) → Account
-with_key account secret =
-    with_keys account
-      (last 100 (account.one_time ++ [ record { secret = secret; public = public_key secret; is_published = false } ]))
+with_key account secret = with_lists account (last 1000 (account.one_time ++ [ new_key secret ])) account.fallback
+
+-- The current fallback key and the one before are kept.
+abbrev pub with_fallback : (account : Account) (secret : List ℕ) → Account
+with_fallback account secret = with_lists account account.one_time (last 2 (account.fallback ++ [ new_key secret ]))
 
 abbrev pub unpublished : List OneTimeKey → List (List ℕ)
 unpublished [] = []
 unpublished (key ∷ rest) = cond key.is_published [] [ key.public ] ++ unpublished rest
 
-abbrev pub published : OneTimeKey → OneTimeKey
-published key = record { secret = key.secret; public = key.public; is_published = true }
+-- The last of the fallback keys is the current one.
+abbrev pub offered_fallback : List OneTimeKey → Option (List ℕ)
+offered_fallback [] = none
+offered_fallback (key ∷ []) = cond key.is_published none (some key.public)
+offered_fallback (_ ∷ key ∷ rest) = offered_fallback (key ∷ rest)
 
-abbrev pub all_published : Account → Account
-all_published account = with_keys account (map published account.one_time)
+abbrev pub is_among : (keys : List (List ℕ)) (wanted : List ℕ) → Bool
+is_among [] wanted = false
+is_among (key ∷ rest) wanted = cond (list_eq eqb key wanted) true (is_among rest wanted)
+
+-- A key counts as published if it did before or is among the ones that were taken.
+abbrev pub mark : (taken : List (List ℕ)) → OneTimeKey → OneTimeKey
+mark taken key =
+    record { secret = key.secret; public = key.public; is_published = cond (is_among taken key.public) true key.is_published }
+
+abbrev pub marked : (taken : List (List ℕ)) (keys : List OneTimeKey) → List OneTimeKey
+marked taken keys = map (mark taken) keys
 
 abbrev pub one_time_public : OneTimeKey → List ℕ
 one_time_public key = key.public
 
+-- Where the secret half of a public key is: at a place among the one-time keys, or else among the fallback keys.
+abbrev pub HoldsAt : (account : Account) (public secret : List ℕ) → Option ℕ → Type 0
+HoldsAt account public secret (some at) =
+    (key : OneTimeKey) × IsFirst one_time_public public account.one_time at key × (secret ≡ key.secret)
+HoldsAt account public secret none =
+    HasNone one_time_public public account.one_time
+    × (at : ℕ) × (key : OneTimeKey) × IsFirst one_time_public public account.fallback at key × (secret ≡ key.secret)
+
+abbrev pub Holds : (account : Account) (public : List ℕ) (held : Held) → Type 0
+Holds account public held = HoldsAt account public held.secret held.one_time
+
+-- A one-time key is gone after its use, and a fallback key stays.
+abbrev pub after_use : (account : Account) → Option ℕ → Account
+after_use account (some at) = with_lists account (without at account.one_time) account.fallback
+after_use account none = account
+
 abbrev pub IsFirstKey : (public : List ℕ) (keys : List OneTimeKey) (at : ℕ) → Type 0
 IsFirstKey public keys at = (key : OneTimeKey) × IsFirst one_time_public public keys at key
 
--- The message is a first one from this identity, it names a one-time key of the account, and the new session reads it. The key
--- is gone afterwards.
+-- The message is a first one from this identity, it names a one-time or fallback key of the account, and the new session reads
+-- it.
 abbrev pub IsAccepted :
     (old : Account) (their_identity bytes : List ℕ) (session : Session) (plain : List ℕ) (new : Account) → Type 0
 IsAccepted old their_identity bytes session plain new =
-    (beginning : Beginning) × (letter : Letter) × (at : ℕ) × (key : OneTimeKey) × (start : Session)
+    (beginning : Beginning) × (letter : Letter) × (held : Held) × (start : Session)
     × IsLetter letter × IsBeginning beginning
     × (bytes ≡ first_message beginning (written letter))
     × (beginning.identity ≡ their_identity)
-    × IsFirst one_time_public beginning.one_time old.one_time at key
-    × (inbound old.identity_secret key.secret beginning letter.ratchet_key ≡ some start)
+    × Holds old beginning.one_time held
+    × (inbound old.identity_secret held.secret beginning letter.ratchet_key ≡ some start)
     × Reads start letter plain session
-    × (new ≡ with_keys old (without at old.one_time))
+    × (new ≡ after_use old held.one_time)

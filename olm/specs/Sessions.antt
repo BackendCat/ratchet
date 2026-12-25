@@ -149,6 +149,10 @@ IsMessage beginning First bytes letter =
     IsLetter letter × IsBeginning beginning × (bytes ≡ first_message beginning (written letter))
 IsMessage beginning Later bytes letter = IsLetter letter × (bytes ≡ written letter)
 
+-- The message is a first one that names these keys, whatever else it holds.
+abbrev pub IsBegunBy : (beginning : Beginning) (bytes : List ℕ) → Type 0
+IsBegunBy beginning bytes = IsBeginning beginning × (later : List ℕ) × (bytes ≡ first_message beginning later)
+
 -- ---- With random bytes
 
 abbrev pub IsDrawn : List ℕ → Type 0

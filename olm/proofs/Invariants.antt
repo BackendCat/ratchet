@@ -2,10 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.olm.crate.given use
-    account-impl-Account-mark_keys_as_published-given, account-impl-Account-one_time_keys-given, account-position-given,
+    account-impl-Account-one_time_keys-given, account-is_among-given, account-mark-given, account-position-given,
     kept-keep_last-given, received-impl-Received-decrypt-given, received-position-given,
     saved-impl-Saved-for-Vec-T-read-given, saved-impl-Saved-for-Vec-T-write_to-given, session-impl-Session-decrypt_parts-given
-from Rattle.olm.specs use NoneBefore, WholeList, after, chain_key, last, missing, one_time_public, published, saved_list, skipped_index, unpublished
+from Rattle.olm.specs use
+    NoneBefore, WholeList, after, chain_key, is_among, last, missing, one_time_public, saved_list, skipped_index, unpublished
+from Rattle.olm.specs.Lemmas.Accounts use marked_until
 from Rattle.olm.types use account-OneTimeKey as OneTimeKey, received-Received as Received, received-Skipped as Skipped
 from native.List use drop, length, take
 from std.List use List, map, ◌++◌
@@ -48,12 +50,14 @@ account-impl-Account-one_time_keys = record {
   loop-key = λ now. now.keys ++ unpublished now.key-iterator ≡ unpublished now.self.now.one_time;
 }
 
-abbrev pub account-impl-Account-mark_keys_as_published {𝓁} : account-impl-Account-mark_keys_as_published-given {𝓁, _}
-account-impl-Account-mark_keys_as_published = record {
-  loop-at = λ now.
-      let first = now.args.self.old in
-      (now.self.old.identity_secret ≡ first.identity_secret) × (now.self.old.signing_seed ≡ first.signing_seed)
-      × (now.self.old.one_time ≡ map published (take now.at first.one_time) ++ drop now.at first.one_time);
+abbrev pub account-mark {𝓁} : account-mark-given {𝓁, _}
+account-mark = record {
+  loop-at = λ now. now.keys.old ≡ marked_until now.taken.now now.at now.args.keys.old;
+}
+
+abbrev pub account-is_among {𝓁} : account-is_among-given {𝓁, _}
+account-is_among = record {
+  loop-key = λ now. is_among now.key-iterator now.wanted.now ≡ is_among now.args.keys.now now.wanted.now;
 }
 
 abbrev pub saved-impl-Saved-for-Vec-T-write_to {𝓁} : (g : _) → saved-impl-Saved-for-Vec-T-write_to-given {𝓁, _} g

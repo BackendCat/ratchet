@@ -118,7 +118,9 @@ saved-impl-Account-save-returns-clause-whole known =
     let ranges = known.ranges in
     ( ranges.self-identity_secret-length, ranges.self-signing_seed-length
     , all-whole WholeKey known.args.self.now.one_time (λ i item is.
-        let (secret, (_, (public, _))) = ranges.self-one_time-facts.1 i item is in (secret, public)) )
+        let (secret, (_, (public, _))) = ranges.self-one_time-facts.1 i item is in (secret, public))
+    , all-whole WholeKey known.args.self.now.fallback (λ i item is.
+        let (secret, (_, (public, _))) = ranges.self-fallback-facts.1 i item is in (secret, public)) )
 
 pub saved-impl-Session-restore-returns {𝓁} : saved-impl-Session-restore-returns-goal {𝓁}
 saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_sending, whole_received) =
@@ -158,23 +160,25 @@ saved-impl-Session-restore-returns known it (whole_beginning, whole_root, whole_
             absurd (cc only (yes_there, way.if-eq.is)) ) ]
 
 pub saved-impl-Account-restore-returns {𝓁} : saved-impl-Account-restore-returns-goal {𝓁}
-saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_keys) =
+saved-impl-Account-restore-returns known it (whole_identity, whole_seed, whole_keys, whole_fallback) =
     let bytes = known.args.bytes.now in
     let (first, rest) = known.in_ok-rest.field-0 in
     let parted : bytes ≡ first.now ∷ rest.now = grind only (known.split_first-rest.ensures.value, known.in_ok-rest.is) in
     let read : Account = record {
         identity_secret = known.read-identity_secret.result.0; signing_seed = known.read-signing_seed.result.0;
-        one_time = known.read-one_time.result.0
+        one_time = known.read-one_time.result.0; fallback = known.read-fallback.result.0
       } in
     let again : known.as_slice.result.now ≡ 2 ∷ saved_account read = known.as_slice.ensures.value ∙ known.save.ensures.value in
     let only : bytes ≡ 2 ∷ saved_account it → read ≡ it =
       λ is.
         let keys = saved_list saved_key it.one_time in
+        let fallback = saved_list saved_key it.fallback in
         let fields = ap (drop 1) (sym parted ∙ is) in
-        let (a, after) = known.read-identity_secret.ensures.read it.identity_secret (it.signing_seed ++ keys) whole_identity fields in
-        let (b, after) = known.read-signing_seed.ensures.read it.signing_seed keys whole_seed after in
-        let (c, _) = known.read-one_time.ensures.read it.one_time [] whole_keys (after ∙ sym (append-nil keys)) in
-        λ i. record { identity_secret = a i; signing_seed = b i; one_time = c i } in
+        let (a, after) = known.read-identity_secret.ensures.read it.identity_secret (it.signing_seed ++ (keys ++ fallback)) whole_identity fields in
+        let (b, after) = known.read-signing_seed.ensures.read it.signing_seed (keys ++ fallback) whole_seed after in
+        let (c, after) = known.read-one_time.ensures.read it.one_time fallback whole_keys after in
+        let (d, _) = known.read-fallback.ensures.read it.fallback [] whole_fallback (after ∙ sym (append-nil fallback)) in
+        λ i. record { identity_secret = a i; signing_seed = b i; one_time = c i; fallback = d i } in
     elim known.if-eq.branch [
       | inl way ↦
         let same : known.as_slice.result.now ≡ bytes =

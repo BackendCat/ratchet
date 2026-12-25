@@ -1,74 +1,99 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Accounts ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
 from Rattle.olm.crate.needs use
-    account-impl-Account-accept_session-in_bounds-value-goal, account-impl-Account-accept_session-remove-allowed-goal,
-    account-impl-Account-accept_session-returns-clause-complete-goal,
-    account-impl-Account-mark_keys_as_published-loop-at-preserved-goal,
-    account-impl-Account-mark_keys_as_published-returns-goal, account-position-returns-clause-none-goal
-from Rattle.olm.specs use IsFirst, Letter, Reads, all_published, inbound, letter_of, one_time_public, published
-from Rattle.olm.specs.Lemmas.Accounts use mark-next, marked
-from Rattle.olm.specs.Lemmas.Lists use first-is-one, found-inside
+    account-impl-Account-accept_session-remove-allowed-goal, account-impl-Account-accept_session-returns-clause-complete-goal,
+    account-impl-Account-fallback_key-returns-goal, account-impl-Account-held-in_bounds-value-2-goal,
+    account-impl-Account-held-in_bounds-value-goal, account-mark-loop-at-preserved-goal, account-mark-returns-goal,
+    account-position-returns-clause-none-goal
+from Rattle.olm.specs use Holds, HoldsAt, IsFirst, Letter, Reads, inbound, is_among, letter_of, mark, marked, offered_fallback
+from Rattle.olm.specs.Lemmas.Accounts use holds-is-one, mark-next, marked_until, offered-last
+from Rattle.olm.specs.Lemmas.Lists use found-inside, set-same
 from Rattle.olm.types use
-    account-Account as Account, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, message-Parts as Parts
-from RattleGenerated.Prelude use Ok, Some
+    account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning,
+    message-Parts as Parts
+from RattleGenerated.Prelude use None, Ok, Some, false, true
 from RattleLanguage.Target use address_space
-from native.List use drop, drop_of_length-le, get_elem?, length, set, take, take_of_length-le
-from std.List use List, [], append-nil, map, ◌++◌
+from native.List use drop, drop_of_length-le, get_elem?, length, lengths, set, take, take_of_length-le
+from std.Bool use cond
+from std.List use List, [], append-nil, ◌++◌
 from std.Logic use inl, inr
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub account-position-returns-clause-none {𝓁} : account-position-returns-clause-none-goal {𝓁}
-account-position-returns-clause-none known none at item is =
+account-position-returns-clause-none known missing at item is =
     let inside = found-inside known.args.keys.now at item is in
     known.loop-at.invariant at item (omega only (inside, known.loop-at-test.is, known.len.ensures.value)) is
 
-pub account-impl-Account-mark_keys_as_published-loop-at-preserved {𝓁} :
-    account-impl-Account-mark_keys_as_published-loop-at-preserved-goal {𝓁}
-account-impl-Account-mark_keys_as_published-loop-at-preserved known =
-    let at = known.loop-at.at in
-    let first = known.args.self.old.one_time in
-    let (same_identity, same_signing, before) = known.loop-at.invariant in
-    let key = known.element-value.value in
-    let old : known.deref_mut.result.old ≡ marked at first = known.deref_mut.ensures.before ∙ before in
-    let step : suc at ≡ (at + 1) % (address_space known.target) = grind in
-    ( same_identity, same_signing
-    , sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ l. set l at (published key)) old
-      ∙ mark-next at first key (ap (λ l. get_elem? l at) (sym old) ∙ known.element-value.is)
-      ∙ ap (λ n. marked n first) step )
-
-pub account-impl-Account-mark_keys_as_published-returns {𝓁} : account-impl-Account-mark_keys_as_published-returns-goal {𝓁}
-account-impl-Account-mark_keys_as_published-returns known =
-    let at = known.loop-at.at in
-    let old = known.args.self.old in
-    let all : length old.one_time ≤ at = omega only (known.loop-at-test.is, known.len.ensures.value) in
-    let (_, _, marks) = known.loop-at.invariant in
-    let whole : marked at old.one_time ≡ map published old.one_time =
-      ap₂ (λ front back. map published front ++ back) (take_of_length-le old.one_time all) (drop_of_length-le old.one_time all)
-      ∙ append-nil (map published old.one_time) in
-    known.end-self
-    ∙ ap (λ keys. record { identity_secret = old.identity_secret; signing_seed = old.signing_seed; one_time = keys })
-      (marks ∙ whole)
-
-pub account-impl-Account-accept_session-in_bounds-value {𝓁} : account-impl-Account-accept_session-in_bounds-value-goal {𝓁}
-account-impl-Account-accept_session-in_bounds-value known =
-    let at = known.in-Some-position.field-0 in
-    let (item, (first, _, _)) = known.position-at.ensures.found at known.in-Some-position.is in
+pub account-impl-Account-held-in_bounds-value {𝓁} : account-impl-Account-held-in_bounds-value-goal {𝓁}
+account-impl-Account-held-in_bounds-value known =
+    let at = known.in-Some.field-0 in
+    let (item, (first, _, _)) = known.position.ensures.found at known.in-Some.is in
     let inside = found-inside known.deref.result.now at item first in
-    grind only (inside, known.deref.ensures.value, known.deref-one_time.ensures.value)
+    grind only (inside, known.deref.ensures.value, known.deref-in-Some.ensures.value)
+
+pub account-impl-Account-held-in_bounds-value-2 {𝓁} : account-impl-Account-held-in_bounds-value-2-goal {𝓁}
+account-impl-Account-held-in_bounds-value-2 known =
+    let at = known.in-Some-position.field-0 in
+    let (item, (first, _, _)) = known.position-2.ensures.found at known.in-Some-position.is in
+    let inside = found-inside known.deref-2.result.now at item first in
+    grind only (inside, known.deref-2.ensures.value, known.deref-in-Some-2.ensures.value)
+
+pub account-mark-loop-at-preserved {𝓁} : account-mark-loop-at-preserved-goal {𝓁}
+account-mark-loop-at-preserved known =
+    let at = known.loop-at.at in
+    let first = known.args.keys.old in
+    let taken = known.args.taken.now in
+    let key = known.element-value.value in
+    let there : get_elem? (marked_until taken at first) at ≡ some key =
+      ap (λ l. get_elem? l at) (sym (known.deref.ensures.value ∙ known.loop-at.invariant)) ∙ known.element-value.is in
+    let step : suc at ≡ (at + 1) % (address_space known.target) = grind in
+    let next : set (marked_until taken at first) at (mark taken key) ≡ marked_until taken ((at + 1) % (address_space known.target)) first =
+      mark-next taken at first key there ∙ ap (λ n. marked_until taken n first) step in
+    elim known.if-is_among.branch [
+      | inl way ↦
+        let old : way.deref_mut.result.old ≡ marked_until taken at first = way.deref_mut.ensures.before ∙ known.loop-at.invariant in
+        let same : way.element-value-2.value ≡ key = grind only (way.element-value-2.is, old, there) in
+        let among : is_among taken key.public ≡ true = sym known.is_among.ensures.value ∙ way.if-is_among.is in
+        way.keys-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value
+        ∙ ap₂ (λ l (k : OneTimeKey). set l at (record { secret = k.secret; public = k.public; is_published = true })) old same
+        ∙ ap (λ b. set (marked_until taken at first) at
+            (record { secret = key.secret; public = key.public; is_published = cond b true key.is_published })) (sym among)
+        ∙ next
+      | inr way ↦
+        let among : is_among taken key.public ≡ false = sym known.is_among.ensures.value ∙ way.if-is_among.is in
+        way.keys-is ∙ known.loop-at.invariant ∙ sym (set-same (marked_until taken at first) at key there)
+        ∙ ap (λ b. set (marked_until taken at first) at
+            (record { secret = key.secret; public = key.public; is_published = cond b true key.is_published })) (sym among)
+        ∙ next ]
+
+pub account-mark-returns {𝓁} : account-mark-returns-goal {𝓁}
+account-mark-returns known =
+    let at = known.loop-at.at in
+    let first = known.args.keys.old in
+    let taken = known.args.taken.now in
+    let all : length first ≤ at = omega only (known.loop-at-test.is, known.len.ensures.value) in
+    known.end-keys ∙ known.loop-at.invariant
+    ∙ ap₂ (λ front back. marked taken front ++ back) (take_of_length-le first all) (drop_of_length-le first all)
+    ∙ append-nil (marked taken first)
 
 pub account-impl-Account-accept_session-remove-allowed {𝓁} : account-impl-Account-accept_session-remove-allowed-goal {𝓁}
 account-impl-Account-accept_session-remove-allowed known outside =
-    let at = known.in-Some-position.field-0 in
-    let (item, (first, _, _)) = known.position-at.ensures.found at known.in-Some-position.is in
-    let inside = found-inside known.deref.result.now at item first in
-    absurd (grind only (inside, outside, known.deref.ensures.value))
+    let held = known.in-Some-held.field-0 in
+    let at = known.in-Some-one_time.field-0 in
+    let holds : HoldsAt known.args.self.old known.in-Some.field-0.0.one_time held.secret (some at) =
+      subst (HoldsAt known.args.self.old known.in-Some.field-0.0.one_time held.secret) known.in-Some-one_time.is
+        (known.held-held.ensures.found held known.in-Some-held.is) in
+    let (key, (there, _, _), _) = holds in
+    let inside = found-inside known.args.self.old.one_time at key there in
+    absurd (grind only (inside, outside))
 
 pub account-impl-Account-accept_session-returns-clause-complete {𝓁} :
     account-impl-Account-accept_session-returns-clause-complete-goal {𝓁}
 account-impl-Account-accept_session-returns-clause-complete known session plain new
-    (beginning, letter, at, key, start, is_letter, is_beginning, is, _, first, starts, reads, _) =
+    (beginning, letter, held, start, is_letter, is_beginning, is, _, holds, starts, reads, _) =
     let old = known.args.self.old in
     let (cut, is_cut, same_beginning, same_later) = known.first_parts-beginning.ensures.complete beginning _ is_beginning is in
     let cut_is : cut ≡ known.in-Some.field-0 = cc only (is_cut, known.in-Some.is) in
@@ -77,18 +102,14 @@ account-impl-Account-accept_session-returns-clause-complete known session plain 
       known.parts-it.ensures.complete letter is_letter (ap (λ c. c.1.now) (sym cut_is) ∙ same_later) in
     let parts_are : parts ≡ known.in-Some-parts.field-0 = cc only (is_parts, known.in-Some-parts.is) in
     let letters : letter_of known.in-Some-parts.field-0 ≡ letter = ap letter_of (sym parts_are) ∙ same_letter in
-    let there = known.in-Some-position.field-0 in
-    let (item, found) = known.position-at.ensures.found there known.in-Some-position.is in
-    let keys_are : known.deref.result.now ≡ old.one_time = known.deref.ensures.value in
-    let found = subst (λ l. IsFirst one_time_public beginning.one_time l there item) keys_are
-      (subst (λ (b : Beginning). IsFirst one_time_public b.one_time known.deref.result.now there item) begins found) in
-    let (same_place, same_key) = first-is-one one_time_public beginning.one_time old.one_time there at item key found first in
-    let element : known.element-value.value ≡ key =
-      grind only (known.element-value.is, known.deref-one_time.ensures.value, same_place, first.0) in
+    let found : Holds old beginning.one_time known.in-Some-held.field-0 =
+      subst (λ (b : Beginning). Holds old b.one_time known.in-Some-held.field-0) begins
+        (known.held-held.ensures.found known.in-Some-held.field-0 known.in-Some-held.is) in
+    let same : known.in-Some-held.field-0 ≡ held = holds-is-one old beginning.one_time _ held found holds in
     let started : Some known.in-Some-inbound.field-0 ≡ Some start =
       sym known.in-Some-inbound.is ∙ known.inbound-session.ensures.value
-      ∙ ap (λ (k : OneTimeKey). inbound old.identity_secret k.secret known.in-Some.field-0.0 known.in-Some-parts.field-0.ratchet_key.now) element
-      ∙ ap₂ (λ b (l : Letter). inbound old.identity_secret key.secret b l.ratchet_key) begins letters
+      ∙ ap (λ (h : Held). inbound old.identity_secret h.secret known.in-Some.field-0.0 known.in-Some-parts.field-0.ratchet_key.now) same
+      ∙ ap₂ (λ b (l : Letter). inbound old.identity_secret held.secret b l.ratchet_key) begins letters
       ∙ starts in
     let start_is : known.in-Some-inbound.field-0 ≡ start = cc only started in
     let reads = subst (λ l. Reads known.in-Some-inbound.field-0 l plain session) (sym letters)
@@ -97,3 +118,27 @@ account-impl-Account-accept_session-returns-clause-complete known session plain 
     elim known.match-decrypt_parts.branch [
       | inl way ↦ (_, way.value-is, cc only (read, way.in-Ok.is))
       | inr way ↦ absurd (grind only (read, way.in-Err.is)) ]
+
+pub account-impl-Account-fallback_key-returns {𝓁} : account-impl-Account-fallback_key-returns-goal {𝓁}
+account-impl-Account-fallback_key-returns known =
+    let keys = known.args.self.now.fallback in
+    let same : known.deref.result.now ≡ keys = known.deref.ensures.value in
+    let at_end : (key : _) → known.last.result ≡ Some key → get_elem? keys (length keys - 1) ≡ some key.now =
+      λ key is.
+        subst (λ l. get_elem? l (length l - 1) ≡ some key.now) same
+          (subst (Gets (0 < length known.deref.result.now) (λ it. HasAt known.deref.result.now (length known.deref.result.now - 1) it.now))
+            is known.last.ensures.value).1 in
+    elim known.after-match-last.branch [
+      | inl way ↦
+        let key = way.in-Some.field-0 in
+        way.value-is ∙ ap (λ b. cond b none (some key.now.public)) (sym way.if-not-is_published.is)
+        ∙ sym (offered-last keys key.now (at_end key way.in-Some.is))
+      | inr way ↦ way.value-is ∙ (elim way.not-in-Some.branch [
+          | inl way ↦
+            let empty : keys ≡ [] =
+              sym same ∙ grind only (subst (Gets (0 < length known.deref.result.now) _) way.in-None.is known.last.ensures.value, lengths) in
+            ap offered_fallback (sym empty)
+          | inr way ↦
+            let key = way.in-Some.field-0 in
+            ap (λ b. cond b none (some key.now.public)) (sym way.if-not-is_published.is)
+            ∙ sym (offered-last keys key.now (at_end key way.in-Some.is)) ]) ]

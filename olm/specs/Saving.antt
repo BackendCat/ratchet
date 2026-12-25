@@ -46,7 +46,8 @@ abbrev pub saved_key : OneTimeKey → List ℕ
 saved_key it = cond it.is_published 1 0 ∷ (it.secret ++ it.public)
 
 abbrev pub saved_account : Account → List ℕ
-saved_account it = it.identity_secret ++ (it.signing_seed ++ saved_list saved_key it.one_time)
+saved_account it =
+    it.identity_secret ++ (it.signing_seed ++ (saved_list saved_key it.one_time ++ saved_list saved_key it.fallback))
 
 -- ---- What a value of each type has: keys of 32 bytes and indices of 32 bits
 
@@ -81,4 +82,5 @@ abbrev pub WholeKey : OneTimeKey → Type 0
 WholeKey it = IsKey it.secret × IsKey it.public
 
 abbrev pub WholeAccount : Account → Type 0
-WholeAccount it = IsKey it.identity_secret × IsKey it.signing_seed × WholeList WholeKey it.one_time
+WholeAccount it =
+    IsKey it.identity_secret × IsKey it.signing_seed × WholeList WholeKey it.one_time × WholeList WholeKey it.fallback

@@ -132,8 +132,21 @@ fn answer(kept: &mut Kept, words: &[&str]) -> String {
             }
             all
         }
-        ("published", [at]) => {
-            kept.accounts[number(at) as usize].mark_keys_as_published();
+        ("published", [at, keys]) => {
+            let keys: Vec<[u8; 32]> = bytes(keys).chunks_exact(32).map(|key| *key.as_array().unwrap()).collect();
+            kept.accounts[number(at) as usize].mark_keys_as_published(&keys);
+            return String::from("done");
+        }
+        ("new_fallback", [at]) => {
+            kept.accounts[number(at) as usize].generate_fallback_key().unwrap();
+            return String::from("done");
+        }
+        ("fallback_key", [at]) => match kept.accounts[number(at) as usize].fallback_key() {
+            Some(key) => key.to_vec(),
+            None => return String::from("none"),
+        },
+        ("forget_fallback", [at]) => {
+            kept.accounts[number(at) as usize].forget_previous_fallback_key();
             return String::from("done");
         }
         ("save_account", [at]) => kept.accounts[number(at) as usize].save(),
@@ -172,6 +185,9 @@ fn answer(kept: &mut Kept, words: &[&str]) -> String {
             }
             None => return String::from("none"),
         },
+        ("is_begun_by", [at, message]) => {
+            return format!("{}", kept.sessions[number(at) as usize].is_begun_by(&bytes(message)));
+        }
         ("session_id", [at]) => kept.sessions[number(at) as usize].session_id().to_vec(),
         ("encrypt", [at, plain]) => {
             let message = kept.sessions[number(at) as usize].encrypt(&bytes(plain)).unwrap();

@@ -1,19 +1,48 @@
-from Prim.Native.Nat use suc, zero, ℕ
-from Rattle.olm.specs.Accounts use published
-from Rattle.olm.types use account-OneTimeKey as OneTimeKey
-from native.List use drop, get_elem?, set, take
-from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use some
-from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.olm.specs.Accounts use Holds, HoldsAt, mark, marked, offered_fallback, one_time_public
+from Rattle.olm.specs.Lemmas.Lists use first-is-one
+from Rattle.olm.types use account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey
+from native.List use drop, get_elem?, length, set, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use Path, ap, ap₂, sym, ◌∙◌, ◌≡◌
 
--- The first `at` keys are marked.
-abbrev pub marked : (at : ℕ) (keys : List OneTimeKey) → List OneTimeKey
-marked at keys = map published (take at keys) ++ drop at keys
+-- The first `at` keys are looked at.
+abbrev pub marked_until : (taken : List (List ℕ)) (at : ℕ) (keys : List OneTimeKey) → List OneTimeKey
+marked_until taken at keys = marked taken (take at keys) ++ drop at keys
 
-pub mark-next : (at : ℕ) (keys : List OneTimeKey) (key : OneTimeKey) → get_elem? (marked at keys) at ≡ some key
-    → set (marked at keys) at (published key) ≡ marked (suc at) keys
-mark-next zero [] key is = absurd (grind only is)
-mark-next (suc at) [] key is = absurd (grind only is)
-mark-next zero (first ∷ rest) key is =
-    let same : key ≡ first = grind only is in ap (λ k. published k ∷ rest) same
-mark-next (suc at) (first ∷ rest) key is = ap (λ l. published first ∷ l) (mark-next at rest key is)
+pub mark-next : (taken : List (List ℕ)) (at : ℕ) (keys : List OneTimeKey) (key : OneTimeKey)
+    → get_elem? (marked_until taken at keys) at ≡ some key
+    → set (marked_until taken at keys) at (mark taken key) ≡ marked_until taken (suc at) keys
+mark-next taken zero [] key is = absurd (grind only is)
+mark-next taken (suc at) [] key is = absurd (grind only is)
+mark-next taken zero (first ∷ rest) key is =
+    let same : key ≡ first = grind only is in ap (λ k. mark taken k ∷ rest) same
+mark-next taken (suc at) (first ∷ rest) key is = ap (λ l. mark taken first ∷ l) (mark-next taken at rest key is)
+
+pub offered-last : (keys : List OneTimeKey) (key : OneTimeKey) → get_elem? keys (length keys - 1) ≡ some key
+    → offered_fallback keys ≡ cond key.is_published none (some key.public)
+offered-last [] key is = absurd (grind only is)
+offered-last (first ∷ []) key is =
+    let same : first ≡ key = grind only is in ap (λ (k : OneTimeKey). cond k.is_published none (some k.public)) same
+offered-last (first ∷ second ∷ rest) key is =
+    offered-last (second ∷ rest) key (grind only is)
+
+-- There is one answer to where the secret half of a key is.
+pub holds-is-one : (account : Account) (public : List ℕ) (held held' : Held) → Holds account public held → Holds account public held'
+    → held ≡ held'
+holds-is-one account public held held' = one held.one_time held'.one_time held.secret held'.secret
+  where
+    pair : (secret : List ℕ) (one_time : Option ℕ) → Held
+    pair secret one_time = record { secret = secret; one_time = one_time }
+    one : (at at' : Option ℕ) (secret secret' : List ℕ) → HoldsAt account public secret at → HoldsAt account public secret' at'
+        → Path Held (record { secret = secret; one_time = at }) (record { secret = secret'; one_time = at' })
+    one (some at) (some at') secret secret' (key, first, is) (key', first', is') =
+        let (same, keys) = first-is-one one_time_public public account.one_time at at' key key' first first' in
+        ap₂ pair (is ∙ ap (λ (k : OneTimeKey). k.secret) keys ∙ sym is') (ap some same)
+    one none none secret secret' (_, at, key, first, is) (_, at', key', first', is') =
+        let (_, keys) = first-is-one one_time_public public account.fallback at at' key key' first first' in
+        ap (λ s. pair s none) (is ∙ ap (λ (k : OneTimeKey). k.secret) keys ∙ sym is')
+    one (some at) none secret secret' (key, (is, has, _), _) (none_there, _, _, _, _) = absurd (none_there at key is has)
+    one none (some at) secret secret' (none_there, _, _, _, _) (key, (is, has, _), _) = absurd (none_there at key is has)

@@ -252,6 +252,7 @@ impl Account {
         self.identity_secret.write_to(&mut bytes);
         self.signing_seed.write_to(&mut bytes);
         self.one_time.write_to(&mut bytes);
+        self.fallback.write_to(&mut bytes);
         bytes
     }
 
@@ -265,8 +266,9 @@ impl Account {
         let (_, rest) = bytes.split_first()?;
         let (identity_secret, rest) = <[u8; 32]>::read(rest);
         let (signing_seed, rest) = <[u8; 32]>::read(rest);
-        let (one_time, _) = Vec::<OneTimeKey>::read(rest);
-        let account = Account { identity_secret, signing_seed, one_time };
+        let (one_time, rest) = Vec::<OneTimeKey>::read(rest);
+        let (fallback, _) = Vec::<OneTimeKey>::read(rest);
+        let account = Account { identity_secret, signing_seed, one_time, fallback };
         if account.save().as_slice() == bytes { Some(account) } else { None }
     }
 }

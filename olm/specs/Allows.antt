@@ -11,6 +11,7 @@ allowances = [
   ("", allocations),
   ("account::impl-Account::new", calls_named [ "getrandom" ]),
   ("account::impl-Account::generate_one_time_key", calls_named [ "getrandom" ]),
+  ("account::impl-Account::generate_fallback_key", calls_named [ "getrandom" ]),
   ("account::impl-Account::begin_session", calls_named [ "getrandom" ]),
   ("session::impl-Session::encrypt", calls_named [ "getrandom" ]),
 ]

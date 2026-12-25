@@ -80,7 +80,11 @@ def compare_parts():
         check(driver.call("to_base64", message), text or "", "to_base64")
         if text:
             check(driver.bytes("from_base64", text.encode()), message, "from_base64")
-            check(driver.call("from_base64", text.encode() + b"="), "none", "padded base64")
+            padded = base64.b64encode(message)
+            check(driver.bytes("from_base64", padded), message, "padded base64")
+            check(driver.call("from_base64", padded + b"="), "none", "base64 with too much padding")
+            if padded.endswith(b"=="):
+                check(driver.call("from_base64", padded[:-1]), "none", "base64 with too little padding")
             check(driver.call("from_base64", text.encode() + b"\n"), "none", "base64 with a line break")
 
         signer = ed25519.Ed25519PrivateKey.from_private_bytes(key)
@@ -192,7 +196,7 @@ class Ours:
     def one_time_key(self):
         driver.call("new_one_time", self.account)
         key = driver.bytes("one_time_keys", self.account)
-        driver.call("published", self.account)
+        driver.call("published", self.account, key)
         check(driver.bytes("one_time_keys", self.account), b"", "published keys")
         return key
 

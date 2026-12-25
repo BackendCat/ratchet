@@ -6,8 +6,11 @@ use super::message::{first_parts, parts};
 use super::session::{ReadError, Session};
 use randomness::{NoRandomness, random_key};
 
-/// So many one-time keys are kept, and the oldest goes first.
-pub const KEPT_KEYS: usize = 100;
+/// So many one-time keys are kept, and the oldest goes first. A server is offered about 50 at a time, and whoever took one may
+/// write much later, so this is twenty times as many. More would make each save longer.
+pub const KEPT_KEYS: usize = 1000;
+/// The current fallback key and the one before.
+const KEPT_FALLBACK_KEYS: usize = 2;
 
 #[derive(Drop)]
 pub struct Account {
@@ -15,6 +18,8 @@ pub struct Account {
     pub(crate) signing_seed: [u8; 32],
     /// The oldest is in front.
     pub(crate) one_time: Vec<OneTimeKey>,
+    /// The current one is at the end.
+    pub(crate) fallback: Vec<OneTimeKey>,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +51,7 @@ impl Account {
         ensures {
             (account : _) → result ≡ Ok account
                 → specs.IsDrawn account.identity_secret × specs.IsDrawn account.signing_seed × (account.one_time ≡ [])
+                    × (account.fallback ≡ [])
         }
     {
         Ok(Account::from_secrets(random_key()?, random_key()?))
@@ -55,7 +61,7 @@ impl Account {
     pub fn from_secrets(identity_secret: [u8; 32], signing_seed: [u8; 32]) -> Account
         ensures { result ≡ specs.begun identity_secret signing_seed }
     {
-        Account { identity_secret, signing_seed, one_time: Vec::new() }
+        Account { identity_secret, signing_seed, one_time: Vec::new(), fallback: Vec::new() }
     }
 
     /// The public key by which others begin sessions, Curve25519.
@@ -99,11 +105,55 @@ impl Account {
     pub fn add_one_time_key(&mut self, secret: [u8; 32])
         ensures { self.new ≡ specs.with_key self.old secret }
     {
-        self.one_time.push(OneTimeKey { secret, public: public_key(&secret), is_published: false });
+        self.one_time.push(OneTimeKey::new(secret));
         keep_last(&mut self.one_time, KEPT_KEYS);
     }
 
-    /// The public keys that are not published yet.
+    /// Makes a new fallback key the current one. A server hands it out when the one-time keys have run out, so that others can
+    /// always begin a session. The one before still works, for messages that are on their way, and the one before that is
+    /// gone.
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn generate_fallback_key(&mut self) -> Result<(), NoRandomness>
+        ensures added {
+            (unit : _) → result ≡ Ok unit
+                → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_fallback self.old secret)
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
+        let secret = random_key()?;
+        self.add_fallback_key(secret);
+        Ok(())
+    }
+
+    /// For tests: `generate_fallback_key` with a key that the caller chose.
+    pub fn add_fallback_key(&mut self, secret: [u8; 32])
+        ensures { self.new ≡ specs.with_fallback self.old secret }
+    {
+        self.fallback.push(OneTimeKey::new(secret));
+        keep_last(&mut self.fallback, KEPT_FALLBACK_KEYS);
+    }
+
+    /// Drops the fallback key before the current one. A key that many sessions begin with is worth less the longer it is kept,
+    /// so do this some hours after the current one was published.
+    pub fn forget_previous_fallback_key(&mut self)
+        ensures { self.new ≡ specs.with_lists self.old self.old.one_time (specs.last 1 self.old.fallback) }
+    {
+        keep_last(&mut self.fallback, 1);
+    }
+
+    /// The current fallback key, if it is not published yet.
+    pub fn fallback_key(&self) -> Option<[u8; 32]>
+        ensures { result ≡ specs.offered_fallback self.now.fallback }
+    {
+        match self.fallback.last() {
+            Some(key) if !key.is_published => Some(key.public),
+            _ => None,
+        }
+    }
+
+    /// The public one-time keys that are not published yet.
     pub fn one_time_keys(&self) -> Vec<[u8; 32]>
         ensures { result ≡ specs.unpublished self.now.one_time }
     {
@@ -116,12 +166,16 @@ impl Account {
         keys
     }
 
-    pub fn mark_keys_as_published(&mut self)
-        ensures { self.new ≡ specs.all_published self.old }
-    {
-        for at in 0..self.one_time.len() {
-            self.one_time[at].is_published = true;
+    /// Tells the account that the server has these keys, one-time and fallback. Give the ones that were uploaded: others may
+    /// have been made since.
+    pub fn mark_keys_as_published(&mut self, keys: &[[u8; 32]])
+        ensures {
+            self.new ≡ specs.with_lists self.old (specs.marked keys.now self.old.one_time)
+                (specs.marked keys.now self.old.fallback)
         }
+    {
+        mark(&mut self.one_time, keys);
+        mark(&mut self.fallback, keys);
     }
 
     /// A session with a device whose keys the caller has checked. This side writes first.
@@ -154,8 +208,10 @@ impl Account {
         }
     }
 
-    /// The session that a first message begins, and what it says. The one-time key is gone afterwards. After an error, the
-    /// account is as before.
+    /// The session that a first message begins, and what it says. First ask the sessions with this sender whether the message
+    /// belongs to one of them, by `Session::is_begun_by`: each first message is one of several, and with a fallback key even
+    /// the same message would begin a second session. A one-time key is gone afterwards. After an error, the account is as
+    /// before.
     pub fn accept_session(&mut self, their_identity: &[u8; 32], message: &[u8]) -> Result<(Session, Vec<u8>), SessionError>
         ensures read {
             (it : _) → result ≡ Ok it
@@ -175,19 +231,73 @@ impl Account {
             return Err(SessionError::OtherIdentity);
         }
 
-        let Some(at) = position(&self.one_time, &beginning.one_time) else { return Err(SessionError::UnknownKey) };
-        let one_time = self.one_time[at].secret;
-        let Some(mut session) = Session::inbound(&self.identity_secret, &one_time, &beginning, it.ratchet_key) else {
+        let Some(held) = self.held(&beginning.one_time) else { return Err(SessionError::UnknownKey) };
+        let Some(mut session) = Session::inbound(&self.identity_secret, &held.secret, &beginning, it.ratchet_key) else {
             return Err(SessionError::WeakKey);
         };
         match session.decrypt_parts(&it) {
             Ok(plain) => {
-                self.one_time.remove(at);
+                if let Some(at) = held.one_time {
+                    self.one_time.remove(at);
+                }
                 Ok((session, plain))
             }
             Err(error) => Err(SessionError::Message(error)),
         }
     }
+
+    fn held(&self, public: &[u8; 32]) -> Option<Held>
+        ensures found { (it : _) → result ≡ Some it → specs.Holds self.now public.now it }
+        ensures none {
+            result ≡ None → specs.HasNone specs.one_time_public public.now self.now.one_time
+                × specs.HasNone specs.one_time_public public.now self.now.fallback
+        }
+    {
+        if let Some(at) = position(&self.one_time, public) {
+            return Some(Held { secret: self.one_time[at].secret, one_time: Some(at) });
+        }
+        match position(&self.fallback, public) {
+            Some(at) => Some(Held { secret: self.fallback[at].secret, one_time: None }),
+            None => None,
+        }
+    }
+}
+
+/// The secret half of a key that a message names, and its place if it is a one-time key.
+#[derive(Clone, Copy)]
+pub(crate) struct Held {
+    pub(crate) secret: [u8; 32],
+    pub(crate) one_time: Option<usize>,
+}
+
+impl OneTimeKey {
+    fn new(secret: [u8; 32]) -> OneTimeKey
+        ensures { result ≡ specs.new_key secret }
+    {
+        OneTimeKey { secret, public: public_key(&secret), is_published: false }
+    }
+}
+
+/// Marks those of the keys that are among the taken ones.
+fn mark(keys: &mut Vec<OneTimeKey>, taken: &[[u8; 32]])
+    ensures { keys.new ≡ specs.marked taken.now keys.old }
+{
+    for at in 0..keys.len() {
+        if is_among(taken, &keys[at].public) {
+            keys[at].is_published = true;
+        }
+    }
+}
+
+fn is_among(keys: &[[u8; 32]], wanted: &[u8; 32]) -> bool
+    ensures { result ≡ specs.is_among keys.now wanted.now }
+{
+    for key in keys {
+        if key == wanted {
+            return true;
+        }
+    }
+    false
 }
 
 fn position(keys: &[OneTimeKey], public: &[u8; 32]) -> Option<usize>

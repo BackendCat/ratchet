@@ -96,6 +96,18 @@ impl Session {
         self.beginning.session_id()
     }
 
+    /// Whether a first message (type 0) belongs to this session: it names the same keys. Until the first answer comes, every
+    /// message of the other side is a first one, and they can come in any order. `Account::accept_session` is only for one that
+    /// belongs to no session with its sender.
+    pub fn is_begun_by(&self, message: &[u8]) -> bool
+        ensures { result ≡ true ↔ specs.IsBegunBy self.now.beginning message.now }
+    {
+        match first_parts(message) {
+            Some((beginning, _)) => beginning == self.beginning,
+            None => false,
+        }
+    }
+
     /// Writes the next message. After an error, the session is as before.
     #[partial]
     #[unconfined]

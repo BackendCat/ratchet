@@ -52,8 +52,8 @@ TakesLate old letter plain new =
     × Opens kept.secret letter plain
     × (new ≡ record { ratchet_key = old.ratchet_key; chain = old.chain; skipped = without at old.skipped })
 
--- A message at the end of the chain or up to 2000 later. The secrets of those in between are kept, 40 in all, and the chain is
--- one step behind the message.
+-- The next message of the chain, or one with up to 2000 missing in front of it. The secrets of the missing ones are kept, the
+-- newest 40 in all, and the chain goes on behind the message.
 abbrev pub TakesNext : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Type 0
 TakesNext old letter plain new =
     let gap = letter.index - old.chain.index in

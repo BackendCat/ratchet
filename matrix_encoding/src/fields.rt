@@ -16,7 +16,7 @@ pub fn push_number(bytes: &mut Vec<u8>, number: u64)
     bytes.push(rest as u8);
 }
 
-/// Adds the tag, the length and the bytes.
+/// Adds the tag, the length and the bytes. The tag is given as it is written, so only one of a single byte fits, below 128.
 pub fn push_field(bytes: &mut Vec<u8>, tag: u8, content: &[u8])
     ensures { bytes.new ≡ bytes.old ++ specs.field tag content.now }
 {

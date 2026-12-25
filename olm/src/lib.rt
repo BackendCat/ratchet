@@ -8,10 +8,11 @@
 //! - A message with a new ratchet key is refused while the last one is not answered. The other side makes a new key only for
 //!   an answer, so no honest message is lost, and reading needs no random bytes.
 //! - The first messages of a session are refused if they name other keys than the session's.
-//! - An account keeps 100 one-time keys instead of 5000, and has no fallback key.
+//! - An account keeps 1000 one-time keys instead of 5000.
 //! - A message is refused if its fields are not written as the sender writes them. That covers a base key with its unused bit
 //!   set, which no authentication code would notice.
-//! - An index has 32 bits instead of 64, and the last one is not used.
+//! - An index has 32 bits instead of 64, and the last one, 2^32 - 1, is not used: writing gives `Exhausted` there, and reading
+//!   `Gap`.
 
 #![targets("x86_64-linux")]
 #![total]

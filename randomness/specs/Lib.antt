@@ -25,7 +25,8 @@ abbrev pub Refused : Type 0
 Refused = (key : List ℕ) × (count : ℤ) × Drawn key count × (count ≢ pos 32)
 
 -- The key that was drawn, or an error exactly if the system did not answer that it gave thirty-two bytes. That these bytes
--- are random is the system's promise.
+-- are random is the system's promise. Two keys that were drawn may be of one call as far as this says: that each has its own
+-- is for a reader of the code.
 abbrev pub IsNewKey : Result (List ℕ) NoRandomness → Type 0
 IsNewKey (Ok key) = Drawn key (pos 32)
 IsNewKey (Err _) = Refused

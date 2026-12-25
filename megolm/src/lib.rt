@@ -6,8 +6,8 @@
 //!
 //! What differs, and why:
 //! - Only messages with the short authentication code, version 3, which are those that Matrix sends.
-//! - A receiving session keeps no copy of its latest ratchet, so reading changes nothing. The price is some hashing, at most
-//!   2550 times HMAC for a message.
+//! - A receiving session keeps no copy of its latest ratchet, so reading changes nothing. The price is some hashing: at most
+//!   2550 times HMAC, counted by hand, to get to the message's place, and then the keys as usual.
 //! - A message is refused if its fields are not written as the sender writes them.
 //! - The last of the 2^32 indices is not used.
 

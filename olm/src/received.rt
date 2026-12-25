@@ -7,7 +7,7 @@ use super::session::ReadError;
 
 /// So many messages may be missing in front of one that comes.
 pub(crate) const LONGEST_GAP: u32 = 2000;
-/// So many secrets of missing messages are kept in each chain, and the oldest goes first.
+/// So many secrets of messages that are still missing are kept in each chain, and the oldest goes first.
 pub(crate) const KEPT_SECRETS: usize = 40;
 
 /// The secret of a message that has not come yet.

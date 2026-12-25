@@ -49,9 +49,9 @@ pub enum ReadError {
     UnknownChain,
     /// The other side's key makes the shared secret the same for everyone.
     WeakKey,
-    /// It was read before, or its secret is no longer kept.
+    /// It was read before, or it was missing for so long that its secret is no longer kept.
     Used,
-    /// Too many messages are missing in front of it.
+    /// More than 2000 messages of its chain are missing in front of it, or it has the last index.
     Gap,
     /// The authentication code is wrong.
     Code,

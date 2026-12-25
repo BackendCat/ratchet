@@ -42,8 +42,8 @@ pub fn sign(seed: &[u8; 32], message: &[u8]) -> [u8; 64]
     joined(&commitment, &challenge.times(&secret).plus(nonce).to_bytes())
 }
 
-/// Whether the signature is the key's. Keys and commitments of small order are refused, and so is a second spelling of a
-/// point or of a scalar.
+/// Whether the signature is the key's, by the strict check of ed25519-dalek, on which vodozemac relies. It accepts less than
+/// RFC 8032 allows: keys and commitments of small order are refused, and so is a second spelling of a point or of a scalar.
 pub fn verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool
     ensures { result ≡ true ↔ specs.Accepts public.now message.now signature.now }
 {

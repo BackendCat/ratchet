@@ -38,8 +38,9 @@ abbrev pub message : (session : GroupSession) (plain : List ℕ) → List ℕ
 message session plain =
     let all = signed session.ratchet plain in all ++ sign session.signing_seed all
 
--- The message is written with the ratchet as it was, and then the ratchet is one step on, which holds no part that the step
--- replaced. At the last index there is no message, and nothing changes.
+-- The message is written with the ratchet as it was, and then the ratchet is one step on: part 3 is new, and the parts in front
+-- of it only at every 2^8, 2^16 and 2^24 messages. The signing key stays. At the last index there is no message, and nothing
+-- changes.
 abbrev pub IsSent : (old : GroupSession) (plain : List ℕ) (result : Option (List ℕ)) (new : GroupSession) → Type 0
 IsSent old plain None new = (2 ^ 32 ≤ old.ratchet.index + 1) × (new ≡ old)
 IsSent old plain (Some bytes) new =

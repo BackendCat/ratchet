@@ -38,7 +38,8 @@ pub fn read_number(bytes: &[u8]) -> (u64, &[u8])
 /// The number whose groups are the next ones, at most `most` of them, so that no input makes this deep.
 fn read_groups(bytes: &[u8], most: u32) -> (u64, &[u8])
     ensures {
-        (number : ℕ) (rest : List ℕ) → number < 2 ^ 64 → bytes.now ≡ specs.groups most number ++ rest
+        (number : ℕ) (rest : List ℕ) → number < 2 ^ 64 → number < 128 ^ most
+            → bytes.now ≡ specs.groups most number ++ rest
             → (result.0 ≡ number) × (result.1.now ≡ rest)
     }
 {

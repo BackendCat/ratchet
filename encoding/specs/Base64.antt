@@ -1,0 +1,27 @@
+-- Base64: RFC 4648, section 4, without the padding, as Matrix has it.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from native.Bool use ltb
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes bytes = (i : ℕ) (byte : ℕ) → get_elem? bytes i ≡ some byte → byte < 256
+
+-- Table 1: `A` to `Z`, `a` to `z`, `0` to `9`, `+` and `/`, as ASCII codes.
+abbrev pub symbol : ℕ → ℕ
+symbol value =
+    cond (ltb value 26) (65 + value)
+      (cond (ltb value 52) (71 + value) (cond (ltb value 62) (value - 4) (cond (ltb value 63) 43 47)))
+
+-- Three bytes give four symbols of six bits. A shorter end is filled up with zero bits.
+unfoldable pub to_base64 : (bytes : List ℕ) → List ℕ
+to_base64 [] = []
+to_base64 (a ∷ []) = [ symbol (a / 4), symbol (a % 4 * 16) ]
+to_base64 (a ∷ b ∷ []) = [ symbol (a / 4), symbol (a % 4 * 16 + b / 16), symbol (b % 16 * 4) ]
+to_base64 (a ∷ b ∷ c ∷ rest) =
+    symbol (a / 4) ∷ symbol (a % 4 * 16 + b / 16) ∷ symbol (b % 16 * 4 + c / 64) ∷ symbol (c % 64)
+    ∷ to_base64 rest

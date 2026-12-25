@@ -1,0 +1,150 @@
+"""Published results, and damage at every place of a few messages.
+
+Usage: vectors.py PROGRAM
+"""
+
+import base64
+import sys
+
+from driver import Driver
+
+driver = Driver(sys.argv[1])
+checks = 0
+
+
+def check(got, wanted, what):
+    global checks
+    checks += 1
+    if got != wanted:
+        raise SystemExit(f"{what}: got {got}, wanted {wanted}")
+
+
+def from_text(text):
+    return base64.b64decode(text + "=" * (-len(text) % 4))
+
+
+# RFC 7748, sections 5.2 and 6.1.
+X25519 = [
+    ("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+     "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+     "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"),
+    ("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
+     "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+     "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"),
+    ("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+     "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+     "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"),
+]
+
+# RFC 8032, section 7.1, tests 1 to 3: seed, public key, message, signature.
+ED25519 = [
+    ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+     "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "-",
+     "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+    ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+     "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+     "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+    ("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+     "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82",
+     "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"),
+]
+
+# libolm, https://gitlab.matrix.org/matrix-org/olm, Apache-2.0. `tests/test_megolm.cpp`: the ratchet of these 128 bytes at
+# three indices.
+RATCHET = b"0123456789ABCDEF" * 8
+LATER = [
+    (0x1,
+     "3031323334353637383941424344454630313233343536373839414243444546303132333435363738394142434445463031"
+     "32333435363738394142434445463031323334353637383941424344454630313233343536373839414243444546ba9cd955"
+     "741d1c162323ec825e7c5ce889bbb423a18f23828fb2090d6e2af86a"),
+    (0x1000000,
+     "54022d7dc0298e1637e21c97153092f933c056ff74fe1b922d971f2482c2859c7004c01ee49bd6efe0073525af9b1632c5be"
+     "726d12349cc5bd472bdc2df6540f3112591194fda617e568c683101eaecd7eddd6de1fbc0767ae34da1a09a54eabba9cd955"
+     "741d1c162323ec825e7c5ce889bbb423a18f23828fb2090d6e2af86a"),
+    (0x1041506,
+     "54022d7dc0298e1637e21c97153092f933c056ff74fe1b922d971f2482c2859c55588df5b7a48878428927868164589f3663"
+     "447b51edc3595b036ca604c46dcd5c54850bfa98a1fd79a9df1cbe8fc5681937d30c85c8c31f7bb828816cf9ff3b956cbf80"
+     "7e65126a49558d45c84a2e4cd56f03e24416b98e1cfd97c206aa907a"),
+]
+
+# `tests/test_group_session.cpp`: session keys, and the first message of each, which says "Message".
+ROOMS = [
+    (
+        "AgAAAAAwMTIzNDU2Nzg5QUJERUYwMTIzNDU2Nzg5QUJDREVGMDEyMzQ1Njc4OUFCREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3"
+        "ODlBQkRFRjAxMjM0NTY3ODlBQkNERUYwMTIzNDU2Nzg5QUJERUYwMTIzNDU2Nzg5QUJDREVGMDEyMw0bdg1BDq4Px/slBow06q8n"
+        "/B9WBfwWYyNOB8DlUmXGGwrFmaSb9bR/eY8xgERrxmP07hFmD9uqA2p8PMHdnV5ysmgufE6oLZ5+8/mWQOW3VVTnDIlnwd8oHUYR"
+        "uk8TCQ",
+        "AwgAEhAcbh6UpbByoyZxufQ+h2B+8XHMjhR69G8F4+qjMaFlnIXusJZX3r8LnRORG9T3DXFdbVuvIWrLyRfm4i8QRbe8VPwGRFG5"
+        "7B1CtmxanuP8bHtnnYqlwPsD",
+    ),
+    (
+        "AgAAAAAwMTIzNDU2Nzg5QUJERUYwMTIzNDU2Nzg5QUJDREVGMDEyMzQ1Njc4OUFCREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3"
+        "ODlBQkRFRjAxMjM0NTY3ODlBQkNERUYwMTIzNDU2Nzg5QUJERUYwMTIzNDU2Nzg5QUJDREVGMDEyMztqJ7zOtqQtYqOo0CpvDXNl"
+        "MhV3HeJDpjrASKGLWdop4lx1cSN3Xv1TgfLPW8rhGiW+hHiMxd36nRuxscNv9k4oJA/KP+o0mi1wv44StrEJ1wwx9WZHBUIWkQba"
+        "BSuBDw",
+        "AwgAEhAcbh6UpbByoyZxufQ+h2B+8XHMjhR69G8nP4pNZGl/3QMgrzCZPmP+F2aPLyKPzxRPBMUkeXRJ6Iqm5NeOdx2eERgTW7P2"
+        "0CM+lL3Xpk+ZUOOPvsSQNaAL",
+    ),
+]
+
+for secret, public, shared in X25519:
+    check(driver.call("x25519", secret, public), shared, "x25519")
+for seed, public, message, signature in ED25519:
+    check(driver.call("public_key", seed), public, "public key")
+    check(driver.call("sign", seed, message), signature, "signature")
+    check(driver.call("verify", public, message, signature), "true", "verify")
+
+exported = driver.call("import", bytes([1]) + bytes(4) + RATCHET + bytes(32))
+for index, ratchet in LATER:
+    check(driver.bytes("export", exported, index)[5:133].hex(), ratchet, f"ratchet at {index}")
+for key, message in ROOMS:
+    reader = driver.call("new_reader", from_text(key))
+    check(driver.call("read", reader, from_text(message)), f"0 {b'Message'.hex()}", "message of a room")
+
+
+# ---- Every cut and every flipped bit
+
+def damaged(data):
+    for length in range(len(data)):
+        yield data[:length]
+    yield data + b"\0"
+    for place in range(8 * len(data)):
+        changed = bytearray(data)
+        changed[place // 8] ^= 1 << place % 8
+        yield bytes(changed)
+
+
+sender = driver.call("new_sender")
+key = driver.bytes("session_key", sender)
+reader = driver.call("new_reader", key)
+message = driver.bytes("write", sender, b"a message of a room")
+for changed in damaged(message):
+    check(driver.call("read", reader, changed)[0].isdigit(), False, "damaged message of a room")
+for changed in damaged(key):
+    check(driver.call("new_reader", changed), "SessionKeyError", "damaged session key")
+
+alice, bob = driver.call("new_account"), driver.call("new_account")
+identities = [driver.bytes("identity_key", it) for it in (alice, bob)]
+driver.call("new_one_time", bob)
+outbound = driver.call("begin", alice, identities[1], driver.bytes("one_time_keys", bob))
+_, first = driver.call("encrypt", outbound, b"hello").split(" ")
+for changed in damaged(bytes.fromhex(first)):
+    check(" " in driver.call("accept", bob, identities[0], changed), False, "damaged first message")
+inbound, plain = driver.call("accept", bob, identities[0], first).split(" ")
+check(plain, b"hello".hex(), "first message")
+_, answer = driver.call("encrypt", inbound, b"hello yourself").split(" ")
+before = driver.call("save_session", outbound)
+for changed in damaged(bytes.fromhex(answer)):
+    check(driver.call("decrypt", outbound, 1, changed).isalpha(), True, "damaged answer")
+check(driver.call("save_session", outbound), before, "session after damaged messages")
+check(driver.call("decrypt", outbound, 1, answer), b"hello yourself".hex(), "answer")
+
+for save, restore, it in (("save_session", "restore_session", outbound), ("save_account", "restore_account", bob),
+                          ("save_sender", "restore_sender", sender)):
+    saved = driver.bytes(save, it)
+    check(driver.bytes(save, driver.call(restore, saved)), saved, "saved again")
+    for length in range(len(saved)):
+        check(driver.call(restore, saved[:length]), "none", "cut save")
+    check(driver.call(restore, saved + b"\0"), "none", "save with one byte more")
+
+print(f"{checks} results are right")

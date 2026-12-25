@@ -47,6 +47,13 @@ def flipped(data):
     return bytes(changed)
 
 
+def again(kind, it):
+    """Now and then, what comes back from its saved bytes in place of the thing itself."""
+    if dice.random() < 0.8:
+        return it
+    return driver.call(f"restore_{kind}", driver.bytes(f"save_{kind}", it))
+
+
 def is_error(answer):
     return answer in ("Malformed", "OtherSession", "UnknownChain", "WeakKey", "Used", "Gap", "Code", "Text",
                       "Signature", "TooEarly", "SessionKeyError")
@@ -119,7 +126,11 @@ def compare_rooms(rounds):
         theirs = vodozemac.InboundGroupSession(vodozemac.SessionKey(to_text(key)))
         check(to_text(driver.bytes("sender_id", sender)), theirs.session_id, "session id")
         check(theirs.first_known_index, start, "first index")
-        sent = [(plain, driver.bytes("write", sender, plain)) for plain in (some_bytes() for _ in range(40))]
+        sent = []
+        for _ in range(40):
+            sender = again("sender", sender)
+            plain = some_bytes()
+            sent.append((plain, driver.bytes("write", sender, plain)))
         compare_readers(ours, theirs, sent, start)
 
         # They write, and both read.
@@ -186,9 +197,11 @@ class Ours:
         return key
 
     def begin(self, identity, one_time):
+        self.account = again("account", self.account)
         self.session = driver.call("begin", self.account, identity, one_time)
 
     def accept(self, identity, kind, message):
+        self.account = again("account", self.account)
         check(kind, 0, "kind of the first message")
         check(driver.call("accept", self.account, flipped(identity), message), "OtherIdentity", "other identity")
         check(" " in driver.call("accept", self.account, identity, flipped(message)), False, "changed first message")
@@ -197,10 +210,12 @@ class Ours:
         return b"" if plain == "-" else bytes.fromhex(plain)
 
     def encrypt(self, plain):
+        self.session = again("session", self.session)
         kind, message = driver.call("encrypt", self.session, plain).split(" ")
         return int(kind), bytes.fromhex(message)
 
     def decrypt(self, kind, message):
+        self.session = again("session", self.session)
         answer = driver.call("decrypt", self.session, kind, message)
         return None if is_error(answer) else b"" if answer == "-" else bytes.fromhex(answer)
 

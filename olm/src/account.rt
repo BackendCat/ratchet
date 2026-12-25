@@ -53,6 +53,7 @@ impl Account {
                 → specs.IsDrawn account.identity_secret × specs.IsDrawn account.signing_seed × (account.one_time ≡ [])
                     × (account.fallback ≡ [])
         }
+        ensures failed { (error : _) → result ≡ Err error → specs.Refused }
     {
         Ok(Account::from_secrets(random_key()?, random_key()?))
     }
@@ -94,7 +95,7 @@ impl Account {
             (unit : _) → result ≡ Ok unit
                 → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_key self.old secret)
         }
-        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+        ensures failed { (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.Refused }
     {
         let secret = random_key()?;
         self.add_one_time_key(secret);
@@ -120,7 +121,7 @@ impl Account {
             (unit : _) → result ≡ Ok unit
                 → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_fallback self.old secret)
         }
-        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+        ensures failed { (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.Refused }
     {
         let secret = random_key()?;
         self.add_fallback_key(secret);
@@ -188,6 +189,9 @@ impl Account {
                 → (base ratchet : List ℕ) × specs.IsDrawn base × specs.IsDrawn ratchet
                     × (specs.outbound self.now.identity_secret base ratchet their_identity.now their_one_time.now ≡ Some session)
         }
+        ensures failed {
+            (error : _) → result ≡ Err error → specs.CannotBegin self.now their_identity.now their_one_time.now error
+        }
     {
         let (Ok(base), Ok(ratchet)) = (random_key(), random_key()) else { return Err(SessionError::NoRandomness) };
         self.begin_session_with_secrets(their_identity, their_one_time, &base, &ratchet)
@@ -200,6 +204,10 @@ impl Account {
             (session : _) → result ≡ Ok session
                 ↔ specs.outbound self.now.identity_secret base.now ratchet.now their_identity.now their_one_time.now
                     ≡ Some session
+        }
+        ensures failed {
+            (error : _) → result ≡ Err error
+                → specs.CannotBeginWith self.now their_identity.now their_one_time.now base.now ratchet.now error
         }
     {
         match Session::outbound(&self.identity_secret, base, ratchet, their_identity, their_one_time) {

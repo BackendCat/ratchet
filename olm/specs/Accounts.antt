@@ -6,12 +6,14 @@ from Rattle.olm.specs.Agreement use public_key
 from Rattle.olm.specs.Chains use last
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter, first_message, written
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, without
-from Rattle.olm.specs.Sessions use IsDrawn, Reads, inbound, outbound
+from Rattle.olm.specs.Sessions use IsDrawn, Reads, Refused, inbound, outbound
 from Rattle.olm.types use
-    account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, session-Session as Session
+    account-Account as Account, account-Held as Held, account-OneTimeKey as OneTimeKey, account-SessionError, message-Beginning as Beginning, session-Session as Session
+from Rattle.olm.types.account-SessionError use NoRandomness, WeakKey
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -63,6 +65,19 @@ marked taken keys = map (mark taken) keys
 
 abbrev pub one_time_public : OneTimeKey → List ℕ
 one_time_public key = key.public
+
+-- One of the other side's keys is weak: an agreement with it is the same for everyone.
+abbrev pub CannotBeginWith :
+    (account : Account) (their_identity their_one_time base ratchet : List ℕ) (error : account-SessionError) → Type 0
+CannotBeginWith account their_identity their_one_time base ratchet error =
+    (error ≡ WeakKey) × (outbound account.identity_secret base ratchet their_identity their_one_time ≡ none)
+
+-- The system gave no random bytes, or with the ones that it gave no session begins.
+abbrev pub CannotBegin : (account : Account) (their_identity their_one_time : List ℕ) (error : account-SessionError) → Type 0
+CannotBegin account their_identity their_one_time error =
+    (error ≡ NoRandomness) × Refused
+    ⊎ (base ratchet : List ℕ) × IsDrawn base × IsDrawn ratchet
+      × CannotBeginWith account their_identity their_one_time base ratchet error
 
 -- Where the secret half of a public key is: at a place among the one-time keys, or else among the fallback keys.
 abbrev pub HoldsAt : (account : Account) (public secret : List ℕ) → Option ℕ → Type 0

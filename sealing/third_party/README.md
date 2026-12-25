@@ -5,7 +5,7 @@
 - Source: https://github.com/mikekelly/rattle-tls, commit 567e6298e11c144d9b6435052f9f78b94fbc1026.
 - Copyright (c) 2026 Mike Kelly, MIT licence: `rattle-tls/LICENSE`. Its `NOTICE` names the Verilith project, whose
   decomposition the copied file follows.
-- What it is for: the statement of AES-256 that the contracts of `aes` cite. A reader has to trust it like our own
+- What it is for: the statement of AES-256 that the contracts of `aes_cbc` cite. A reader has to trust it like our own
   specifications. No code of that project runs here.
 - Checked before copying: each definition was read beside FIPS 197 (2023), and run on the vectors of NIST and on random
   blocks beside OpenSSL.

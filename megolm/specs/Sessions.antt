@@ -8,6 +8,7 @@ from Rattle.megolm.specs.Ratchet use step, steps
 from Rattle.megolm.types use
     received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, ratchet-Ratchet as Ratchet,
     sent-GroupSession as GroupSession
+pub from Rattle.randomness.specs use Refused
 from Rattle.randomness.specs use Drawn
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIntegers.Integer use pos

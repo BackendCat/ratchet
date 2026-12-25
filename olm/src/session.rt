@@ -114,7 +114,9 @@ impl Session {
     #[never_panics]
     pub fn encrypt(&mut self, plain: &[u8]) -> Result<Message, EncryptError>
         ensures written { (message : _) → result ≡ Ok message → specs.IsWrittenNow self.old plain.now message self.new }
-        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+        ensures failed {
+            (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.CannotWriteNow self.old error
+        }
     {
         let secret = match self.sending {
             // Nothing new is drawn while a chain goes on.
@@ -133,7 +135,7 @@ impl Session {
             (message : _) → result ≡ Ok message → specs.IsWritten self.old secret.now plain.now message self.new
         }
         ensures failed {
-            (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.CannotWrite self.old secret.now
+            (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.CannotWrite self.old secret.now error
         }
     {
         let (root, secret, chain) = match self.sending {

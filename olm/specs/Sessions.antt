@@ -8,9 +8,11 @@ from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter, body, first_mess
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, Takes, fresh
 from Rattle.olm.types use
     chain-Chain as Chain, message-Beginning as Beginning, message-Kind, message-Message as Message, received-Received as Received,
-    session-Sending, session-Session as Session
+    session-EncryptError, session-Sending, session-Session as Session
 from Rattle.olm.types.message-Kind use First, Later
+from Rattle.olm.types.session-EncryptError use Exhausted, NoRandomness, WeakKey
 from Rattle.olm.types.session-Sending use Answer, Chain as Going
+pub from Rattle.randomness.specs use Refused
 from Rattle.randomness.specs use Drawn
 from RattleIntegers.Integer use pos
 from native.List use length, set
@@ -96,10 +98,11 @@ IsWritten old given plain message new =
         received = old.received
       })
 
-abbrev pub CannotWrite : (session : Session) (given : List ℕ) → Type 0
-CannotWrite session given =
-    (prepared session given ≡ none)
-    ⊎ (root secret : List ℕ) × (chain : Chain) × (prepared session given ≡ some (root, secret, chain))
+-- The one other reason for no message, and the error that tells it.
+abbrev pub CannotWrite : (session : Session) (given : List ℕ) (error : session-EncryptError) → Type 0
+CannotWrite session given error =
+    (error ≡ WeakKey) × (prepared session given ≡ none)
+    ⊎ (error ≡ Exhausted) × (root secret : List ℕ) × (chain : Chain) × (prepared session given ≡ some (root, secret, chain))
       × (2 ^ 32 ≤ chain.index + 1)
 
 abbrev pub NeedsKey : session-Sending → Type 0
@@ -161,3 +164,9 @@ IsDrawn key = Drawn key (pos 32)
 abbrev pub IsWrittenNow : (old : Session) (plain : List ℕ) (message : Message) (new : Session) → Type 0
 IsWrittenNow old plain message new =
     (given : List ℕ) × (NeedsKey old.sending → IsDrawn given) × IsWritten old given plain message new
+
+-- The system gave no random bytes where a new key was needed, or with the bytes that it gave there is no message.
+abbrev pub CannotWriteNow : (session : Session) (error : session-EncryptError) → Type 0
+CannotWriteNow session error =
+    (error ≡ NoRandomness) × NeedsKey session.sending × Refused
+    ⊎ (given : List ℕ) × (NeedsKey session.sending → IsDrawn given) × CannotWrite session given error

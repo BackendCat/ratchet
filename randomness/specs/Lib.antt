@@ -20,8 +20,12 @@ Drawn key count =
     (before : List ℕ) × (length before ≡ 32)
     × Made (request "getrandom" [ 32, 0 ] []) [ (before, key) ] count
 
+-- The system was asked for a key and gave fewer bytes or an error.
+abbrev pub Refused : Type 0
+Refused = (key : List ℕ) × (count : ℤ) × Drawn key count × (count ≢ pos 32)
+
 -- The key that was drawn, or an error exactly if the system did not answer that it gave thirty-two bytes. That these bytes
 -- are random is the system's promise.
 abbrev pub IsNewKey : Result (List ℕ) NoRandomness → Type 0
 IsNewKey (Ok key) = Drawn key (pos 32)
-IsNewKey (Err _) = (key : List ℕ) × (count : ℤ) × Drawn key count × (count ≢ pos 32)
+IsNewKey (Err _) = Refused

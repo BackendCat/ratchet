@@ -32,7 +32,7 @@ from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 abbrev pub Agree : (mine theirs : List ℕ) → Type 0
 Agree mine theirs = rfc.x25519 mine (public_key theirs) ≡ rfc.x25519 theirs (public_key mine)
 
-agrees : (mine theirs shared : List ℕ) → Agree mine theirs → agreed mine (public_key theirs) ≡ some shared
+pub agrees : (mine theirs shared : List ℕ) → Agree mine theirs → agreed mine (public_key theirs) ≡ some shared
     → agreed theirs (public_key mine) ≡ some shared
 agrees mine theirs shared same is = sym (ap secret_or_none same) ∙ is
   where
@@ -118,6 +118,13 @@ reads-known writer reader after_it given plain own message at count it
 
 -- ---- A message with a new ratchet key
 
+pub from-answer : (root given : List ℕ) (agreement : Option (List ℕ)) (it : List ℕ × List ℕ × Chain)
+    → answered root given agreement ≡ some it
+    → (shared : List ℕ) × (agreement ≡ some shared)
+      × ((next_fork root shared).root, given, new_chain (next_fork root shared).chain) ≡ it
+from-answer root given none it is = absurd (grind only is)
+from-answer root given (some shared) it is = (shared, refl, cc only is)
+
 -- The reader wrote last, the writer has read that and answers.
 pub reads-new : (writer reader after_it : Session) (given plain own : List ℕ) (message : Message) (chain : Chain)
     → IsWritten writer given plain message after_it
@@ -147,13 +154,6 @@ reads-new writer reader after_it given plain own message chain
     , inr
         ( unknown, own, shared, chain, now, going, agrees given own shared agree agreement
         , (subst (λ (f : Fork). Takes (fresh (public_key given) f.chain) letter plain now) forks takes, refl) ) )
-  where
-    from-answer : (root given : List ℕ) (agreement : Option (List ℕ)) (it : List ℕ × List ℕ × Chain)
-        → answered root given agreement ≡ some it
-        → (shared : List ℕ) × (agreement ≡ some shared)
-          × ((next_fork root shared).root, given, new_chain (next_fork root shared).chain) ≡ it
-    from-answer root given none it is = absurd (grind only is)
-    from-answer root given (some shared) it is = (shared, refl, cc only is)
 
 -- ---- The start
 

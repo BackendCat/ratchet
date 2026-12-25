@@ -1,0 +1,383 @@
+-- Two sessions that belong together, and whole conversations between them. Each of the two may write whenever it wants, and what
+-- it wrote may be read at once, later, out of order, or never. The next message can always be read, as long as no more than 2000
+-- messages of its chain are missing in front of it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, at_front
+from Rattle.keys.specs use AreBytes
+from Rattle.olm.specs.Agreement use agreed, next_fork, public_key
+from Rattle.olm.specs.Chains use after, last, new_chain, next_chain
+from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
+from Rattle.olm.specs.Lemmas.Chains use after-index
+from Rattle.olm.specs.Lemmas.Conversations use Agree, agrees, from-answer
+from Rattle.olm.specs.Lemmas.Lists use drop-one-more
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, NoneBefore, Takes, fresh
+from Rattle.olm.specs.Sessions use IsMessage, IsWritten, NeedsKey, Reads, ReadsKnown, chain_key, prepared_from
+from Rattle.olm.types use
+    agreement-Fork as Fork, chain-Chain as Chain, message-Message as Message, received-Received as Received,
+    session-Sending, session-Session as Session
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from native.List use drop, drop-drop, get_elem?, length, length-append, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The relation
+
+-- The reader has this chain, `count` messages behind the place where the writer will go on.
+abbrev pub Follows : (own : List ℕ) (chain : Chain) (reader : Session) (count : ℕ) → Type 0
+Follows own chain reader count =
+    (at : ℕ) × (it : Received)
+    × IsFirst chain_key (public_key own) reader.received at it
+    × (chain ≡ after it.chain count)
+
+-- The other side has read a message of the writer's last chain, and has not written since.
+abbrev pub HasRead : (writer other : Session) → Type 0
+HasRead writer other =
+    (own : List ℕ) × (chain : Chain) × (count : ℕ)
+    × (writer.sending ≡ Going own chain)
+    × (other.sending ≡ Answer (public_key own))
+    × (other.root ≡ writer.root)
+    × Follows own chain other count
+
+-- The writer has answered with a new ratchet key, `count` messages by now, and the other side has read none of them.
+abbrev pub HasAnswered : (writer other : Session) → Type 0
+HasAnswered writer other =
+    (own given shared : List ℕ) × (chain : Chain) × (count behind : ℕ)
+    × (other.sending ≡ Going own chain)
+    × Follows own chain writer behind
+    × (agreed own (public_key given) ≡ some shared)
+    × (writer.root ≡ (next_fork other.root shared).root)
+    × (writer.sending ≡ Going given (after (new_chain (next_fork other.root shared).chain) count))
+    × HasNone chain_key (public_key given) other.received
+
+abbrev pub Together : (one two : Session) → Type 0
+Together one two =
+    (one.beginning ≡ two.beginning) × IsBeginning one.beginning
+    × (HasRead one two ⊎ HasRead two one ⊎ HasAnswered one two ⊎ HasAnswered two one)
+
+pub turned : (one two : Session) → Together one two → Together two one
+turned one two (same, begins, phase) =
+    ( sym same, subst IsBeginning same begins
+    , elim phase [
+        | inl it ↦ inr (inl it)
+        | inr (inl it) ↦ inl it
+        | inr (inr (inl it)) ↦ inr (inr (inr it))
+        | inr (inr (inr it)) ↦ inr (inr (inl it)) ] )
+
+-- ---- Writing keeps it
+
+after-one : (chain : Chain) (count : ℕ) → next_chain (after chain count) ≡ after chain (suc count)
+unfolding after
+after-one chain count = refl
+
+begin-one : (chain : Chain) → next_chain chain ≡ after chain 1
+unfolding after
+begin-one chain = refl
+
+after-add : (chain : Chain) (one two : ℕ) → after (after chain one) two ≡ after chain (one + two)
+unfolding after
+after-add chain one zero = let sum : one ≡ one + 0 = omega in ap (after chain) sum
+after-add chain one (suc two) =
+    let sum : suc (one + two) ≡ one + suc two = omega in ap next_chain (after-add chain one two) ∙ ap (after chain) sum
+
+-- A new key is one that the other side has not seen, and both compute the same with it. The first is so unless the system gives
+-- the same 32 bytes twice.
+abbrev pub IsFresh : (writer other : Session) (given : List ℕ) → Type 0
+IsFresh writer other given =
+    NeedsKey writer.sending
+    → HasNone chain_key (public_key given) other.received
+      × ((own : List ℕ) (chain : Chain) → other.sending ≡ Going own chain → Agree given own)
+
+going : (session after_it : Session) (given plain own : List ℕ) (chain : Chain) (message : Message)
+    → session.sending ≡ Going own chain → IsWritten session given plain message after_it
+    → (after_it.root ≡ session.root) × (after_it.sending ≡ Going own (next_chain chain)) × (after_it.received ≡ session.received)
+going session after_it given plain own chain message sending (root, secret, there, prepares, _, _, is) =
+    let same : some (session.root, own, chain) ≡ some (root, secret, there) =
+      sym (ap (prepared_from session.root given) sending) ∙ prepares in
+    let roots : session.root ≡ root = cc only same in
+    let secrets : own ≡ secret = cc only same in
+    let chains : chain ≡ there = cc only same in
+    ( ap (λ (s : Session). s.root) is ∙ sym roots
+    , ap (λ (s : Session). s.sending) is ∙ ap₂ (λ s c. Going s (next_chain c)) (sym secrets) (sym chains)
+    , ap (λ (s : Session). s.received) is )
+
+answers : (session after_it : Session) (given plain theirs : List ℕ) (message : Message)
+    → session.sending ≡ Answer theirs → IsWritten session given plain message after_it
+    → (shared : List ℕ) × (agreed given theirs ≡ some shared)
+      × (let fork = next_fork session.root shared in
+          (after_it.root ≡ fork.root) × (after_it.sending ≡ Going given (next_chain (new_chain fork.chain)))
+          × (after_it.received ≡ session.received))
+answers session after_it given plain theirs message sending (root, secret, there, prepares, _, _, is) =
+    let (shared, agreement, same) = from-answer session.root given (agreed given theirs) _
+      (sym (ap (prepared_from session.root given) sending) ∙ prepares) in
+    let fork = next_fork session.root shared in
+    let roots : fork.root ≡ root = cc only same in
+    let secrets : given ≡ secret = cc only same in
+    let chains : new_chain fork.chain ≡ there = cc only same in
+    ( shared, agreement
+    , ( ap (λ (s : Session). s.root) is ∙ sym roots
+      , ap (λ (s : Session). s.sending) is ∙ ap₂ (λ s c. Going s (next_chain c)) (sym secrets) (sym chains)
+      , ap (λ (s : Session). s.received) is ) )
+
+-- `Follows` looks only at the chains that the reader has.
+same-chains : (own : List ℕ) (chain : Chain) (reader now : Session) (count : ℕ) → now.received ≡ reader.received
+    → Follows own chain reader count → Follows own chain now count
+same-chains own chain reader now count same (at, it, first, is) =
+    (at, it, subst (λ l. IsFirst chain_key (public_key own) l at it) (sym same) first, is)
+
+pub writing-keeps : (one two now : Session) (given plain : List ℕ) (message : Message)
+    → Together one two → IsWritten one given plain message now → IsFresh one two given → Together now two
+writing-keeps one two now given plain message (same, begins, phase) written fresh_key =
+    let begins_same : now.beginning ≡ one.beginning = beginning-stays written in
+    (begins_same ∙ same, subst IsBeginning (sym begins_same) begins, kept phase)
+  where
+    beginning-stays : IsWritten one given plain message now → now.beginning ≡ one.beginning
+    beginning-stays (_, _, _, _, _, _, is) = ap (λ (s : Session). s.beginning) is
+    kept : HasRead one two ⊎ HasRead two one ⊎ HasAnswered one two ⊎ HasAnswered two one
+        → HasRead now two ⊎ HasRead two now ⊎ HasAnswered now two ⊎ HasAnswered two now
+    kept (inl (own, chain, count, sending, answer, roots, (at, it, first, there))) =
+        let (root, sends, _) = going one now given plain own chain message sending written in
+        inl (own, next_chain chain, suc count, sends, answer, roots ∙ sym root
+          , (at, it, first, ap next_chain there ∙ after-one it.chain count))
+    kept (inr (inl (own, chain, count, sending, answer, roots, follows))) =
+        let (shared, agreement, (root, sends, received)) = answers one now given plain (public_key own) message answer written in
+        let (unseen, agree) = fresh_key (subst NeedsKey (sym answer) _) in
+        let fork_is : next_fork one.root shared ≡ next_fork two.root shared = ap (λ r. next_fork r shared) roots in
+        inr (inr (inl
+          ( own, given, shared, chain, 1, count, sending, same-chains own chain one now count received follows
+          , agrees given own shared (agree own chain sending) agreement
+          , root ∙ ap (λ (f : Fork). f.root) fork_is
+          , sends ∙ ap (λ (f : Fork). Going given (next_chain (new_chain f.chain))) fork_is ∙ ap (Going given) (begin-one (new_chain (next_fork two.root shared).chain))
+          , unseen )))
+    kept (inr (inr (inl (own, new, shared, chain, count, behind, sending, follows, agreement, root_is, answered_is, unseen)))) =
+        let start = new_chain (next_fork two.root shared).chain in
+        let (root, sends, received) = going one now given plain new (after start count) message answered_is written in
+        inr (inr (inl
+          ( own, new, shared, chain, suc count, behind, sending, same-chains own chain one now behind received follows, agreement
+          , root ∙ root_is, sends ∙ ap (Going new) (after-one start count), unseen )))
+    kept (inr (inr (inr (own, new, shared, chain, count, behind, sending, (at, it, first, there), agreement, root_is, answered_is, unseen)))) =
+        let (root, sends, received) = going one now given plain own chain message sending written in
+        inr (inr (inr
+          ( own, new, shared, next_chain chain, count, suc behind, sends
+          , (at, it, first, ap next_chain there ∙ after-one it.chain behind), agreement
+          , root_is ∙ ap (λ r. (next_fork r shared).root) (sym root)
+          , answered_is ∙ ap (λ r. Going new (after (new_chain (next_fork r shared).chain) count)) (sym root)
+          , subst (HasNone chain_key (public_key new)) (sym received) unseen )))
+
+-- ---- Reading keeps it
+
+-- What stands in a list after an item was replaced by one with the same key.
+set-item : {A : Type 0} (items : List A) (at : ℕ) (old new : A) (place : ℕ) (item : A)
+    → get_elem? items at ≡ some old → get_elem? (set items at new) place ≡ some item
+    → (at ≡ place) × (item ≡ new) ⊎ (get_elem? items place ≡ some item)
+set-item [] at old new place item is found = absurd (grind only is)
+set-item (first ∷ rest) zero old new zero item is found = inl (refl, grind only found)
+set-item (first ∷ rest) zero old new (suc place) item is found = inr found
+set-item (first ∷ rest) (suc at) old new zero item is found = inr found
+set-item (first ∷ rest) (suc at) old new (suc place) item is found =
+    elim (set-item rest at old new place item is found) [
+      | inl (same, is_new) ↦ inl (ap suc same, is_new)
+      | inr there ↦ inr there ]
+
+set-here : {A : Type 0} (items : List A) (at : ℕ) (old new : A) → get_elem? items at ≡ some old → get_elem? (set items at new) at ≡ some new
+set-here [] at old new is = absurd (grind only is)
+set-here (_ ∷ _) zero old new is = refl
+set-here (_ ∷ rest) (suc at) old new is = set-here rest at old new is
+
+set-there : {A : Type 0} (items : List A) (at place : ℕ) (new : A) → at ≢ place → get_elem? (set items at new) place ≡ get_elem? items place
+set-there [] at place new differ = refl
+set-there (_ ∷ _) zero zero new differ = absurd (differ refl)
+set-there (_ ∷ _) zero (suc _) new differ = refl
+set-there (_ ∷ _) (suc _) zero new differ = refl
+set-there (_ ∷ rest) (suc at) (suc place) new differ = set-there rest at place new (λ same. differ (ap suc same))
+
+none-set : (key : List ℕ) (items : List Received) (at : ℕ) (old new : Received) → get_elem? items at ≡ some old
+    → new.ratchet_key ≡ old.ratchet_key → HasNone chain_key key items → HasNone chain_key key (set items at new)
+none-set key items at old new is same none place item found =
+    elim (set-item items at old new place item is found) [
+      | inl (_, is_new) ↦ λ has. none at old is (sym same ∙ sym (ap chain_key is_new) ∙ has)
+      | inr there ↦ none place item there ]
+
+before-set : (key : List ℕ) (items : List Received) (at end : ℕ) (old new : Received) → get_elem? items at ≡ some old
+    → new.ratchet_key ≡ old.ratchet_key → NoneBefore chain_key key items end → NoneBefore chain_key key (set items at new) end
+before-set key items at end old new is same none place item earlier found =
+    elim (set-item items at old new place item is found) [
+      | inl (here, is_new) ↦
+        λ has. none at old (subst (λ n. n < end) (sym here) earlier) is (sym same ∙ sym (ap chain_key is_new) ∙ has)
+      | inr there ↦ none place item earlier there ]
+
+takes-same-key : (it : Received) (letter : Letter) (plain : List ℕ) (now : Received) → Takes it letter plain now
+    → now.ratchet_key ≡ it.ratchet_key
+takes-same-key it letter plain now (inl (_, _, _, _, _, is)) = ap chain_key is
+takes-same-key it letter plain now (inr (_, _, _, _, is)) = ap chain_key is
+
+-- After a message that the writer has passed, the reader still follows.
+takes-follows : (it : Received) (letter : Letter) (plain : List ℕ) (now : Received) (chain : Chain) (count : ℕ)
+    → Takes it letter plain now → chain ≡ after it.chain count → letter.index < chain.index
+    → (left : ℕ) × (chain ≡ after now.chain left)
+takes-follows it letter plain now chain count (inl (_, _, _, _, _, is)) there low =
+    (count, there ∙ ap (λ (r : Received). after r.chain count) (sym is))
+takes-follows it letter plain now chain count (inr (from, _, _, _, is)) there low =
+    let gap = letter.index - it.chain.index in
+    let place : chain.index ≡ it.chain.index + count = ap (λ (c : Chain). c.index) there ∙ after-index it.chain count in
+    let left = count - suc gap in
+    let sum : suc gap + left ≡ count = omega only (from, place, low) in
+    ( left
+    , there ∙ ap (after it.chain) (sym sum) ∙ sym (after-add it.chain (suc gap) left)
+      ∙ ap (λ c. after c left) (sym (after-one it.chain gap) ∙ sym (ap (λ (r : Received). r.chain) is)) )
+
+-- The message is one that the writer has written: one of its last chain, or one of an earlier chain that the reader has.
+abbrev pub IsFrom : (writer reader : Session) (letter : Letter) → Type 0
+IsFrom writer reader letter =
+    ((own : List ℕ) × (chain : Chain) × (writer.sending ≡ Going own chain) × (letter.ratchet_key ≡ public_key own)
+      × (letter.index < chain.index))
+    ⊎ ((own : List ℕ) (chain : Chain) → writer.sending ≡ Going own chain → letter.ratchet_key ≢ public_key own)
+      × (HasNone chain_key letter.ratchet_key reader.received → ⊥)
+
+passed : (writer reader : Session) (letter : Letter) (own : List ℕ) (chain : Chain) → IsFrom writer reader letter
+    → writer.sending ≡ Going own chain → letter.ratchet_key ≡ public_key own → letter.index < chain.index
+passed writer reader letter own chain (inl (_, there, sending, _, low)) sends key =
+    let both : Going own chain ≡ Going _ there = sym sends ∙ sending in
+    let same : there ≡ chain = cc only both in
+    subst (λ (c : Chain). letter.index < c.index) same low
+passed writer reader letter own chain (inr (differ, _)) sends key = absurd (differ own chain sends key)
+
+-- The reader has read a message of a chain that it knew, of this writer's chain or of another.
+follows-known : (own : List ℕ) (chain : Chain) (reader : Session) (count : ℕ) (letter : Letter) (plain : List ℕ) (at : ℕ)
+    (it now : Received)
+    → Follows own chain reader count → IsFirst chain_key letter.ratchet_key reader.received at it → Takes it letter plain now
+    → (letter.ratchet_key ≡ public_key own → letter.index < chain.index)
+    → (left place : ℕ) × (item : Received) × IsFirst chain_key (public_key own) (set reader.received at now) place item
+      × (chain ≡ after item.chain left)
+follows-known own chain reader count letter plain at it now (place, item, (there, key, before), is) (here, has, before') takes low =
+    let cases : (at ≡ place) ⊎ (at ≢ place) = decided at place in
+    let same_key = takes-same-key it letter plain now takes in
+    elim cases [
+      | inl same ↦
+        let items : it ≡ item = grind only (here, there, same) in
+        let key_is : letter.ratchet_key ≡ public_key own = sym has ∙ ap chain_key items ∙ key in
+        let (left, follows) = takes-follows it letter plain now chain count takes
+          (is ∙ ap (λ (r : Received). after r.chain count) (sym items)) (low key_is) in
+        ( left, at, now
+        , ( set-here reader.received at it now here, same_key ∙ has ∙ key_is
+          , before-set (public_key own) reader.received at at it now here same_key
+              (subst (NoneBefore chain_key (public_key own) reader.received) (sym same) before) )
+        , follows )
+      | inr differ ↦
+        ( count, place, item
+        , ( set-there reader.received at place now differ ∙ there, key
+          , before-set (public_key own) reader.received at place it now here same_key before )
+        , is ) ]
+  where
+    decided : (one two : ℕ) → (one ≡ two) ⊎ (one ≢ two)
+    decided one two =
+        let cases : (one ≡ two) ⊎ (one < two) ⊎ (two < one) = omega in
+        elim cases [
+          | inl same ↦ inl same
+          | inr (inl low) ↦ inr (λ same. omega only (low, same))
+          | inr (inr low) ↦ inr (λ same. omega only (low, same)) ]
+
+-- A chain that begins is found at the end.
+first-added : (key : List ℕ) (items : List Received) (now : Received) → HasNone chain_key key items → now.ratchet_key ≡ key
+    → (at : ℕ) × IsFirst chain_key key (last 5 (items ++ [ now ])) at now
+first-added key items now none is =
+    let whole : length (items ++ [ now ]) ≡ length items + 1 = length-append items [ now ] in
+    let cut = length (items ++ [ now ]) - 5 in
+    let kept = drop cut items in
+    let there : last 5 (items ++ [ now ]) ≡ kept ++ [ now ] = drop-one-more cut items now (omega only whole) in
+    let found : IsFirst chain_key key (kept ++ [ now ]) (length kept) now =
+      ( at_back kept [ now ] (length kept) 0 omega, is
+      , λ place item earlier here.
+          none (cut + place) item (sym (at_drop items (cut + place)) ∙ sym (ap (λ l. get_elem? l 0) (drop-drop place cut items))
+            ∙ at_drop kept place ∙ sym (at_front kept [ now ] place earlier) ∙ here) ) in
+    (length kept, subst (λ l. IsFirst chain_key key l (length kept) now) (sym there) found)
+
+pub reading-keeps : (writer reader now : Session) (letter : Letter) (plain : List ℕ)
+    → Together writer reader → IsFrom writer reader letter → Reads reader letter plain now → Together writer now
+reading-keeps writer reader now letter plain (same, begins, phase) from reads = (same ∙ sym (stays reads), begins, kept phase reads)
+  where
+    stays : Reads reader letter plain now → now.beginning ≡ reader.beginning
+    stays (inl (_, _, _, _, _, is)) = ap (λ (s : Session). s.beginning) is
+    stays (inr (_, _, _, _, _, _, _, (_, is))) = ap (λ (s : Session). s.beginning) is
+    known : (at : ℕ) (item : Received) → IsFirst chain_key letter.ratchet_key reader.received at item
+        → HasNone chain_key letter.ratchet_key reader.received → ⊥
+    known at item (is, has, _) none = none at item is has
+    kept : HasRead writer reader ⊎ HasRead reader writer ⊎ HasAnswered writer reader ⊎ HasAnswered reader writer
+        → Reads reader letter plain now
+        → HasRead writer now ⊎ HasRead now writer ⊎ HasAnswered writer now ⊎ HasAnswered now writer
+    kept (inl (own, chain, count, sending, answer, roots, follows)) (inl (at, it, new, first, takes, is)) =
+        let (left, place, item, first', there) = follows-known own chain reader count letter plain at it new follows first takes
+          (passed writer reader letter own chain from sending) in
+        inl
+          ( own, chain, left, sending, ap (λ (s : Session). s.sending) is ∙ answer, ap (λ (s : Session). s.root) is ∙ roots
+          , (place, item, subst (λ (s : Session). IsFirst chain_key (public_key own) s.received place item) (sym is) first', there) )
+    kept (inr (inl (own, chain, count, sending, answer, roots, follows))) (inl (at, it, new, first, takes, is)) =
+        inr (inl
+          ( own, chain, count, ap (λ (s : Session). s.sending) is ∙ sending, answer
+          , roots ∙ sym (ap (λ (s : Session). s.root) is), follows ))
+    kept (inr (inr (inl (own, given, shared, chain, count, behind, sending, follows, agreement, root_is, answered_is, unseen))))
+        (inl (at, it, new, first, takes, is)) =
+        let root = sym (ap (λ (s : Session). s.root) is) in
+        inr (inr (inl
+          ( own, given, shared, chain, count, behind, ap (λ (s : Session). s.sending) is ∙ sending, follows, agreement
+          , root_is ∙ ap (λ r. (next_fork r shared).root) root
+          , answered_is ∙ ap (λ r. Going given (after (new_chain (next_fork r shared).chain) count)) root
+          , subst (λ (s : Session). HasNone chain_key (public_key given) s.received) (sym is)
+              (none-set (public_key given) reader.received at it new first.0 (takes-same-key it letter plain new takes) unseen) )))
+    kept (inr (inr (inr (own, given, shared, chain, count, behind, sending, follows, agreement, root_is, answered_is, unseen))))
+        (inl (at, it, new, first, takes, is)) =
+        let (left, place, item, first', there) = follows-known own chain reader behind letter plain at it new follows first takes
+          (passed writer reader letter own chain from sending) in
+        inr (inr (inr
+          ( own, given, shared, chain, count, left, sending
+          , (place, item, subst (λ (s : Session). IsFirst chain_key (public_key own) s.received place item) (sym is) first', there)
+          , agreement, ap (λ (s : Session). s.root) is ∙ root_is, ap (λ (s : Session). s.sending) is ∙ answered_is, unseen )))
+    kept (inl (own, chain, count, sending, answer, roots, follows)) (inr (_, secret, _, chain', _, sending', _, _)) =
+        let both : Answer (public_key own) ≡ Going secret chain' = sym answer ∙ sending' in absurd (grind only both)
+    kept (inr (inl (own, chain, count, sending, answer, roots, follows))) (inr (none, _, _, _, _, _, _, _)) = absurd (unknown from)
+      where
+        unknown : IsFrom writer reader letter → ⊥
+        unknown (inl (own', chain', sending', _, _)) =
+            let both : Answer (public_key own) ≡ Going own' chain' = sym answer ∙ sending' in grind only both
+        unknown (inr (_, some_there)) = some_there none
+    kept (inr (inr (inr (own, given, shared, chain, count, behind, sending, (at, it, first, _), _, _, _, _)))) (inr (none, _, _, _, _, _, _, _)) =
+        absurd (unknown from)
+      where
+        unknown : IsFrom writer reader letter → ⊥
+        unknown (inl (own', chain', sending', key, _)) =
+            let both : Going own chain ≡ Going own' chain' = sym sending ∙ sending' in
+            let same_own : own ≡ own' = cc only both in
+            let (is, has, _) = first in
+            none at it is (has ∙ ap public_key same_own ∙ sym key)
+        unknown (inr (_, some_there)) = some_there none
+    kept (inr (inr (inl (own, given, shared, chain, count, behind, sending, follows, agreement, root_is, answered_is, unseen))))
+        (inr (none, secret, shared', chain', new, sending', agreement', (takes, is))) =
+        opened from
+      where
+        opened : IsFrom writer reader letter → HasRead writer now ⊎ HasRead now writer ⊎ HasAnswered writer now ⊎ HasAnswered now writer
+        opened (inr (_, some_there)) = absurd (some_there none)
+        opened (inl (given', there, sends, key, low)) =
+            let start = new_chain (next_fork reader.root shared).chain in
+            let both : Going given (after start count) ≡ Going given' there = sym answered_is ∙ sends in
+            let givens : given ≡ given' = cc only both in
+            let chains : there ≡ after start count = cc only both in
+            let key_is : letter.ratchet_key ≡ public_key given = key ∙ ap public_key (sym givens) in
+            let sendings : Going own chain ≡ Going secret chain' = sym sending ∙ sending' in
+            let secrets : secret ≡ own = cc only sendings in
+            let agreements : some shared' ≡ some shared = sym agreement' ∙ ap₂ agreed secrets key_is ∙ agreement in
+            let shares : shared' ≡ shared = cc only agreements in
+            let takes' : Takes (fresh letter.ratchet_key (next_fork reader.root shared).chain) letter plain new =
+              subst (λ s. Takes (fresh letter.ratchet_key (next_fork reader.root s).chain) letter plain new) shares takes in
+            let (left, follows') = takes-follows (fresh letter.ratchet_key (next_fork reader.root shared).chain) letter plain new
+              there count takes' chains low in
+            let new_key = takes-same-key (fresh letter.ratchet_key (next_fork reader.root shared).chain) letter plain new takes' in
+            let (at, first) = first-added (public_key given) reader.received new unseen (new_key ∙ key_is) in
+            inl
+              ( given, there, left, sends ∙ ap (λ s. Going s there) (sym givens)
+              , ap (λ (s : Session). s.sending) is ∙ ap Answer key_is
+              , ap (λ (s : Session). s.root) is ∙ ap (λ s. (next_fork reader.root s).root) shares ∙ sym root_is
+              , ( at, new
+                , subst (λ (s : Session). IsFirst chain_key (public_key given) s.received at new) (sym is) first
+                , follows' ) )

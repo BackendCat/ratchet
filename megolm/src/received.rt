@@ -4,6 +4,7 @@ use super::message::parts;
 use super::ratchet::Ratchet;
 use super::shared::{exported, read_exported, read_signed};
 use ed25519::verify;
+use keys::are_equal;
 
 /// The session of whoever reads. It knows the first message that it can read, and nothing of the ones before.
 #[derive(Drop)]
@@ -79,6 +80,18 @@ impl InboundGroupSession {
             return None;
         }
         Some(exported(&self.first.at(index), &self.signing_key))
+    }
+
+    /// Whether both sessions read the same messages, from the higher of their first indices on. An imported session with the
+    /// `session_id` of one that is there can still be a false one, so ask this before it takes that one's place. The answer takes
+    /// a time that says nothing about where they differ.
+    pub fn continues(&self, other: &InboundGroupSession) -> bool
+        ensures { result ≡ true ↔ specs.IsSameFrom (max self.now.first.index other.now.first.index) self.now other.now }
+    {
+        let from = self.first.index.max(other.first.index);
+        let own = self.first.at(from).secret();
+        let others = other.first.at(from).secret();
+        self.signing_key == other.signing_key && are_equal(&own, &others)
     }
 
     /// Forgets how to read what is before `index`. Nothing changes if that is forgotten already.

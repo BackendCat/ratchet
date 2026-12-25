@@ -1,16 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Received ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.ed25519.specs use Accepts
 use Rattle.keys.specs as keys
 from Rattle.megolm.crate.needs use
-    received-impl-InboundGroupSession-advance_to-returns-goal, received-impl-InboundGroupSession-decrypt-returns-else-parts-goal,
+    received-impl-InboundGroupSession-advance_to-returns-goal, received-impl-InboundGroupSession-continues-returns-goal,
+    received-impl-InboundGroupSession-decrypt-returns-else-parts-goal,
     received-impl-InboundGroupSession-decrypt-returns-goal, received-impl-InboundGroupSession-decrypt-returns-then-index-index-goal,
     received-impl-InboundGroupSession-decrypt-returns-then-not-accepts-goal,
     received-impl-InboundGroupSession-decrypt-returns-then-not-verify-goal,
     received-impl-InboundGroupSession-import-returns-goal, received-impl-InboundGroupSession-new-returns-goal
-from Rattle.megolm.specs use AreParts, IsExported, IsSessionKey, Reads, body, message_keys, session, signed, steps
-from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, steps-index
+from Rattle.megolm.specs use AreParts, IsExported, IsSessionKey, Reads, advanced, body, flat, message_keys, session, signed, steps
+from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, same-parts, steps-index
 from Rattle.megolm.types use
     message-Parts as Parts, received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession,
     ratchet-Ratchet as Ratchet
@@ -64,6 +67,59 @@ received-impl-InboundGroupSession-advance_to-returns known =
             let none : known.args.index - old.first.index ≡ 0 = omega only way.if-index-index.is in
             way.self-first-is ∙ sym (no-steps old.first) ∙ ap (steps old.first) (sym none) ] in
     known.end-self ∙ ap (λ first. record { first = first; signing_key = old.signing_key }) first
+
+pub received-impl-InboundGroupSession-continues-returns {𝓁} : received-impl-InboundGroupSession-continues-returns-goal {𝓁}
+received-impl-InboundGroupSession-continues-returns known =
+    let one = known.args.self.now in
+    let other = known.args.other.now in
+    let from = max one.first.index other.first.index in
+    let own = steps one.first (from - one.first.index) in
+    let others = steps other.first (from - other.first.index) in
+    let own_is : known.at.result ≡ own =
+      known.at.ensures.value ∙ ap (λ n. steps one.first (n - one.first.index)) known.max-from.ensures.value in
+    let others_is : known.at-2.result ≡ others =
+      known.at-2.ensures.value ∙ ap (λ n. steps other.first (n - other.first.index)) known.max-from.ensures.value in
+    let place : own.index ≡ others.index =
+      steps-index one.first (from - one.first.index)
+      ∙ omega
+      ∙ sym (steps-index other.first (from - other.first.index)) in
+    let secrets_same : own ≡ others → known.secret-own.result ≡ known.secret-others.result =
+      λ same.
+        known.secret-own.ensures.value
+        ∙ ap (λ (r : Ratchet). flat r.parts) (own_is ∙ same ∙ sym others_is)
+        ∙ sym known.secret-others.ensures.value in
+    let parts_same : known.secret-own.result ≡ known.secret-others.result → own ≡ others =
+      λ same.
+        let parts : known.at.result.parts ≡ known.at-2.result.parts =
+          same-parts known.at.result.parts known.at-2.result.parts
+            (known.at.range-parts-length ∙ sym known.at-2.range-parts-length)
+            known.at.range-parts-items-length known.at-2.range-parts-items-length
+            (sym known.secret-own.ensures.value ∙ same ∙ known.secret-others.ensures.value) in
+        let shown : own.parts ≡ others.parts =
+          ap (λ (r : Ratchet). r.parts) (sym own_is) ∙ parts ∙ ap (λ (r : Ratchet). r.parts) others_is in
+        λ i. record { parts = shown i; index = place i } in
+    let firsts : advanced one from ≡ advanced other from → own ≡ others = ap (λ (s : InboundGroupSession). s.first) in
+    let keys_same : advanced one from ≡ advanced other from → one.signing_key ≡ other.signing_key =
+      ap (λ (s : InboundGroupSession). s.signing_key) in
+    elim known.after-if-eq.branch [
+      | inl way ↦
+          let key : one.signing_key ≡ other.signing_key =
+            same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ way.if-eq.is) (λ a b is. grind only is) in
+          let first = parts_same (way.are_equal.ensures.value.0 way.if-are_equal.is) in
+          ( (λ _ i. record { first = first i; signing_key = key i })
+          , λ _. way.value-is )
+      | inr way ↦
+          ( (λ is. absurd (cc only (is, way.value-is)))
+          , λ is.
+              elim way.not-then-eq.branch [
+                | inl differ ↦
+                    let yes : known.eq.result ≡ true =
+                      known.eq.ensures.value ∙ ap (λ l. list_eq _ l other.signing_key) (keys_same is)
+                      ∙ list_eq_itself _ other.signing_key (λ b. grind) in
+                    absurd (cc only (yes, differ.if-eq.is))
+                | inr differ ↦
+                    let yes = differ.are_equal.ensures.value.1 (secrets_same (firsts is)) in
+                    absurd (cc only (yes, differ.if-are_equal.is)) ] ) ]
 
 -- ---- Messages
 

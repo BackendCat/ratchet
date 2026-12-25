@@ -93,6 +93,10 @@ abbrev pub advanced : (session : InboundGroupSession) (index : ℕ) → InboundG
 advanced session index =
     record { first = steps session.first (index - session.first.index); signing_key = session.signing_key }
 
+-- Nothing is left to tell them apart once both have forgotten what is before the index.
+abbrev pub IsSameFrom : (index : ℕ) (one other : InboundGroupSession) → Type 0
+IsSameFrom index one other = advanced one index ≡ advanced other index
+
 -- The message is what a sender with this ratchet writes for the text at the index, with a signature that the session's key
 -- accepts. The session has the ratchet from its first index on.
 abbrev pub Reads : (session : InboundGroupSession) (bytes : List ℕ) (it : Decrypted) → Type 0

@@ -116,9 +116,9 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 
 | | here | vodozemac |
 |---|---|---|
-| begin a session | 0.54 ms | 0.30 ms |
+| begin a session | 0.16 ms | 0.24 ms |
 | write to a device | 0.05 ms | 0.02 ms |
-| write to a room, read there | 0.28 ms, 0.29 ms | 0.03 ms, 0.08 ms |
+| write to a room, read there | 0.17 ms, 0.17 ms | 0.03 ms, 0.05 ms |
 | the worst forged first message | 1.4 ms | |
 | the worst message of a room | 1.7 ms | |
 

@@ -20,7 +20,7 @@ def to_text(message):
     return base64.b64encode(message).decode().rstrip("=")
 
 
-def report(name, *calls, rounds=100):
+def report(name, *calls, rounds=2000):
     # In turns, so that a busy moment meets all.
     times = [[] for _ in calls]
     for _ in range(rounds):
@@ -36,7 +36,7 @@ def with_wrong_code(message):
     return message[:-1] + bytes([message[-1] ^ 1])
 
 
-report("the way to the test program and back, which is in each number here", lambda: driver.call("to_base64", b""), rounds=1000)
+report("the way to the test program and back, which is in each number here", lambda: driver.call("to_base64", b""))
 
 # ---- Two devices
 
@@ -57,14 +57,14 @@ report("begin a session", lambda: driver.call("begin", alice, bobs_identity, one
        lambda: alices.create_outbound_session(their_account.curve25519_key, their_key))
 report("write to a device", lambda: driver.call("encrypt", session, TEXT), lambda: their_session.encrypt(TEXT))
 report("read the first message of a session, after restoring the account",
-       lambda: driver.call("accept", driver.call("restore_account", saved), identity, first), rounds=30)
+       lambda: driver.call("accept", driver.call("restore_account", saved), identity, first), rounds=300)
 
 far = driver.call("begin", alice, bobs_identity, one_time)
 for _ in range(2000):
     driver.call("encrypt", far, b"")
 forged = with_wrong_code(bytes.fromhex(driver.call("encrypt", far, TEXT).split(" ")[1]))
 report("worst: refuse a first message with 2000 missing in front of it and a wrong code",
-       lambda: driver.refusal("accept", bob, identity, forged), rounds=30)
+       lambda: driver.refusal("accept", bob, identity, forged), rounds=300)
 
 # ---- A room
 
@@ -93,4 +93,4 @@ iv, code = (it.encode() for it in driver.call("check_key", storage_key).split(" 
 recovery_key = driver.call("key_text", storage_key).encode()
 report("read a recovery key and compare it with its check", lambda: driver.call("read_key", recovery_key, iv, code))
 report("read a room's message of 48 KiB", (lambda long: lambda: driver.call("read", reader, long))(
-    driver.bytes("write", sender, b"." * 49152)), rounds=30)
+    driver.bytes("write", sender, b"." * 49152)), rounds=300)

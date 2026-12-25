@@ -7,5 +7,6 @@ pub mod Accounts
 pub mod Agreement
 pub mod Message
 pub mod Received
+pub mod Sessions
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

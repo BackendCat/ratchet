@@ -1,0 +1,188 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sessions ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.olm.crate.needs use
+    session-impl-Session-decrypt-returns-clause-complete-goal,
+    session-impl-Session-decrypt_parts-returns-clause-complete-goal, session-impl-Session-decrypt_parts-returns-clause-read-goal,
+    session-impl-Session-decrypt_parts-returns-else-agreed-clause-complete-goal,
+    session-impl-Session-decrypt_parts-returns-else-sending-clause-complete-goal,
+    session-impl-Session-decrypt_parts-returns-in_err-plain-clause-complete-goal,
+    session-impl-Session-decrypt_parts-returns-then-eq-clause-complete-goal,
+    session-impl-Session-decrypt_parts-returns-then-eq-clause-failed-goal
+from Rattle.olm.specs use
+    HasNone, IsLetter, IsMessage, Letter, NoneBefore, Reads, Takes, agreed, chain_key, fresh, last, letter_of, next_fork, written
+from Rattle.olm.specs.Lemmas.Lists use first-is-one, found-inside, set-same
+from Rattle.olm.types use
+    agreement-Fork as Fork, chain-Chain as Chain, message-Beginning as Beginning, message-Kind, message-Parts as Parts,
+    received-Received as Received, session-Sending, session-Session as Session
+from Rattle.olm.types.message-Kind use First, Later
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from RattleGenerated.Prelude use Err, None, Ok, Some
+from native.List use get_elem?, length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+none-there : (items : List Received) (key : List ℕ) (at count : ℕ) → NoneBefore chain_key key items at
+    → count ≡ length items → count ≤ at → HasNone chain_key key items
+none-there items key at count none is_count over before item is =
+    let inside = found-inside items before item is in none before item (omega only (inside, is_count, over)) is
+
+-- What stands here is the only chain that the message can belong to.
+pub session-impl-Session-decrypt_parts-returns-then-eq-clause-complete {𝓁} :
+    session-impl-Session-decrypt_parts-returns-then-eq-clause-complete-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-then-eq-clause-complete known plain new reads =
+    let old = known.args.self.old.received in
+    let key = known.args.message.now.ratchet_key.now in
+    let here = known.element-value.value in
+    let there : get_elem? old known.loop-at.at ≡ some here =
+      ap (λ l. get_elem? l known.loop-at.at) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let same_key : here.ratchet_key ≡ key =
+      same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-eq.is) (λ a b is. grind only is) in
+    let element : known.element-value-2.value ≡ here =
+      grind only (known.element-value-2.is, known.deref_mut.ensures.before, there) in
+    elim reads [
+      | inl (at, chain, now, first, takes, _) ↦
+        let (_, same) = first-is-one chain_key key old known.loop-at.at at here chain
+          (there, same_key, known.loop-at.invariant) first in
+        known.decrypt.ensures.complete plain now
+          (subst (λ c. Takes c (letter_of known.args.message.now) plain now) (sym (element ∙ same)) takes)
+      | inr (none, _, _, _, _, _, _, _) ↦ absurd (none known.loop-at.at here there same_key) ]
+
+pub session-impl-Session-decrypt_parts-returns-then-eq-clause-failed {𝓁} :
+    session-impl-Session-decrypt_parts-returns-then-eq-clause-failed-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-then-eq-clause-failed known error is =
+    let old = known.args.self.old in
+    let at = known.loop-at.at in
+    let kept : known.borrow-decrypt.new ≡ known.element-value-2.value = known.decrypt.ensures.failed error is in
+    let all : known.borrow-deref_mut.new ≡ old.received =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (set known.deref_mut.result.old at) kept
+      ∙ set-same known.deref_mut.result.old at known.element-value-2.value known.element-value-2.is
+      ∙ known.deref_mut.ensures.before in
+    known.end-self
+    ∙ ap (λ l. record { beginning = old.beginning; root = old.root; sending = old.sending; received = l }) all
+
+pub session-impl-Session-decrypt_parts-returns-else-sending-clause-complete {𝓁} :
+    session-impl-Session-decrypt_parts-returns-else-sending-clause-complete-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-else-sending-clause-complete known plain new reads =
+    let none = none-there known.args.self.old.received known.args.message.now.ratchet_key.now known.loop-at.at known.len.result
+      known.loop-at.invariant known.len.ensures.value known.loop-at-test.is in
+    elim reads [
+      | inl (at, chain, now, (is, key, _), _, _) ↦ absurd (none at chain is key)
+      | inr (_, secret, shared, chain, now, sending, _, _) ↦ absurd (grind only (sending, known.in-Answer.is)) ]
+
+same-secret : (a b : List ℕ) (c d : Chain) → Going a c ≡ Going b d → a ≡ b
+same-secret a b c d same = cc only same
+
+pub session-impl-Session-decrypt_parts-returns-else-agreed-clause-complete {𝓁} :
+    session-impl-Session-decrypt_parts-returns-else-agreed-clause-complete-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-else-agreed-clause-complete known plain new reads =
+    let key = known.args.message.now.ratchet_key.now in
+    let none = none-there known.args.self.old.received key known.loop-at.at known.len.result
+      known.loop-at.invariant known.len.ensures.value known.loop-at-test.is in
+    elim reads [
+      | inl (at, chain, now, (is, same, _), _, _) ↦ absurd (none at chain is same)
+      | inr (_, secret, shared, chain, now, sending, agreement, _) ↦
+        let secrets = same-secret _ _ _ _ (sym known.in-Chain.is ∙ sending) in
+        let both : None ≡ Some shared =
+          sym known.in-None.is ∙ known.agreed-shared.ensures.value ∙ ap (λ s. agreed s key) secrets ∙ agreement in
+        absurd (grind only both) ]
+
+-- What `decrypt` gives for a new chain, which is what the message can be read with.
+new-chain : (old : Session) (letter : Letter) (own : List ℕ) (chain : Chain) (shared : List ℕ) (start : Received) (plain : List ℕ)
+    (new : Session)
+    → HasNone chain_key letter.ratchet_key old.received
+    → old.sending ≡ Going own chain → agreed own letter.ratchet_key ≡ some shared
+    → start ≡ fresh letter.ratchet_key (next_fork old.root shared).chain
+    → Reads old letter plain new
+    → (now : Received) × Takes start letter plain now
+new-chain old letter own chain shared start plain new none going agreement is (inl (at, item, now, (there, same, _), _, _)) =
+    absurd (none at item there same)
+new-chain old letter own chain shared start plain new none going agreement is
+    (inr (_, secret, shared', chain', now, sending, agreement', (takes, _))) =
+    let secrets = same-secret _ _ _ _ (sym going ∙ sending) in
+    let both : some shared ≡ some shared' = sym agreement ∙ ap (λ s. agreed s letter.ratchet_key) secrets ∙ agreement' in
+    let shares : shared ≡ shared' = cc only both in
+    ( now
+    , subst (λ c. Takes c letter plain now)
+        (sym (is ∙ ap (λ s. fresh letter.ratchet_key (next_fork old.root s).chain) shares)) takes )
+
+pub session-impl-Session-decrypt_parts-returns-in_err-plain-clause-complete {𝓁} :
+    session-impl-Session-decrypt_parts-returns-in_err-plain-clause-complete-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-in_err-plain-clause-complete known plain new reads =
+    let old = known.args.self.old in
+    let letter = letter_of known.args.message.now in
+    let none = none-there old.received letter.ratchet_key known.loop-at.at known.len.result
+      known.loop-at.invariant known.len.ensures.value known.loop-at-test.is in
+    let (now, takes) = new-chain old letter known.in-Chain.secret known.in-Chain.chain known.in-Some.field-0
+      known.new-received.result plain new none known.in-Chain.is (sym known.agreed-shared.ensures.value ∙ known.in-Some.is)
+      (known.new-received.ensures.value ∙ ap (λ (f : Fork). fresh letter.ratchet_key f.chain) known.next_fork-root.ensures.value)
+      reads in
+    let read = known.decrypt-plain.ensures.complete plain now takes in
+    absurd (grind only (read, known.in_err-plain.is))
+
+pub session-impl-Session-decrypt_parts-returns-clause-complete {𝓁} :
+    session-impl-Session-decrypt_parts-returns-clause-complete-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-clause-complete known plain new reads =
+    let old = known.args.self.old in
+    let letter = letter_of known.args.message.now in
+    let none = none-there old.received letter.ratchet_key known.loop-at.at known.len.result
+      known.loop-at.invariant known.len.ensures.value known.loop-at-test.is in
+    let (now, takes) = new-chain old letter known.in-Chain.secret known.in-Chain.chain known.in-Some.field-0
+      known.new-received.result plain new none known.in-Chain.is (sym known.agreed-shared.ensures.value ∙ known.in-Some.is)
+      (known.new-received.ensures.value ∙ ap (λ (f : Fork). fresh letter.ratchet_key f.chain) known.next_fork-root.ensures.value)
+      reads in
+    let read = known.decrypt-plain.ensures.complete plain now takes in
+    cc only (read, known.in_ok-plain.is)
+
+pub session-impl-Session-decrypt_parts-returns-clause-read {𝓁} : session-impl-Session-decrypt_parts-returns-clause-read-goal {𝓁}
+session-impl-Session-decrypt_parts-returns-clause-read known plain is =
+    let old = known.args.self.old in
+    let letter = letter_of known.args.message.now in
+    let key = letter.ratchet_key in
+    let shared = known.in-Some.field-0 in
+    let now = known.borrow-decrypt-2.new in
+    let none = none-there old.received key known.loop-at.at known.len.result
+      known.loop-at.invariant known.len.ensures.value known.loop-at-test.is in
+    let start : known.next_fork-root.result ≡ next_fork old.root shared = known.next_fork-root.ensures.value in
+    let takes = known.decrypt-plain.ensures.read plain (cc only (known.in_ok-plain.is, is)) in
+    let received : known.borrow-keep_last.new ≡ last 5 (old.received ++ [ now ]) =
+      known.keep_last.ensures.value ∙ ap (last 5) known.push.ensures.value in
+    inr
+      ( none, known.in-Chain.secret, shared, known.in-Chain.chain, now, known.in-Chain.is
+      , sym known.agreed-shared.ensures.value ∙ known.in-Some.is
+      , ( subst (λ c. Takes c letter plain now)
+          (known.new-received.ensures.value ∙ ap (λ (f : Fork). fresh key f.chain) start) takes
+      , known.end-self
+        ∙ ap₂ (λ root l. record { beginning = old.beginning; root = root; sending = Answer key; received = l })
+          (ap (λ (f : Fork). f.root) start) received ) )
+
+later-there : (beginning : Beginning) (bytes : List ℕ) (letter : Letter) (kind : message-Kind) → kind ≡ Later
+    → IsMessage beginning kind bytes letter → IsMessage beginning Later bytes letter
+later-there beginning bytes letter kind is = subst (λ k. IsMessage beginning k bytes letter) is
+
+first-there : (beginning : Beginning) (bytes : List ℕ) (letter : Letter) (kind : message-Kind) → kind ≡ First
+    → IsMessage beginning kind bytes letter → IsMessage beginning First bytes letter
+first-there beginning bytes letter kind is = subst (λ k. IsMessage beginning k bytes letter) is
+
+pub session-impl-Session-decrypt-returns-clause-complete {𝓁} : session-impl-Session-decrypt-returns-clause-complete-goal {𝓁}
+session-impl-Session-decrypt-returns-clause-complete known letter plain new message reads =
+    let old = known.args.self.old in
+    let bytes = known.args.message.now in
+    let there : IsLetter letter × (known.match-kind.later.now ≡ written letter) =
+      elim known.match-kind.branch [
+        | inl way ↦
+          let (is_letter, is) = later-there old.beginning bytes letter known.args.kind way.in-Later.is message in
+          (is_letter, ap (λ s. s.now) way.later-is ∙ is)
+        | inr way ↦
+          let (is_letter, is_beginning, is) = first-there old.beginning bytes letter known.args.kind way.in-First.is message in
+          let (cut, is_cut, _, same_later) =
+            way.first_parts-beginning.ensures.complete old.beginning (written letter) is_beginning is in
+          let cut_is : way.in-Some.field-0 ≡ cut = cc only (is_cut, way.in-Some.is) in
+          (is_letter, ap (λ s. s.now) way.later-is ∙ ap (λ c. c.1.now) cut_is ∙ same_later) ] in
+    let (parts, is_parts, same_letter) = known.parts-it.ensures.complete letter there.0 there.1 in
+    let parts_are : known.in-Some-parts.field-0 ≡ parts = cc only (is_parts, known.in-Some-parts.is) in
+    known.decrypt_parts.ensures.complete plain new
+      (subst (λ l. Reads old l plain new) (sym (ap letter_of parts_are ∙ same_letter)) reads)

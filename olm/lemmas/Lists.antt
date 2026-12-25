@@ -5,7 +5,7 @@ from Rattle.olm.specs.Chains use last
 from Rattle.olm.specs.Receiving use IsFirst
 from native.List use
     drop, drop-append, drop-append_of_le, drop-drop, drop-length, drop_of_length-le, get_elem?, get_elem?-eq-none, length, length-append,
-    length-drop
+    length-drop, set
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
@@ -78,3 +78,8 @@ first-is-one key_of key items at at' item item' (is, has, before) (is', has', be
       | inl earlier ↦ absurd (before' at item earlier is has)
       | inr (inl later) ↦ absurd (before at' item' later is' has')
       | inr (inr same) ↦ (same, grind only (is, is', same)) ]
+
+pub set-same : {A : Type 0} (items : List A) (at : ℕ) (item : A) → get_elem? items at ≡ some item → set items at item ≡ items
+set-same [] at item is = absurd (grind only is)
+set-same (first ∷ rest) zero item is = let same : item ≡ first = grind only is in ap (λ x. x ∷ rest) same
+set-same (first ∷ rest) (suc at) item is = ap (λ l. first ∷ l) (set-same rest at item is)

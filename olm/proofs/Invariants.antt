@@ -1,21 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.olm.crate.given use
     account-impl-Account-mark_keys_as_published-given, account-impl-Account-one_time_keys-given, account-position-given,
     kept-keep_last-given, received-impl-Received-decrypt-given, received-position-given, session-impl-Session-decrypt_parts-given
-from Rattle.olm.specs use after, chain_key, last, missing, one_time_public, published, skipped_index, unpublished
+from Rattle.olm.specs use NoneBefore, after, chain_key, last, missing, one_time_public, published, skipped_index, unpublished
 from Rattle.olm.types use account-OneTimeKey as OneTimeKey, received-Received as Received, received-Skipped as Skipped
-from native.List use drop, get_elem?, length, take
+from native.List use drop, length, take
 from std.List use List, map, ◌++◌
-from std.Logic use ◌≢◌
-from std.Option use some
 from std.Path use ◌≡◌
-
--- None of the first `at` items has the key.
-abbrev pub NoneBefore : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) (at : ℕ) → Type 0
-NoneBefore {A = A} key_of key items at =
-    (before : ℕ) (other : A) → before < at → get_elem? items before ≡ some other → key_of other ≢ key
 
 abbrev pub kept-keep_last {𝓁} : (g : _) → kept-keep_last-given {𝓁, _} g
 kept-keep_last g = record {

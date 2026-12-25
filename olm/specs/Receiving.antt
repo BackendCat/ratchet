@@ -21,11 +21,15 @@ Opens secret letter plain =
 abbrev pub fresh : (ratchet_key chain : List ℕ) → Received
 fresh ratchet_key chain = record { ratchet_key = ratchet_key; chain = new_chain chain; skipped = [] }
 
--- `item` stands at this place, and none before it has the key.
+-- None of the first `at` items has the key.
+abbrev pub NoneBefore : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) (at : ℕ) → Type 0
+NoneBefore {A = A} key_of key items at =
+    (before : ℕ) (other : A) → before < at → get_elem? items before ≡ some other → key_of other ≢ key
+
+-- `item` stands at this place, and is the first with the key.
 abbrev pub IsFirst : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) (at : ℕ) (item : A) → Type 0
-IsFirst {A = A} key_of key items at item =
-    (get_elem? items at ≡ some item) × (key_of item ≡ key)
-    × ((before : ℕ) (other : A) → before < at → get_elem? items before ≡ some other → key_of other ≢ key)
+IsFirst key_of key items at item =
+    (get_elem? items at ≡ some item) × (key_of item ≡ key) × NoneBefore key_of key items at
 
 abbrev pub HasNone : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) → Type 0
 HasNone {A = A} key_of key items = (at : ℕ) (item : A) → get_elem? items at ≡ some item → key_of item ≢ key

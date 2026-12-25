@@ -115,6 +115,9 @@ impl StorageKey {
 
     /// The secret that was sealed under this name, such as `m.cross_signing.self_signing`. Nothing of it comes out before its code
     /// was compared.
+    ///
+    /// The specification's code does not cover `iv`. Whoever can write to the storage can change that, and another text comes out
+    /// without an error. So compare what comes out with something published: for a signing key, `SigningKey::public_key`.
     pub fn open(&self, name: &str, sealed: &Sealed) -> Result<Vec<u8>, OpenError>
         ensures read { (secret : _) → result ≡ Ok secret → specs.IsSealed self.now.bytes name.now secret sealed.now }
         ensures complete {

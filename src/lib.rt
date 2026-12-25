@@ -1,5 +1,5 @@
 //! The end-to-end encryption of the chat protocol Matrix. `olm` is for two devices, and carries the keys of rooms. `megolm` is
-//! for the messages of a room. Everything else that a chat needs is not here: the network, logins, lists of devices, and the
+//! for the messages of a room. `secret_storage` reads and writes the secrets that a person keeps on the server. Everything else that a chat needs is not here: the network, logins, lists of devices, and the
 //! decision whose keys to trust.
 
 #![targets("x86_64-linux")]
@@ -10,3 +10,4 @@ pub use matrix_encoding::{from_base64, to_base64};
 pub use megolm;
 pub use olm;
 pub use randomness::NoRandomness;
+pub use secret_storage;

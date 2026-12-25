@@ -7,6 +7,7 @@ Usage: compare.py PROGRAM [SEED]
 
 import base64
 import hashlib
+import hmac
 import random
 import sys
 
@@ -112,6 +113,51 @@ def compare_parts():
         point = x25519.X25519PrivateKey.from_private_bytes(iv + iv).public_key()
         shared = x25519.X25519PrivateKey.from_private_bytes(key).exchange(point)
         check(driver.bytes("x25519", key, point.public_bytes_raw()), shared, "x25519")
+
+
+# ---- Secret storage
+
+ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def key_text(key):
+    framed = b"\x8b\x01" + key
+    parity = 0
+    for byte in framed:
+        parity ^= byte
+    number, symbols = int.from_bytes(framed + bytes([parity]), "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        symbols = ALPHABET[digit] + symbols
+    return " ".join(symbols[start:start + 4] for start in range(0, len(symbols), 4))
+
+
+def sealed(key, name, secret, iv):
+    keys = HKDF(hashes.SHA256(), 64, bytes(32), name).derive(key)
+    text = Cipher(algorithms.AES(keys[:32]), modes.CTR(iv)).encryptor().update(secret)
+    return iv, text, hmac.digest(keys[32:], text, "sha256")
+
+
+def compare_storage():
+    for length in range(150):
+        key, name, secret = dice.randbytes(32), f"m.secret.{length}".encode(), dice.randbytes(length)
+        text = key_text(key)
+        check(driver.call("key_text", key), text, "text of a key")
+        spaced = "".join(symbol + dice.choice(["", "", " ", "\t", "\r\n"]) for symbol in text)
+        iv, mac = driver.call("check_key", key).split(" ")
+        check(to_text(sealed(key, b"", bytes(32), from_text(iv))[2]), mac, "check of a key")
+        check(driver.call("read_key", spaced.encode(), iv.encode(), mac.encode()), text, "key from its text")
+        check_refused(["OtherKey"], "another key", "read_key", key_text(flipped(key)).encode(), iv.encode(), mac.encode())
+
+        # A counter that wraps, too.
+        iv = dice.choice([dice.randbytes(16), b"\xff" * 16])
+        theirs = [to_text(it) for it in sealed(key, name, secret, iv)]
+        check(driver.call("seal_with_iv", key, name, secret, iv), " ".join(theirs), "sealed secret")
+        check(driver.bytes("open", key, name, *(it.encode() for it in theirs)), secret, "opened secret")
+        ours = driver.call("seal", key, name, secret).split(" ")
+        iv = from_text(ours[0])
+        check(iv[8] < 128, True, "bit 63 of the vector")
+        check([to_text(it) for it in sealed(key, name, secret, iv)], ours, "sealed secret with a drawn vector")
 
 
 # ---- Megolm
@@ -550,6 +596,7 @@ def compare_unsound_saves():
 
 
 compare_parts()
+compare_storage()
 compare_rooms(6)
 compare_far_indices()
 compare_conversations(30, 60)

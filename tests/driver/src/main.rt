@@ -5,6 +5,7 @@
 use matrix_encoding::{from_base64, to_base64};
 use megolm::{GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Message, Session};
+use secret_storage::{KeyCheck, KeyError, Sealed, SigningKey, StorageKey};
 use std::io;
 
 #[derive(Drop)]
@@ -40,7 +41,7 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
             keys::hkdf(&bytes(salt), &bytes(secret), &bytes(info), number(count) as usize)
         }
         ("to_base64", [message]) => return Ok(to_base64(&bytes(message))),
-        ("from_base64", [text]) => match from_base64(&String::from_utf8(bytes(text)).unwrap()) {
+        ("from_base64", [text]) => match from_base64(&string(text)) {
             Some(bytes) => bytes,
             None => return Err(String::from("None")),
         },
@@ -219,9 +220,67 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
                 Err(error) => return Err(format!("{error:?}")),
             }
         }
+
+        ("new_storage_key", []) => {
+            return match StorageKey::new() {
+                Ok(key) => Ok(key.to_text()),
+                Err(error) => Err(format!("{error:?}")),
+            };
+        }
+        // What comes back is the text as this library writes it.
+        ("read_key", [text]) => return checked(StorageKey::from_text(&string(text), None)),
+        ("read_key", [text, iv, mac]) => {
+            let check = KeyCheck { iv: string(iv), mac: string(mac) };
+            return checked(StorageKey::from_text(&string(text), Some(&check)));
+        }
+        ("key_text", [key]) => return checked(StorageKey::from_bytes(fixed::<32>(key), None)),
+        ("check_key", [key]) => {
+            return match storage_key(key).check() {
+                Ok(check) => Ok(format!("{} {}", check.iv, check.mac)),
+                Err(error) => Err(format!("{error:?}")),
+            };
+        }
+        ("open", [key, name, iv, ciphertext, mac]) => {
+            let sealed = Sealed { iv: string(iv), ciphertext: string(ciphertext), mac: string(mac) };
+            match storage_key(key).open(&string(name), &sealed) {
+                Ok(secret) => secret,
+                Err(error) => return Err(format!("{error:?}")),
+            }
+        }
+        ("seal", [key, name, secret]) => {
+            return match storage_key(key).seal(&string(name), &bytes(secret)) {
+                Ok(sealed) => Ok(format!("{} {} {}", sealed.iv, sealed.ciphertext, sealed.mac)),
+                Err(error) => Err(format!("{error:?}")),
+            };
+        }
+        ("seal_with_iv", [key, name, secret, iv]) => {
+            let sealed = storage_key(key).seal_with_iv(&string(name), &bytes(secret), fixed::<16>(iv));
+            return Ok(format!("{} {} {}", sealed.iv, sealed.ciphertext, sealed.mac));
+        }
+        ("stored_key", [secret]) => match SigningKey::from_secret(&bytes(secret)) {
+            Some(key) => key.public_key().to_vec(),
+            None => return Err(String::from("None")),
+        },
+        ("stored_sign", [secret, message]) => SigningKey::from_secret(&bytes(secret)).unwrap().sign(&bytes(message)).to_vec(),
         _ => panic!("no such call"),
     };
     Ok(hex(&result))
+}
+
+fn checked(key: Result<StorageKey, KeyError>) -> Result<String, String> {
+    match key {
+        Ok(key) => Ok(key.to_text()),
+        Err(error) => Err(format!("{error:?}")),
+    }
+}
+
+fn storage_key(key: &str) -> StorageKey {
+    let Ok(key) = StorageKey::from_bytes(fixed::<32>(key), None) else { panic!("a key without a check is taken") };
+    key
+}
+
+fn string(text: &str) -> String {
+    String::from_utf8(bytes(text)).unwrap()
 }
 
 fn number(text: &str) -> u32 {

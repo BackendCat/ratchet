@@ -10,6 +10,7 @@ rattle_library(
         "//megolm",
         "//olm",
         "//randomness",
+        "//secret_storage",
         "@rattle//library/std",
     ],
 )

@@ -95,6 +95,32 @@ ROOMS = [
     ),
 ]
 
+# The tests of matrix-rust-sdk, https://github.com/matrix-org/matrix-rust-sdk, commit cfcc7542404abd13df2f0eb578aa659cae521871,
+# `crates/matrix-sdk-crypto/src/secret_storage.rs`, Apache-2.0: a recovery key and what the storage says about it, and the
+# bytes of another one.
+RECOVERY_KEY = "EsTj 3yST y93F SLpB jJsz eAXc 2XzA ygD3 w69H fGaN TKBj jXEd"
+KEY_CHECK = ("xv5b6/p3ExEw++wTyfSHEg==", "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=")
+SPACED_KEY = "EsT           pRvZTnjck8    YrhRAtw XLS84Nr2r9S9LGAWDaExVAPBvLRK   "
+SPACED_KEY_BYTES = bytes([
+    159, 189, 70, 187, 52, 81, 113, 198, 246, 2, 44, 154, 37, 213, 104, 27, 165, 78, 236, 106, 108, 73, 83, 243, 173, 192, 185,
+    110, 157, 145, 173, 163,
+])
+NO_KEYS = [
+    "EsTpRvZTnjck8YrhRAtwXLS84Nr2r9S9LGAWDaExVAPBvLRk",  # the parity is wrong
+    "AATpRvZTnjck8YrhRAtwXLS84Nr2r9S9LGAWDaExVAPBvLRk",  # the two bytes in front are
+    "AATpRvZTnjck8YrhRAtwXLS84Nr2r9S9",  # too short
+    "AATpRvZTnjck8YrhRAtwXLS84Nr0OIl",  # these symbols are left out of Base58
+]
+
+# Sealed under that recovery key by mautrix 0.21.2, https://github.com/mautrix/python: name, secret, vector, text and code.
+SEALED = [
+    ("m.cross_signing.self_signing", b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "Ysq7rvJB0XRZySZnYOsZeA",
+     "RF0KCTfKXCBOj1ihW8MoxgqGS570Jbe/9/yQPLGCVOO26YO73V1J2cnlQw", "m4ISpqTX7Ki2RJTCcsANC9DGMhYOw1iZwtN49Kx6DVc"),
+    ("m.megolm_backup.v1", b"ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM", "/LGcGUjQb/Q21xAdGywBbQ",
+     "gGOGN+nY26wqwdgmW4E3ql2qD5QhZ4XxheGsrauWrK9uZBjyCxvemzoH4A", "F5Qwexhdb3uFl25bsy0T5Z8MktmhS8a2E0jwYIe1eQ4"),
+    ("org.example.empty", b"", "LGkN/6I7gGo1k49W7P3fQA", "", "ofsNFhSfRh3/IHIiM3mBru74e+F8W4m8r1SK/+Y6/6Q"),
+]
+
 for secret, public, shared in X25519:
     check(driver.call("x25519", secret, public), shared, "x25519")
 for seed, public, message, signature in ED25519:
@@ -108,6 +134,31 @@ for index, ratchet in LATER:
 for key, message in ROOMS:
     reader = driver.call("new_reader", from_text(key))
     check(driver.call("read", reader, from_text(message)), f"0 {b'Message'.hex()}", "message of a room")
+
+# The key of a secret storage, and secrets under it.
+storage_key = driver.call("read_key", RECOVERY_KEY.encode(), *(it.encode() for it in KEY_CHECK))
+check(storage_key, RECOVERY_KEY, "recovery key")
+check(driver.call("read_key", RECOVERY_KEY.encode(), *(it.rstrip("=").encode() for it in KEY_CHECK)), RECOVERY_KEY, "unpadded")
+check(driver.call("read_key", SPACED_KEY.encode()), driver.call("key_text", SPACED_KEY_BYTES), "key with other spaces")
+for text in NO_KEYS:
+    check_refused(["Text"], "no recovery key", "read_key", text.encode())
+check_refused(["OtherKey"], "another key", "read_key", SPACED_KEY.encode(), *(it.encode() for it in KEY_CHECK))
+for changed in [(KEY_CHECK[0][:18], KEY_CHECK[1]), (KEY_CHECK[0], KEY_CHECK[1][:13]), ("", ""), ("?" * 22, KEY_CHECK[1])]:
+    check_refused(["Check"], "no check", "read_key", RECOVERY_KEY.encode(), *(it.encode() for it in changed))
+
+storage_key = bytes.fromhex("8da2453dc22b51355ad77ab75b3e9863af7f4a7bc4af0ce8865b57e2d02196d1")
+check(driver.call("key_text", storage_key), RECOVERY_KEY, "text of the key")
+for name, secret, *sealed in SEALED:
+    check(driver.call("seal_with_iv", storage_key, name.encode(), secret, from_text(sealed[0])), " ".join(sealed), "sealed")
+    check(driver.bytes("open", storage_key, name.encode(), *(it.encode() for it in sealed)), secret, "opened")
+    padded = [it + "=" * (-len(it) % 4) for it in sealed]
+    check(driver.bytes("open", storage_key, name.encode(), *(it.encode() for it in padded)), secret, "opened with padding")
+    check_refused(["Code"], "another name", "open", storage_key, b"m.cross_signing.master", *(it.encode() for it in sealed))
+    check_refused(["Code"], "another key", "open", SPACED_KEY_BYTES, name.encode(), *(it.encode() for it in sealed))
+check(driver.call("stored_key", SEALED[0][1]), driver.call("public_key", bytes(range(32))), "stored signing key")
+check(driver.call("stored_sign", SEALED[0][1], b"{}"), driver.call("sign", bytes(range(32)), b"{}"), "stored key signs")
+for text in [b"", SEALED[0][1][:-1], SEALED[0][1] + b"A", SEALED[0][1] + b"\n", bytes([0xff]) * 43]:
+    check_refused(["None"], "no signing key", "stored_key", text)
 
 
 # ---- Every cut and every flipped bit
@@ -146,6 +197,26 @@ for changed in damaged(bytes.fromhex(answer)):
     check_refused(["Malformed", "Code", "Gap"], "damaged answer", "decrypt", outbound, 1, changed,
                   unchanged=[("session", outbound)])
 check(driver.call("decrypt", outbound, 1, answer), b"hello yourself".hex(), "answer")
+
+name, secret, iv, text, code = SEALED[0]
+for changed in damaged(from_text(text)):
+    check_refused(["Code"], "damaged secret", "open", storage_key, name.encode(), iv.encode(), base64.b64encode(changed), code.encode())
+for changed in damaged(from_text(code)):
+    check_refused(["Code", "Malformed"], "damaged code", "open", storage_key, name.encode(), iv.encode(), text.encode(),
+                  base64.b64encode(changed))
+# The code covers no vector, so another one opens to another text.
+for place in range(128):
+    changed = (int.from_bytes(from_text(iv), "big") ^ 1 << place).to_bytes(16, "big")
+    checks += 1
+    if driver.bytes("open", storage_key, name.encode(), base64.b64encode(changed), text.encode(), code.encode()) == secret:
+        raise SystemExit("the initialization vector does nothing")
+
+# One wrong symbol, or two in the wrong order. The check of the storage notices each.
+symbols = RECOVERY_KEY.replace(" ", "")
+mistyped = {symbols[:at] + other + symbols[at + 1:] for at in range(48) for other in symbols + "0OIl"}
+mistyped |= {symbols[:at] + symbols[at + 1] + symbols[at] + symbols[at + 2:] for at in range(47)}
+for text in mistyped - {symbols}:
+    check_refused(["Text", "OtherKey"], "mistyped key", "read_key", text.encode(), *(it.encode() for it in KEY_CHECK))
 
 # ---- What damage alone does not reach
 

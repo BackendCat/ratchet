@@ -1,10 +1,11 @@
--- Base64: RFC 4648, section 4, without the padding, as Matrix has it.
+-- Base64: RFC 4648, section 4. Matrix writes it without the padding.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
-from native.Bool use ltb
-from native.List use get_elem?
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
 from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -25,3 +26,16 @@ to_base64 (a ∷ b ∷ []) = [ symbol (a / 4), symbol (a % 4 * 16 + b / 16), sym
 to_base64 (a ∷ b ∷ c ∷ rest) =
     symbol (a / 4) ∷ symbol (a % 4 * 16 + b / 16) ∷ symbol (b % 16 * 4 + c / 64) ∷ symbol (c % 64)
     ∷ to_base64 rest
+
+-- `=` until the length is a multiple of four.
+abbrev pub padding : (text : List ℕ) → List ℕ
+padding text = cond (eqb (length text % 4) 2) [ 61, 61 ] (cond (eqb (length text % 4) 3) [ 61 ] [])
+
+abbrev pub IsPadded : (plain text : List ℕ) → Type 0
+IsPadded plain text = (text ≡ plain) ⊎ (text ≡ plain ++ padding plain)
+
+abbrev pub IsBase64 : (bytes text : List ℕ) → Type 0
+IsBase64 bytes text = IsPadded (to_base64 bytes) text
+
+abbrev pub HasNoSign : List ℕ → Type 0
+HasNoSign text = (i : ℕ) (symbol : ℕ) → get_elem? text i ≡ some symbol → symbol ≢ 61

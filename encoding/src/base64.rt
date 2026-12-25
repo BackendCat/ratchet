@@ -1,4 +1,4 @@
-//! Base64 of RFC 4648 without padding, as Matrix has it.
+//! Base64 of RFC 4648. Matrix writes it without padding, and asks readers to take it with padding too.
 
 const SYMBOLS: [u8; 64] = *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -35,16 +35,29 @@ fn symbol(value: u8) -> char
     SYMBOLS[value as usize] as char
 }
 
-/// `None` if the text is not what `to_base64` gives for some bytes: padding, a line break and unused bits that are not 0
-/// are refused, so bytes have one spelling.
+/// Reads what `to_base64` writes, and the same with its padding, which some programs add. `None` for anything else: a line
+/// break, unused bits that are not 0, or padding that is too short or too long.
 pub fn from_base64(text: &str) -> Option<Vec<u8>>
-    ensures read { (bytes : _) → result ≡ Some bytes → text.now ≡ specs.to_base64 bytes }
-    ensures complete {
-        (bytes : List ℕ) → specs.AreBytes bytes → text.now ≡ specs.to_base64 bytes → result ≡ Some bytes
-    }
+    ensures read { (bytes : _) → result ≡ Some bytes → specs.IsBase64 bytes text.now }
+    ensures complete { (bytes : List ℕ) → specs.AreBytes bytes → specs.IsBase64 bytes text.now → result ≡ Some bytes }
 {
-    let bytes = parsed(text.as_bytes());
-    if to_base64(&bytes).as_str() == text { Some(bytes) } else { None }
+    let plain = without_padding(text.as_bytes());
+    let bytes = parsed(plain);
+    if to_base64(&bytes).as_bytes() == plain { Some(bytes) } else { None }
+}
+
+fn without_padding(text: &[u8]) -> &[u8]
+    ensures cut { (text.now ≡ result.now) ⊎ (text.now ≡ result.now ++ specs.padding result.now) }
+    ensures all { (plain : List ℕ) → specs.HasNoSign plain → specs.IsPadded plain text.now → result.now ≡ plain }
+{
+    if text.len() % 4 != 0 {
+        return text;
+    }
+    match text {
+        [front @ .., b'=', b'='] => front,
+        [front @ .., b'='] => front,
+        _ => text,
+    }
 }
 
 /// The bytes of a text that `to_base64` gave. Of any other text, some bytes.

@@ -1,19 +1,25 @@
 -- The text is written group by group, and read group by group.
 from RattleGenerated.Prelude use ThisTarget
 mod Base64 ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
 from Rattle.core.specs.Text.Utf8 use encode
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.encoding.crate.needs use
-    base64-parsed-loop-rest-preserved-goal, base64-parsed-returns-goal, base64-to_base64-loop-rest-preserved-goal,
-    base64-to_base64-returns-goal
-from Rattle.encoding.specs.Base64 use symbol, to_base64
+    base64-from_base64-returns-clause-complete-goal, base64-parsed-loop-rest-preserved-goal, base64-parsed-returns-goal, base64-to_base64-loop-rest-preserved-goal,
+    base64-to_base64-returns-goal, base64-without_padding-returns-clause-all-goal
+from Rattle.encoding.specs.Base64 use IsPadded, symbol, to_base64
 from Rattle.encoding.specs.Lemmas.Base64 use
     encoded, first_three, just_one, just_two, no_byte, pushed_four, pushed_three, pushed_two, read_group, read_none,
     read_one, read_two, to_base64-group, to_base64-nil, to_base64-one, to_base64-two
-from native.List use drop, length
+from Rattle.encoding.specs.Lemmas.Padding use base64-no-sign, ways
+from RattleGenerated.Prelude use Some, false, true
+from native.List use drop, get_elem?, length, length-append, take, take_left
+from std.Option use some
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub base64-to_base64-loop-rest-preserved {𝓁} : base64-to_base64-loop-rest-preserved-goal {𝓁}
 base64-to_base64-loop-rest-preserved known =
@@ -157,3 +163,72 @@ base64-parsed-returns known bytes all same =
             (omega only (known.len.ensures.value, way.if-len-ge2.is)) read
     ]
 
+-- ---- Padding
+
+same-size : (text plain more : List ℕ) (back : ℕ) (result : List ℕ) → text ≡ plain ++ more → length more ≡ back
+    → length result + back ≡ length text → text ≡ result ++ drop (length text - back) text → result ≡ plain
+same-size text plain more back result is size count parts =
+    let place : length result ≡ length plain = let whole = ap length is ∙ length-append plain more in omega only (whole, size, count) in
+    sym (take_left result (drop (length text - back) text)) ∙ ap₂ take place (sym parts ∙ is) ∙ take_left plain more
+
+at-end : (text plain more : List ℕ) (back : ℕ) → text ≡ plain ++ more → back ≤ length more
+    → get_elem? text (length text - back) ≡ get_elem? more (length more - back)
+at-end text plain more back is inside =
+    let size = ap length is ∙ length-append plain more in
+    ap (λ l. get_elem? l (length text - back)) is
+    ∙ at_back plain more (length text - back) (length more - back) (omega only (size, inside))
+
+pub base64-without_padding-returns-clause-all {𝓁} : base64-without_padding-returns-clause-all-goal {𝓁}
+base64-without_padding-returns-clause-all known plain none is =
+    let text = known.args.text.now in
+    let ways = ways plain text none is in
+    elim known.after-if-len-ge2.branch [
+      | inl way ↦ elim ways [
+          | inl (_, no_sign) ↦ absurd (no_sign _ (omega only way.if-len-ge2.is) way.element-text-2.is way.if-text-eq61-then-text-eq61.is)
+          | inr (inl (_, no_sign)) ↦ absurd (no_sign _ way.if-len-ge2.is way.element-text.is way.if-text-eq61.is)
+          | inr (inr is) ↦
+            ap (λ s. s.now) way.value-is
+            ∙ same-size text plain _ 2 way.middle-front.result.now is refl way.middle-front.ensures.count way.middle-front.ensures.rest ]
+      | inr (inl way) ↦ elim ways [
+          | inl (_, no_sign) ↦ absurd (no_sign _ way.if-len-ge1.is way.element-text.is way.if-text-eq61-then-len-ge1.is)
+          | inr (inl (is, _)) ↦
+            ap (λ s. s.now) way.value-is
+            ∙ same-size text plain _ 1 way.middle-front-then-text-eq61.result.now is refl way.middle-front-then-text-eq61.ensures.count
+              way.middle-front-then-text-eq61.ensures.rest
+          | inr (inr is) ↦
+            let size : length text ≡ length plain + 2 = ap length is ∙ length-append plain [ 61, 61 ] in
+            let first : get_elem? text (length text - 2) ≡ some 61 = at-end text plain [ 61, 61 ] 2 is omega in
+            let second : get_elem? text (length text - 1) ≡ some 61 = at-end text plain [ 61, 61 ] 1 is omega in
+            absurd (elim way.not-then-len-ge2.branch [
+              | inl way ↦ omega only (way.if-len-ge2.is, size)
+              | inr (inl way) ↦ way.if-text-eq61.is (grind only (way.element-text.is, first))
+              | inr (inr way) ↦ way.if-text-eq61-then-text-eq61.is (grind only (way.element-text-2.is, second)) ]) ]
+      | inr (inr way) ↦ ap (λ s. s.now) way.value-is ∙ elim ways [
+          | inl (is, _) ↦ is
+          | inr (inl (is, _)) ↦
+            let size : length text ≡ length plain + 1 = ap length is ∙ length-append plain [ 61 ] in
+            let last : get_elem? text (length text - 1) ≡ some 61 = at-end text plain [ 61 ] 1 is omega in
+            absurd (elim way.not-then-len-ge1.branch [
+              | inl way ↦ omega only (way.if-len-ge1.is, size)
+              | inr way ↦ way.if-text-eq61-then-len-ge1.is (grind only (way.element-text.is, last)) ])
+          | inr (inr is) ↦
+            let size : length text ≡ length plain + 2 = ap length is ∙ length-append plain [ 61, 61 ] in
+            let last : get_elem? text (length text - 1) ≡ some 61 = at-end text plain [ 61, 61 ] 1 is omega in
+            absurd (elim way.not-then-len-ge1.branch [
+              | inl way ↦ omega only (way.if-len-ge1.is, size)
+              | inr way ↦ way.if-text-eq61-then-len-ge1.is (grind only (way.element-text.is, last)) ]) ] ]
+
+pub base64-from_base64-returns-clause-complete {𝓁} : base64-from_base64-returns-clause-complete-goal {𝓁}
+base64-from_base64-returns-clause-complete known bytes all is =
+    let plain = known.without_padding-plain.result.now in
+    let cut : plain ≡ to_base64 bytes =
+      known.without_padding-plain.ensures.all (to_base64 bytes) (base64-no-sign bytes all)
+        (subst (IsPadded (to_base64 bytes)) (sym known.as_bytes.ensures.same) is) in
+    let read : known.parsed-bytes.result ≡ bytes = known.parsed-bytes.ensures.value bytes all cut in
+    let again : known.as_bytes-2.result.now ≡ plain =
+      known.as_bytes-2.ensures.same ∙ known.to_base64.ensures.value ∙ ap to_base64 (known.deref.ensures.value ∙ read) ∙ sym cut in
+    let same : known.eq.result ≡ true =
+      known.eq.ensures.value ∙ ap (λ l. list_eq _ l plain) again ∙ list_eq_itself _ plain (λ b. grind) in
+    elim known.if-eq.branch [
+      | inl way ↦ way.value-is ∙ ap Some read
+      | inr way ↦ absurd (cc only (same, way.if-eq.is)) ]

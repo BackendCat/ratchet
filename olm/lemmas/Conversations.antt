@@ -2,13 +2,15 @@
 -- does what `IsWritten` and `Reads` say, and nothing else.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop
 from Rattle.keys.specs use AreBytes
 from Rattle.keys.specs.Lemmas.Lengths use code-length
 from Rattle.olm.specs.Agreement use agreed, first_fork, is_zero, next_fork, public_key
-from Rattle.olm.specs.Chains use after, message_keys, message_secret, new_chain
+from Rattle.olm.specs.Chains use after, last, message_keys, message_secret, missing, new_chain, next_chain, waiting
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
-from Rattle.olm.specs.Lemmas.Chains use after-index, after-none
+from Rattle.olm.specs.Lemmas.Chains use after-index, after-none, missing-at, missing-length
 from Rattle.olm.specs.Lemmas.Keys use public_key-length, public_key-top
+from Rattle.olm.specs.Lemmas.Once use IsOrdered, only-secret, takes-ordered
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, Opens, Takes, fresh
 from Rattle.olm.specs.Sessions use
     IsWritten, Reads, answered, chain_key, if_all, inbound, letter_by, message_by, outbound, prepared_from
@@ -17,8 +19,9 @@ from Rattle.olm.types use
     received-Received as Received, session-Session as Session
 from Rattle.olm.types.session-Sending use Answer, Chain as Going
 use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.List use drop, drop-drop, get_elem?, length, length-append
 from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -51,6 +54,42 @@ takes-next it count secret plain near low bytes =
         ( omega only place, omega only (gap, near), low
         , subst (λ n. Opens (message_secret (after it.chain n)) letter plain) (sym gap) (bytes, refl, refl)
         , refl ) )
+
+-- One that others have overtaken can still come: the message `gap` places on has been read, and this one was among the last 40
+-- in front of it.
+pub takes-late : (it now : Received) (passed gap : ℕ) (secret plain other : List ℕ) (overtaking : Letter)
+    → IsOrdered it → overtaking.index ≡ it.chain.index + gap → Takes it overtaking other now
+    → passed < gap → gap ≤ passed + 40 → AreBytes plain
+    → (new : Received) × Takes now (letter_by secret (after it.chain passed) plain) plain new
+takes-late it now passed gap secret plain other overtaking order place (inl (low, _, _, _, _, _)) earlier near bytes =
+    absurd (omega only (low, place))
+takes-late it now passed gap secret plain other overtaking order place (inr (from, near_enough, low, opens, is)) earlier near bytes =
+    let there = after it.chain passed in
+    let there_index = after-index it.chain passed in
+    let distance : overtaking.index - it.chain.index ≡ gap = omega only place in
+    let last_index = after-index it.chain (overtaking.index - it.chain.index) in
+    let missed = missing it.chain (overtaking.index - it.chain.index) in
+    let missed_size = missing-length it.chain (overtaking.index - it.chain.index) in
+    let all = it.skipped ++ missed in
+    let size : length all ≡ length it.skipped + length missed = length-append it.skipped missed in
+    let cut = length all - 40 in
+    let at = length it.skipped + passed - cut in
+    let skipped_is : now.skipped ≡ last 40 all = ap (λ (r : Received). r.skipped) is in
+    let chain_is : now.chain ≡ next_chain (after it.chain (overtaking.index - it.chain.index)) = ap (λ (r : Received). r.chain) is in
+    let stands : get_elem? now.skipped at ≡ some (waiting there) =
+      ap (λ l. get_elem? l at) skipped_is
+      ∙ dropped all cut at (length it.skipped + passed) (omega only (size, missed_size, distance, near))
+      ∙ at_back it.skipped missed (length it.skipped + passed) passed refl
+      ∙ missing-at it.chain (overtaking.index - it.chain.index) passed (omega only (distance, earlier)) in
+    let later = ap (λ (c : Chain). c.index) chain_is in
+    let first = only-secret now at (waiting there) (takes-ordered it overtaking other now order (inr (from, near_enough, low, opens, is))) stands in
+    (_, inl (omega only (there_index, last_index, later, distance, earlier), at, waiting there, first, (bytes, refl, refl), refl))
+  where
+    dropped : {A : Type 0} (items : List A) (cut at place : ℕ) → cut + at ≡ place
+        → get_elem? (drop cut items) at ≡ get_elem? items place
+    dropped items cut at place is =
+        sym (at_drop (drop cut items) at) ∙ ap (λ l. get_elem? l 0) (drop-drop at cut items) ∙ at_drop items (cut + at)
+        ∙ ap (get_elem? items) is
 
 -- ---- A message of a chain that the reader knows
 

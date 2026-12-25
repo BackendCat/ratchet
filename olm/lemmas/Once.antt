@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.olm.specs.Chains use after, last, missing, next_chain, waiting
 from Rattle.olm.specs.Format use Letter
 from Rattle.olm.specs.Lemmas.Chains use after-index
-from Rattle.olm.specs.Receiving use HasNone, IsFirst, Takes, fresh, skipped_index, without
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, NoneBefore, Takes, fresh, skipped_index, without
 from Rattle.olm.specs.Sessions use Reads, ReadsKnown, ReadsNew, chain_key
 from Rattle.olm.types use
     chain-Chain as Chain, received-Received as Received, received-Skipped as Skipped, session-Session as Session
@@ -198,6 +198,29 @@ pub spent-refused : (old : Received) (letter : Letter) (plain : List ℕ) (new :
     → Takes old letter plain new → ⊥
 spent-refused old letter plain new (_, none) (inl (_, at, kept, (is, has, _), _, _)) = all-at _ old.skipped at kept none is has
 spent-refused old letter plain new (low, _) (inr (from, _, _, _, _)) = absurd (omega only (low, from))
+
+none-before : (item : Skipped) (rest : List Skipped) (index at : ℕ) → item.index ≢ index → NoneBefore skipped_index index rest at
+    → NoneBefore skipped_index index (item ∷ rest) (suc at)
+none-before item rest index at differs before zero other low is same =
+    let there : item ≡ other = grind only is in absurd (differs (ap skipped_index there ∙ same))
+none-before item rest index at differs before (suc place) other low is same = before place other (omega only low) is same
+
+-- Each secret is the first, and only, one for its message.
+kept-first : (from : ℕ) (skipped : List Skipped) (to at : ℕ) (kept : Skipped) → Ordered from skipped to
+    → get_elem? skipped at ≡ some kept → (from ≤ kept.index) × IsFirst skipped_index kept.index skipped at kept
+kept-first from [] to at kept order is = absurd (grind only is)
+kept-first from (item ∷ rest) to zero kept (first, _) is =
+    let same : item ≡ kept = grind only is in
+    (subst (λ (it : Skipped). from ≤ it.index) same first, (is, refl, λ before other low. absurd (omega only low)))
+kept-first from (item ∷ rest) to (suc at) kept (first, order) is =
+    let (after, (there, has, before)) = kept-first (item.index + 1) rest to at kept order is in
+    ( omega only (first, after)
+    , ( there, has
+      , none-before item rest kept.index at (λ same. absurd (omega only (after, same))) before ) )
+
+pub only-secret : (it : Received) (at : ℕ) (kept : Skipped) → IsOrdered it → get_elem? it.skipped at ≡ some kept
+    → IsFirst skipped_index kept.index it.skipped at kept
+only-secret it at kept order is = (kept-first 0 it.skipped it.chain.index at kept order is).1
 
 -- ---- A session
 

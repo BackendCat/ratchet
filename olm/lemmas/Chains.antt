@@ -3,8 +3,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.olm.specs.Chains use after, missing, next_chain, waiting
 from Rattle.olm.types use chain-Chain as Chain, received-Skipped as Skipped
-from native.List use length
+from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub after-index : (chain : Chain) (count : ℕ) → (after chain count).index ≡ chain.index + count
@@ -32,3 +33,10 @@ missing-more chain zero = refl
 missing-more chain (suc count) =
     ap (λ l. waiting chain ∷ l) (missing-more (next_chain chain) count
       ∙ ap (λ c. missing (next_chain chain) count ++ [ waiting c ]) (after-next chain count))
+
+pub missing-at : (chain : Chain) (count at : ℕ) → at < count → get_elem? (missing chain count) at ≡ some (waiting (after chain at))
+unfolding missing after
+missing-at chain zero at inside = absurd (omega only inside)
+missing-at chain (suc count) zero inside = refl
+missing-at chain (suc count) (suc at) inside =
+    missing-at (next_chain chain) count at (omega only inside) ∙ ap (λ c. some (waiting c)) (after-next chain at)

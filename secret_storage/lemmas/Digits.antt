@@ -1,0 +1,44 @@
+-- One more digit at the end of a number, carried from the last place to the first.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.secret_storage.specs.Digits use number
+from native.List use length
+from native.Nat use add-mul, div-add-mod', mul_assoc, mul_comm, pow-suc
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The digits after `old * from + digit`, and what is carried out of the first place.
+abbrev pub pushed : (from to : ℕ) (old : List ℕ) (digit : ℕ) → List ℕ × ℕ
+pushed from to [] digit = ([], digit)
+pushed from to (first ∷ rest) digit =
+    let behind = pushed from to rest digit in
+    let sum = first * from + behind.1 in
+    (sum % to ∷ behind.0, sum / to)
+
+pub pushed-length : (from to : ℕ) (old : List ℕ) (digit : ℕ) → length (pushed from to old digit).0 ≡ length old
+pushed-length from to [] digit = omega
+pushed-length from to (first ∷ rest) digit = let behind = pushed-length from to rest digit in omega only behind
+
+-- One place: `sum` is `first * from + carry`, split at `to`, and `power` is the weight of the place.
+place : (from to power first carry behind before digit sum : ℕ)
+    → sum ≡ first * from + carry
+    → behind + carry * power ≡ before * from + digit
+    → sum % to * power + behind + sum / to * (power * to) ≡ (first * power + before) * from + digit
+place from to power first carry behind before digit sum is so_far =
+    let split : sum * power ≡ sum % to * power + sum / to * (power * to) =
+      ap (λ n. n * power) (sym (div-add-mod' sum to)) ∙ grind (add-mul, mul_assoc, mul_comm) in
+    let whole : sum * power ≡ first * power * from + carry * power =
+      ap (λ n. n * power) is ∙ grind (add-mul, mul_assoc, mul_comm) in
+    let right : (first * power + before) * from ≡ first * power * from + before * from = add-mul (first * power) before from in
+    omega only (split, whole, right, so_far)
+
+pub pushed-number : (from to : ℕ) (old : List ℕ) (digit : ℕ)
+    → number to (pushed from to old digit).0 + (pushed from to old digit).1 * to ^ length old ≡ number to old * from + digit
+pushed-number from to [] digit = grind
+pushed-number from to (first ∷ rest) digit =
+    let behind = pushed-number from to rest digit in
+    let size = pushed-length from to rest digit in
+    let (after, carry) = pushed from to rest digit in
+    let sum = first * from + carry in
+    ap₂ (λ n m. sum % to * to ^ n + number to after + sum / to * m) size (pow-suc to (length rest))
+    ∙ place from to (to ^ length rest) first carry (number to after) (number to rest) digit sum refl behind

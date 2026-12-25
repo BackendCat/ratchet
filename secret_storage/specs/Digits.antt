@@ -1,0 +1,19 @@
+-- Numbers as lists of digits in some base, the first digit being the most significant one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub number : (base : ℕ) (digits : List ℕ) → ℕ
+number base [] = 0
+number base (digit ∷ rest) = digit * base ^ length rest + number base rest
+
+-- The last `count` digits of a number.
+abbrev pub digits : (base count number : ℕ) → List ℕ
+digits base zero n = []
+digits base (suc count) n = n / base ^ count % base ∷ digits base count n
+
+abbrev pub AreBelow : (base : ℕ) (digits : List ℕ) → Type 0
+AreBelow base digits = (i digit : ℕ) → get_elem? digits i ≡ some digit → digit < base

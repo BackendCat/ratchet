@@ -1,0 +1,21 @@
+//! Numbers in one base written in another, the first digit being the most significant one.
+
+/// The last `M` digits in the base `to` of a number whose digits in the base `from` are given.
+pub(crate) fn converted<const M: usize>(digits: &[u8], from: u32, to: u32) -> [u8; M]
+    requires bases { (1 < from) × (from ≤ 256) × (1 < to) × (to ≤ 256) }
+    requires digits { specs.AreBelow from digits.now }
+    ensures { result ≡ specs.digits to M (specs.number from digits.now) }
+{
+    let mut output = [0; M];
+    for &digit in digits {
+        let mut carry = digit as u32;
+        let mut place = M;
+        while place > 0 {
+            place -= 1;
+            let sum = output[place] as u32 * from + carry;
+            output[place] = (sum % to) as u8;
+            carry = sum / to;
+        }
+    }
+    output
+}

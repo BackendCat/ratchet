@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.keys.crate.given use hkdf-given, impl-MessageKeys-accepts-given
+from Rattle.keys.specs use blocks
+from native.List use length, take
+from std.List use List, [], ◌++◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+abbrev pub hkdf {𝓁} : hkdf-given {𝓁, _}
+hkdf = record {
+  loop-number = λ now.
+      let all = (now.args.count + 31) / 32 in
+      (1 ≤ now.number)
+      × (length now.output ≡ 32 * (now.number - 1))
+      × (now.output ++ blocks now.key now.info.now now.previous now.number (all + 1 - now.number)
+          ≡ blocks now.key now.info.now [] 1 all);
+}
+
+abbrev pub impl-MessageKeys-accepts {𝓁} : impl-MessageKeys-accepts-given {𝓁, _}
+impl-MessageKeys-accepts = record {
+  loop-i = λ now. (now.difference ≡ 0) ↔ (take now.i now.expected ≡ take now.i now.code.now);
+}

@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.keys.crate.needs use
+    hkdf-loop-number-preserved-goal, hkdf-returns-goal, impl-MessageKeys-accepts-loop-i-preserved-goal
+from Rattle.keys.specs use blocks
+from Rattle.keys.specs.Lemmas.Blocks use next-blocks, no-blocks
+from Rattle.keys.specs.Lemmas.Bytes use one_more
+from RattleLanguage.Target use address_space
+from native.List use length, length-append, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+pub hkdf-loop-number-preserved {𝓁} : hkdf-loop-number-preserved-goal {𝓁}
+hkdf-loop-number-preserved known =
+    let key = known.hmac_sha256-key.result in
+    let info = known.args.info.now in
+    let output = known.loop-number.output in
+    let previous = known.loop-number.previous in
+    let number = known.loop-number.number in
+    let block = known.to_vec-previous.result in
+    let all = (known.args.count + 31) / 32 in
+    let (from_one, size, so_far) = known.loop-number.invariant in
+    let next : (number + 1) % (address_space known.target) ≡ number + 1 = grind in
+    let total : known.div_ceil.result ≡ all = grind in
+    let message : known.deref.result.now ≡ previous ++ info ++ [ number ] = grind with_lists in
+    let hashed : block ≡ known.hmac_sha256.result = grind with_lists in
+    let is : block ≡ hmac key (previous ++ info ++ [ number ]) =
+      hashed ∙ known.hmac_sha256.ensures.value ∙ ap (hmac key) message in
+    let longer : known.borrow-extend_from_slice-2.new ≡ output ++ block = grind with_lists in
+    let whole : length block ≡ 32 = ap length hashed ∙ known.hmac_sha256.range-length in
+    let left : all + 1 - number ≡ all + 1 - (number + 1) + 1 = omega only (known.loop-number-test.is, total) in
+    let rest = blocks key info block (number + 1) (all + 1 - (number + 1)) in
+    rw next
+      ( omega only from_one
+      , ap length longer ∙ length-append output block ∙ omega only (size, whole, from_one)
+      , ap (λ l. l ++ rest) longer
+        ∙ append_assoc output block rest
+        ∙ ap (λ l. output ++ l) (sym (next-blocks key info previous block number _ _ left is))
+        ∙ so_far )
+
+pub hkdf-returns {𝓁} : hkdf-returns-goal {𝓁}
+hkdf-returns known =
+    let key = known.hmac_sha256-key.result in
+    let info = known.args.info.now in
+    let output = known.loop-number.output in
+    let number = known.loop-number.number in
+    let all = (known.args.count + 31) / 32 in
+    let (_, _, so_far) = known.loop-number.invariant in
+    let total : known.div_ceil.result ≡ all = grind in
+    let none : all + 1 - number ≡ 0 = omega only (known.loop-number-test.is, total) in
+    let whole : output ≡ blocks key info [] 1 all =
+      sym (append-nil output)
+      ∙ ap (λ l. output ++ l) (sym (no-blocks key info known.loop-number.previous number))
+      ∙ ap (λ n. output ++ blocks key info known.loop-number.previous number n) (sym none)
+      ∙ so_far in
+    known.truncate.ensures.keeps
+    ∙ ap (take known.args.count) whole
+    ∙ ap (λ key. take known.args.count (blocks key info [] 1 all)) known.hmac_sha256-key.ensures.value
+
+pub impl-MessageKeys-accepts-loop-i-preserved {𝓁} : impl-MessageKeys-accepts-loop-i-preserved-goal {𝓁}
+impl-MessageKeys-accepts-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let next : (i + 1) % (address_space known.target) ≡ i + 1 = grind in
+    rw (known.difference.is, next)
+      (one_more known.code_of-expected.result known.args.code.now i known.element-expected.value known.element-code.value
+        known.loop-i.difference known.element-expected.is known.element-code.is known.loop-i.invariant)

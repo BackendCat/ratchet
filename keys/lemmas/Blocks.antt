@@ -1,0 +1,20 @@
+-- The blocks of HKDF one at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.keys.specs use blocks
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub no-blocks : (key info previous : List ℕ) (number : ℕ) → blocks key info previous number 0 ≡ []
+unfolding blocks
+no-blocks key info previous number = refl
+
+pub next-blocks : (key info previous block : List ℕ) (number count more : ℕ)
+    → count ≡ more + 1
+    → block ≡ hmac key (previous ++ info ++ [ number ])
+    → blocks key info previous number count ≡ block ++ blocks key info block (number + 1) more
+unfolding blocks
+next-blocks key info previous block number count more is is_block =
+    let next : count ≡ suc more = omega in
+    ap (blocks key info previous number) next ∙ λ i. sym is_block i ++ blocks key info (sym is_block i) (number + 1) more

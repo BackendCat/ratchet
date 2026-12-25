@@ -1,0 +1,38 @@
+-- Keys out of secrets, and messages under these keys. A reader has to trust this file, `Allows` and what they import: HMAC, and
+-- AES-256 in CBC mode with its padding.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌
+use Rattle.aes.specs.Chaining as chaining
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.keys.types use MessageKeys
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- What each function may do besides computing.
+pub mod Allows
+-- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- RFC 5869, section 2.3: the blocks T(number), T(number + 1) and so on, `count` of them. `previous` is the block before.
+unfoldable pub blocks : (key info previous : List ℕ) (number count : ℕ) → List ℕ
+blocks key info previous number zero = []
+blocks key info previous number (suc more) =
+    let block = hmac key (previous ++ info ++ [ number ]) in block ++ blocks key info block (number + 1) more
+
+abbrev pub hkdf : (salt secret info : List ℕ) (count : ℕ) → List ℕ
+hkdf salt secret info count = take count (blocks (hmac salt secret) info [] 1 ((count + 31) / 32))
+
+-- The key of the cipher, the key of the authentication code, and the initialization vector.
+abbrev pub message_keys : (secret info : List ℕ) → MessageKeys
+message_keys secret info =
+    let bytes = hkdf [ 0 ] secret info 80 in
+    record { cipher = take 32 bytes; code = take 32 (drop 32 bytes); iv = drop 64 bytes }
+
+abbrev pub encrypted : (keys : MessageKeys) (plain : List ℕ) → List ℕ
+encrypted keys plain = chaining.cbc keys.cipher keys.iv (plain ++ chaining.padding (length plain))
+
+abbrev pub code_of : (keys : MessageKeys) (body : List ℕ) → List ℕ
+code_of keys body = take 8 (hmac keys.code body)
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes l = (i : ℕ) → get_or l i 0 < 256

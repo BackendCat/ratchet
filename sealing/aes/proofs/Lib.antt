@@ -5,7 +5,9 @@ pub mod Chaining
 pub mod Circuit
 pub mod Columns
 pub mod Decryption
+pub mod Enciphering
 pub mod Expansion
+pub mod Injective
 pub mod KeyWords
 pub mod Moves
 pub mod Slices

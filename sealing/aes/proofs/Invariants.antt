@@ -5,11 +5,12 @@ from Rattle.aes.crate.given use
     chaining-all_are-given, chaining-whole_blocks-given, inverse-decrypt_four-given,
     inverse-undo_affine-given, repeated-aes256_repeated-given, cipher-encrypt_four-given, columns-combined-given, columns-mix_columns-given,
     columns-mix_unshifted_columns-given, counter-aes256_ctr-given, counter-counters-given,
-    counter-xor-given, keys-expanded_128-given, keys-expanded_256-given, keys-in_all_lanes-given,
+    counter-xor-given, enciphering-aes256_cbc_encrypt-given, enciphering-next_block-given, keys-expanded_128-given, keys-expanded_256-given, keys-in_all_lanes-given,
     keys-next_key-given, keys-round_keys_128-given, keys-round_keys_256-given,
     keys-with_round_constant-given, state-add_round_key-given, state-shift_rows_twice-given,
     state-unbitslice-given, state-undo_shift_rows-given
 from Rattle.aes.specs.Aes128 use after_rounds, expanded
+from Rattle.aes.specs.Chaining use chained, padding
 from Rattle.aes.specs.Counter use counter_block, masked
 from Rattle.aes.specs.Lemmas.Chained use IsChainedTo
 from Rattle.aes.specs.Lemmas.Filled use Filled
@@ -24,6 +25,7 @@ from native.Bool use eqb
 from native.List use drop, get_or, length, replicate, take
 from std.Bool use cond
 from std.List use List, [], ◌++◌
+from std.Logic use ◌↔◌
 from std.Path use ◌≡◌
 
 abbrev pub at : List ℕ → ℕ → ℕ
@@ -219,7 +221,7 @@ abbrev pub chaining-all_are {𝓁} : chaining-all_are-given {𝓁, _}
 chaining-all_are = record {
   loop-byte = λ now.
       now.byte-iterator ≡ replicate (length now.byte-iterator) now.wanted
-      → now.bytes.now ≡ replicate (length now.bytes.now) now.wanted;
+      ↔ now.bytes.now ≡ replicate (length now.bytes.now) now.wanted;
 }
 
 abbrev pub chaining-whole_blocks {𝓁} : chaining-whole_blocks-given {𝓁, _}
@@ -238,4 +240,24 @@ repeated-aes256_repeated = record {
   loop-done = λ now.
       (part now.blocks 0 ≡ repeated now.key.now now.done (take 16 now.halves.now))
       × (part now.blocks 1 ≡ repeated now.key.now now.done (drop 16 now.halves.now));
+}
+
+-- ---- Encryption in a chain
+
+abbrev pub enciphering-next_block {𝓁} : enciphering-next_block-given {𝓁, _}
+enciphering-next_block = record {
+  loop-i = λ now. Filled now.i (λ i. bit_xor (at now.block.now i) (at now.previous.now i)) now.blocks;
+}
+
+abbrev pub enciphering-aes256_cbc_encrypt {𝓁} : enciphering-aes256_cbc_encrypt-given {𝓁, _}
+enciphering-aes256_cbc_encrypt = record {
+  loop-rest = λ now.
+      let key = now.key.now in
+      let plain = now.plain.now in
+      let rest = now.rest.now in
+      let end = padding (length plain) in
+      (length rest % 16 ≡ length plain % 16)
+      × (now.text ++ chained key now.previous (rest ++ end) (length rest / 16 + 1)
+          ≡ chained key now.iv.now (plain ++ end) (length plain / 16 + 1));
+  loop-rest-measure = λ now. length now.rest;
 }

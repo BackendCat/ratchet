@@ -226,3 +226,21 @@ chained-all key iv text plain previous same so_far =
     ∙ ap (λ it. take (length plain) text ++ it) (chained-none key previous [])
     ∙ append-nil (take (length plain) text)
     ∙ take_of_length-le text omega
+
+-- One block at the front of the text.
+pub chained-next : (key previous block behind encrypted : List ℕ) (count next : ℕ)
+    → next ≡ count + 1
+    → length block ≡ 16
+    → encrypted ≡ cipher key (xor block previous)
+    → chained key previous (block ++ behind) next ≡ encrypted ++ chained key encrypted behind count
+unfolding chained
+chained-next key previous block behind encrypted count next is_next whole is =
+    let first : take 16 (block ++ behind) ≡ block =
+      ap (λ n. take n (block ++ behind)) (sym whole) ∙ take_left block behind in
+    let others : drop 16 (block ++ behind) ≡ behind =
+      ap (λ n. drop n (block ++ behind)) (sym whole) ∙ drop_left block behind in
+    let more : next ≡ suc count = omega in
+    let same : cipher key (xor (take 16 (block ++ behind)) previous) ≡ encrypted =
+      ap (λ text. cipher key (xor text previous)) first ∙ sym is in
+    ap (chained key previous (block ++ behind)) more
+    ∙ λ i. same i ++ chained key (same i) (others i) count

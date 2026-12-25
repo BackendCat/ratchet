@@ -80,12 +80,12 @@ mixed-twice f s =
       one 12 13 14 15 i, one 13 14 15 12 i, one 14 15 12 13 i, one 15 12 13 14 i
     ]
 
-pub unmixed : (state : List ℕ) (lane : ℕ)
-    → mix_columns (mix_columns (mix_columns (mix_columns (block_of state lane)))) ≡ block_of state lane
-unfolding block_of
-unmixed state lane =
-    let f : ℕ → ℕ = λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane) in
-    let s : (i : ℕ) → f i < 256 = λ i. byte-small state _ in
+pub mixed-small : (a b c d : ℕ) → a < 256 → b < 256 → c < 256 → d < 256 → mix_byte a b c d < 256
+mixed-small a b c d sa sb sc sd = rw (is-sum a b c d sa sb) (small-sum a b c d sb sc sd)
+
+pub unmixed-vector : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256)
+    → mix_columns (mix_columns (mix_columns (mix_columns (vector f)))) ≡ vector f
+unmixed-vector f s =
     ap (λ block. mix_columns (mix_columns block)) (mixed-twice f s)
     ∙ mixed-twice (across f) (λ i. small-twice (f i) _ (s i))
     ∙ λ i. [
@@ -94,3 +94,9 @@ unmixed state lane =
       again (f 8) (f 10) i, again (f 9) (f 11) i, again (f 10) (f 8) i, again (f 11) (f 9) i,
       again (f 12) (f 14) i, again (f 13) (f 15) i, again (f 14) (f 12) i, again (f 15) (f 13) i
     ]
+
+pub unmixed : (state : List ℕ) (lane : ℕ)
+    → mix_columns (mix_columns (mix_columns (mix_columns (block_of state lane)))) ≡ block_of state lane
+unfolding block_of
+unmixed state lane =
+    unmixed-vector (λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane)) (λ i. byte-small state _)

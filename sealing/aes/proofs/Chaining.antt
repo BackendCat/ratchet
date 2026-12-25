@@ -1,12 +1,18 @@
 -- Decrypted blocks as chained text, the padding, and encryption over and over.
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use Some, ThisTarget, false, true
 mod Chaining ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes.crate.needs use
-    chaining-aes256_cbc_decrypt-returns-goal, chaining-all_are-loop-byte-preserved-goal,
+    chaining-aes256_cbc_decrypt-returns-clause-complete-goal, chaining-aes256_cbc_decrypt-returns-clause-read-goal,
+    chaining-all_are-loop-byte-preserved-goal,
+    chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-complete-goal,
+    chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-complete-goal,
+    chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-complete-goal, chaining-all_are-returns-then-byte-wanted-goal,
+    chaining-whole_blocks-returns-clause-only_one-goal,
     chaining-whole_blocks-loop-rest-init-goal, chaining-whole_blocks-loop-rest-preserved-goal,
     chaining-whole_blocks-returns-goal, repeated-aes256_repeated-loop-done-init-goal,
     repeated-aes256_repeated-loop-done-preserved-goal, repeated-aes256_repeated-returns-goal
+from Rattle.aes.crate.proofs.Injective use are-bytes, is-block, padded-length, padded-text, padding-bytes, same-text, undone-padding
 from Rattle.aes.specs.Aes128 use after_rounds
 from Rattle.aes.specs.Chaining use cbc, chained, padding
 from Rattle.aes.specs.Counter use xor
@@ -19,21 +25,28 @@ from Rattle.aes.specs.State use part
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.fips197.specs.Aes use cipher, expanded
 from native.List use
-    drop, drop-append, drop-drop, drop-take, drop_of_length-le, length, length-append, length-drop, length-take, lengths,
+    length-replicate, drop, drop-append, drop-drop, drop-take, drop_of_length-le, length, length-append, length-drop, length-take, lengths,
     replicate, take, take-add, take-append-drop, take-append_of_le, take-take, take_left, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub chaining-all_are-loop-byte-preserved {𝓁} : chaining-all_are-loop-byte-preserved-goal {𝓁}
 unfolding replicate
-chaining-all_are-loop-byte-preserved known behind =
+chaining-all_are-loop-byte-preserved known =
     let left = known.borrow-next.new in
-    let front : known.loop-byte.byte-iterator ≡ known.args.wanted ∷ left = grind with_lists in
-    known.loop-byte.invariant (
-      front
-      ∙ ap (λ it. known.args.wanted ∷ it) behind
-      ∙ ap (λ it. replicate (length it) known.args.wanted) (sym front))
+    let wanted = known.args.wanted in
+    let front : known.loop-byte.byte-iterator ≡ wanted ∷ left = grind with_lists in
+    let longer : length known.loop-byte.byte-iterator ≡ suc (length left) = ap length front in
+    let there : left ≡ replicate (length left) wanted
+        → known.loop-byte.byte-iterator ≡ replicate (length known.loop-byte.byte-iterator) wanted =
+      λ behind. front ∙ ap (λ it. wanted ∷ it) behind ∙ ap (λ n. replicate n wanted) (sym longer) in
+    let back : known.loop-byte.byte-iterator ≡ replicate (length known.loop-byte.byte-iterator) wanted
+        → left ≡ replicate (length left) wanted =
+      λ all. let same : wanted ∷ left ≡ wanted ∷ replicate (length left) wanted =
+        sym front ∙ all ∙ ap (λ n. replicate n wanted) longer in cc same in
+    ( (λ behind. known.loop-byte.invariant.0 (there behind)), λ all. back (known.loop-byte.invariant.1 all) )
 
 pub chaining-whole_blocks-loop-rest-init {𝓁} : chaining-whole_blocks-loop-rest-init-goal {𝓁}
 chaining-whole_blocks-loop-rest-init known =
@@ -126,8 +139,31 @@ chaining-whole_blocks-returns known =
         (grown key iv text plain previous front rest n omega whole (length-take count decrypted ∙ omega) omega here
           (front-decrypted key n 4 decrypted rest behind omega omega are) so_far))
 
-pub chaining-aes256_cbc_decrypt-returns {𝓁} : chaining-aes256_cbc_decrypt-returns-goal {𝓁}
-chaining-aes256_cbc_decrypt-returns known plain found =
+pub chaining-whole_blocks-returns-clause-only_one {𝓁} : chaining-whole_blocks-returns-clause-only_one-goal {𝓁}
+unfolding cbc
+chaining-whole_blocks-returns-clause-only_one known other bytes size is =
+    let key = known.args.key.now in
+    let iv = known.args.iv.now in
+    let text = known.args.text.now in
+    let result = known.borrow-extend_from_slice-2.new in
+    let value : cbc key iv result ≡ text = chaining-whole_blocks-returns known in
+    let (_, all, _, _) = known.loop-rest.invariant in
+    let count : length known.loop-rest.rest.now < 64 = grind in
+    let rest = known.loop-rest.rest.now in
+    let last = known.xor-last.result in
+    let added : result ≡ known.loop-rest.plain ++ take (length rest) last = grind (with_elements, with_lists) in
+    let taken : length (take (length rest) last) ≡ length rest = length-take (length rest) last ∙ omega in
+    let long : length result ≡ length text =
+      ap length added ∙ length-append known.loop-rest.plain (take (length rest) last) ∙ omega only (taken, all) in
+    let count = length text / 16 in
+    let whole : length text ≡ 16 * count = omega known.requires in
+    same-text key iv known.expanded_256-keys.result other result count known.expanded_256-keys.range-length
+      known.expanded_256-keys.ensures.value (is-block iv known.ranges.iv-length (are-bytes iv known.ranges.iv-items))
+      (size ∙ whole) (long ∙ whole) bytes (are-bytes result known.ranges-returned-plain.plain-facts.1)
+      (ap (λ n. chained key iv other (n / 16)) (sym size) ∙ is ∙ sym value ∙ ap (λ n. chained key iv result (n / 16)) long)
+
+pub chaining-aes256_cbc_decrypt-returns-clause-read {𝓁} : chaining-aes256_cbc_decrypt-returns-clause-read-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-clause-read known plain found =
     let all = known.whole_blocks-plain.result in
     let missing = known.element-value.value in
     let end = known.end.result in
@@ -136,7 +172,7 @@ chaining-aes256_cbc_decrypt-returns known plain found =
       let same : drop end all ≡ known.index.result.now = grind with_elements in
       let long : length known.index.result.now ≡ missing = grind (with_elements, lengths) in
       same
-      ∙ known.all_are.ensures.value known.if-not-all_are.is
+      ∙ known.all_are.ensures.value.0 known.if-not-all_are.is
       ∙ ap (λ n. replicate n missing) long in
     let size : length plain ≡ end = grind lengths in
     let number : 16 - length plain % 16 ≡ missing = grind lengths in
@@ -191,3 +227,71 @@ repeated-aes256_repeated-returns known =
     ∙ take-add 16 16 blocks
     ∙ (λ i. first i ++ second i)
     ∙ ap (λ n. repeated key n (take 16 halves) ++ repeated key n (drop 16 halves)) all
+
+pub chaining-all_are-returns-then-byte-wanted {𝓁} : chaining-all_are-returns-then-byte-wanted-goal {𝓁}
+unfolding replicate
+chaining-all_are-returns-then-byte-wanted known =
+    let other = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let wanted = known.args.wanted in
+    let front : known.loop-byte.byte-iterator ≡ other ∷ left = grind with_lists in
+    let never : known.args.bytes.now ≡ replicate (length known.args.bytes.now) wanted → false ≡ true =
+      λ all.
+        let same : other ∷ left ≡ wanted ∷ replicate (length left) wanted =
+          sym front ∙ known.loop-byte.invariant.1 all ∙ ap (λ l. replicate (length l) wanted) front in
+        absurd (known.if-byte-wanted.is (cc same)) in
+    ((λ is. absurd (cc is)), never)
+
+pub chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-complete {𝓁} :
+    chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-complete-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-complete known plain bytes is =
+    let (whole, some_bytes) = padded-length plain in
+    let size = padded-text known.args.key.now known.args.iv.now plain known.args.text.now is in
+    elim known.after-if-is_empty-2.branch [
+      | inl way ↦
+          let empty : length known.args.text.now ≡ 0 = grind in absurd (omega only (some_bytes, size, empty))
+      | inr way ↦
+          let rest : ¬ (length known.args.text.now % 16 ≡ 0) = grind in absurd (omega only (whole, size, rest)) ]
+
+pub chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-complete {𝓁} :
+    chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-complete-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-complete known plain bytes is =
+    let all = known.whole_blocks-plain.result in
+    let size = padded-text known.args.key.now known.args.iv.now plain known.args.text.now is in
+    let same : plain ++ padding (length plain) ≡ all =
+      known.whole_blocks-plain.ensures.only_one (plain ++ padding (length plain)) (padding-bytes plain bytes) size is in
+    let (_, last, _, _) = undone-padding plain all same in
+    let missing = 16 - length plain % 16 in
+    let count : known.element-value.value ≡ missing = grind only (last, known.element-value.is, known.deref-count.ensures.value, known.len-filled.ensures.value) in
+    elim known.after-if-count-lt1-2.branch [
+      | inl way ↦ absurd (omega only (count, way.if-count-lt1.is))
+      | inr way ↦ absurd (omega only (count, way.if-count-gt16.is)) ]
+
+pub chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-complete {𝓁} :
+    chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-complete-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-complete known plain bytes is =
+    let all = known.whole_blocks-plain.result in
+    let size = padded-text known.args.key.now known.args.iv.now plain known.args.text.now is in
+    let same : plain ++ padding (length plain) ≡ all =
+      known.whole_blocks-plain.ensures.only_one (plain ++ padding (length plain)) (padding-bytes plain bytes) size is in
+    let (long, last, _, tail) = undone-padding plain all same in
+    let missing = 16 - length plain % 16 in
+    let count : known.element-value.value ≡ missing = grind only (last, known.element-value.is, known.deref-count.ensures.value, known.len-filled.ensures.value) in
+    let end : known.end.result ≡ length plain = omega only (long, count, known.end.is, known.len-filled.ensures.value) in
+    let picked : known.index.result.now ≡ drop known.end.result all = grind with_elements in
+    let filled : known.index.result.now ≡ replicate missing missing = picked ∙ ap (λ n. drop n all) end ∙ tail in
+    let number : missing ≡ length known.index.result.now = sym (ap length filled ∙ length-replicate missing missing) in
+    let yes : known.all_are.result ≡ true =
+      known.all_are.ensures.value.1 (filled ∙ ap₂ replicate number (sym count)) in
+    absurd (cc (sym yes ∙ known.if-not-all_are.is))
+
+pub chaining-aes256_cbc_decrypt-returns-clause-complete {𝓁} : chaining-aes256_cbc_decrypt-returns-clause-complete-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-clause-complete known plain bytes is =
+    let all = known.whole_blocks-plain.result in
+    let size = padded-text known.args.key.now known.args.iv.now plain known.args.text.now is in
+    let same : plain ++ padding (length plain) ≡ all =
+      known.whole_blocks-plain.ensures.only_one (plain ++ padding (length plain)) (padding-bytes plain bytes) size is in
+    let (long, last, front, _) = undone-padding plain all same in
+    let count : known.element-value.value ≡ 16 - length plain % 16 = grind only (last, known.element-value.is, known.deref-count.ensures.value, known.len-filled.ensures.value) in
+    let end : known.end.result ≡ length plain = omega only (long, count, known.end.is, known.len-filled.ensures.value) in
+    ap Some (known.truncate.ensures.keeps ∙ ap (λ n. take n all) end ∙ front)

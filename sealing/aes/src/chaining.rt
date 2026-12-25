@@ -11,12 +11,17 @@ use super::counter::xor;
 use super::inverse::decrypt_four;
 use super::keys::expanded_256;
 
-/// The text whose encryption is `text`, without its padding. `None` if there is none: `text` is not made of whole
+/// The text whose encryption is `text`, without its padding. `None` exactly if there is none: `text` is not made of whole
 /// blocks, is empty, or ends in something that is no padding.
 pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<Vec<u8>>
-    ensures {
+    ensures read {
         (plain : _) → result ≡ Some plain
             → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now
+    }
+    ensures complete {
+        (plain : List ℕ) → specs.chaining.AreBytes plain
+            → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now
+            → result ≡ Some plain
     }
 {
     if text.is_empty() || text.len() % 16 != 0 {
@@ -39,7 +44,7 @@ pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<
 }
 
 fn all_are(bytes: &[u8], wanted: u8) -> bool
-    ensures { result ≡ true → bytes.now ≡ replicate (length bytes.now) wanted }
+    ensures { result ≡ true ↔ bytes.now ≡ replicate (length bytes.now) wanted }
 {
     for &byte in bytes {
         if byte != wanted {
@@ -53,6 +58,10 @@ fn whole_blocks(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Vec<u8>
     requires { length text.now % 16 ≡ 0 }
     ensures length { length result ≡ length text.now }
     ensures value { specs.chaining.cbc key.now iv.now result ≡ text.now }
+    ensures only_one {
+        (other : List ℕ) → specs.chaining.AreBytes other → length other ≡ length text.now
+            → specs.chaining.cbc key.now iv.now other ≡ text.now → other ≡ result
+    }
 {
     let keys = expanded_256(key);
     let mut previous = *iv;

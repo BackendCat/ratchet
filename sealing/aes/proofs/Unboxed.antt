@@ -70,3 +70,20 @@ unboxed state lane =
     let f : ℕ → ℕ = λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane) in
     vector-eq (λ i. there-and-back (f i)) f λ i lt.
       grind only (checked 256 (λ b. eqb (there-and-back b) b) all-back (f i) (byte-small state _))
+
+-- ---- The other way round
+
+abbrev pub unbox : List ℕ → List ℕ
+unbox block = map undo_affine (flipped (sub_bytes (map undo_affine (flipped block))))
+
+abbrev back-and-there : ℕ → ℕ
+back-and-there b = undo_affine (bit_xor (sbox (undo_affine (bit_xor (sbox b) 0x63))) 0x63)
+
+all-there : every 256 (λ b. eqb (back-and-there b) b) ≡ true
+unfolding sbox inv
+all-there = refl
+
+pub boxed : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256) → unbox (sub_bytes (vector f)) ≡ vector f
+boxed f small =
+    vector-eq (λ i. back-and-there (f i)) f λ i lt.
+      grind only (checked 256 (λ b. eqb (back-and-there b) b) all-there (f i) (small i))

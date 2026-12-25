@@ -100,6 +100,10 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         },
         ("reader_id", [at]) => kept.readers[number(at) as usize].session_id().to_vec(),
         ("first_known", [at]) => return Ok(format!("{}", kept.readers[number(at) as usize].first_known_index())),
+        ("continues", [one, other]) => {
+            let (one, other) = (&kept.readers[number(one) as usize], &kept.readers[number(other) as usize]);
+            return Ok(format!("{}", one.continues(other)));
+        }
         ("export", [at, index]) => match kept.readers[number(at) as usize].export_at(number(index)) {
             Some(key) => key.to_vec(),
             None => return Err(String::from("None")),

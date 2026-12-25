@@ -1,0 +1,12 @@
+Refused: received-impl-InboundGroupSession-continues
+--- a/src/received.rt
++++ b/src/received.rt
+@@ -91,7 +91,7 @@
+         let from = self.first.index.max(other.first.index);
+         let own = self.first.at(from).secret();
+         let others = other.first.at(from).secret();
+-        self.signing_key == other.signing_key && are_equal(&own, &others)
++        self.signing_key == other.signing_key
+     }
+ 
+     /// Forgets how to read what is before `index`. Nothing changes if that is forgotten already.

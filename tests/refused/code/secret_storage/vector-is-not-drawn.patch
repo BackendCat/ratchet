@@ -1,0 +1,11 @@
+Refused: storage-impl-StorageKey-seal
+--- a/src/storage.rt
++++ b/src/storage.rt
+@@ -152,7 +152,6 @@
+     {
+         let drawn = random_key()?;
+         let mut iv = [0; 16];
+-        iv.copy_from_slice(&drawn[..16]);
+         iv[8] %= 128;
+         Ok(self.seal_with_iv(name, secret, iv))
+     }

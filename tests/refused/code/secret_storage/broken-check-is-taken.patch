@@ -1,0 +1,12 @@
+Refused: storage-impl-StorageKey-from_bytes
+--- a/src/storage.rt
++++ b/src/storage.rt
+@@ -87,7 +87,7 @@
+         let key = StorageKey { bytes };
+         let Some(check) = check else { return Ok(key) };
+         let (Some(iv), Some(mac)) = (exactly::<16>(&check.iv), exactly::<32>(&check.mac)) else {
+-            return Err(KeyError::Check);
++            return Ok(key);
+         };
+         let keys = SecretKeys::new(&bytes, "");
+         let code = hmac_sha256(&keys.code, &aes256_ctr(&keys.cipher, &iv, &[0; 32]));

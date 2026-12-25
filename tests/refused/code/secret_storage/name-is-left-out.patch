@@ -1,0 +1,12 @@
+Refused: storage-impl-SecretKeys-new
+--- a/src/storage.rt
++++ b/src/storage.rt
+@@ -174,7 +174,7 @@
+     fn new(key: &[u8; 32], name: &str) -> SecretKeys
+         ensures { result ≡ specs.secret_keys key.now name.now }
+     {
+-        let bytes = hkdf(&[0; 32], key, name.as_bytes(), 64);
++        let bytes = hkdf(&[0; 32], key, b"", 64);
+         let (mut cipher, mut code) = ([0; 32], [0; 32]);
+         cipher.copy_from_slice(&bytes[..32]);
+         code.copy_from_slice(&bytes[32..]);

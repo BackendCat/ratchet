@@ -221,6 +221,22 @@ def compare_readers(ours, theirs, sent, start):
         check_refused(["None"], "export of what is not known", "export", ours, start - 1)
     late = driver.call("import", exported)
     check(int(driver.call("first_known", late)), at, "first index after import")
+
+    # One bit in the ratchet, which `import` can't notice. Some of these are gone later, when that part is made anew.
+    changed = bytearray(exported)
+    changed[dice.randrange(5, 133)] ^= 1 << dice.randrange(8)
+    far = at + dice.randrange(600)
+    later, false = driver.call("import", driver.bytes("export", late, far)), driver.call("import", bytes(changed))
+    their_false = vodozemac.InboundGroupSession.import_session(vodozemac.ExportedSessionKey(to_text(changed)))
+    for one in (ours, late, later):
+        for other in (ours, late, later):
+            check(driver.call("continues", one, other), "true", "sessions of one room")
+        index = far if one == later else at
+        same = theirs.export_at(index).to_base64() == their_false.export_at(index).to_base64()
+        for pair in ((one, false), (false, one)):
+            check(driver.call("continues", *pair), str(same).lower(), "true session and false one")
+    renamed = driver.call("import", exported[:133] + flipped(exported[133:]))
+    check(driver.call("continues", late, renamed), "false", "session with another name")
     driver.call("advance", ours, at)
     for index, plain, message in order:
         for reader in (late, ours):
@@ -485,6 +501,10 @@ def compare_fallback():
 
     for peer, _, message in late[:2]:
         accept(peer, message)
+    # Whoever has thrown the session away reads its first message once more. A session that is kept refuses it.
+    _, plain = driver.call("accept", ours.account, late[1][0].identity, late[1][2][1]).split(" ")
+    check(bytes.fromhex(plain), b"hello", "first message to a fallback key, a second time")
+    ours.refuses(["Used"], "first message to a session that is there", *late[1][2])
     call("new_fallback")
     check(driver.bytes("fallback_key", ours.account) != key, True, "new fallback key")
     accept(late[2][0], late[2][2])

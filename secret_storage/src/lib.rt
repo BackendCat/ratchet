@@ -1,5 +1,9 @@
 //! Matrix's secret storage, https://spec.matrix.org/v1.20/client-server-api/#secret-storage: secrets of a person that the server
 //! keeps and can't read.
+//!
+//! How a client signs its own device: `StorageKey::from_text` with the recovery key and what the storage says about it, `open` with
+//! the name `m.cross_signing.self_signing`, `SigningKey::from_secret`, a comparison of its `public_key` with the published one, and
+//! then `sign`.
 
 #![targets("x86_64-linux")]
 #![total]

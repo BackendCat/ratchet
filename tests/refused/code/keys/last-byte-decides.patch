@@ -1,0 +1,12 @@
+Refused: one has `bit_xor` (expected) and the other has `bit_or`
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -35,7 +35,7 @@
+     }
+     let mut difference = 0;
+     for i in 0..left.len() {
+-        difference |= left[i] ^ right[i];
++        difference = left[i] ^ right[i];
+     }
+     difference == 0
+ }

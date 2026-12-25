@@ -1,0 +1,13 @@
+Refused: storage-impl-StorageKey-open
+--- a/src/storage.rt
++++ b/src/storage.rt
+@@ -131,9 +131,6 @@
+             return Err(OpenError::Malformed);
+         };
+         let keys = SecretKeys::new(&self.bytes, name);
+-        if !are_equal(&hmac_sha256(&keys.code, &text), &mac) {
+-            return Err(OpenError::Code);
+-        }
+         Ok(aes256_ctr(&keys.cipher, &iv, &text))
+     }
+ 

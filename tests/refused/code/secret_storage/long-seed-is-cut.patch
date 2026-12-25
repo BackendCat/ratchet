@@ -1,0 +1,12 @@
+Refused: signing-impl-SigningKey-from_secret
+--- a/src/signing.rt
++++ b/src/signing.rt
+@@ -15,7 +15,7 @@
+     pub fn from_secret(secret: &[u8]) -> Option<SigningKey>
+         ensures { (key : _) → result ≡ Some key ↔ specs.IsStoredKey key.seed secret.now }
+     {
+-        let seed = *from_base64_bytes(secret)?.as_array::<32>()?;
++        let seed = *from_base64_bytes(secret)?.first_chunk::<32>()?;
+         Some(SigningKey { seed })
+     }
+ 

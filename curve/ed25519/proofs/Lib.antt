@@ -4,6 +4,7 @@ from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-�
 from Rattle.core.specs.Lemmas.Auto use with_elements
 
 pub mod Field
+pub mod Point
 pub mod Scalar
 
 pub ruleset default_tactic = (with_elements)

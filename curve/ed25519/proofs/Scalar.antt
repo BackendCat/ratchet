@@ -1,8 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Scalar ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.ed25519.crate.needs use scalar-difference-returns-goal, scalar-sum-returns-goal
+from Rattle.ed25519.crate.needs use
+    scalar-difference-returns-goal, scalar-impl-Scalar-times-loop-step-init-goal,
+    scalar-impl-Scalar-times-loop-step-preserved-goal, scalar-sum-returns-goal
+from Rattle.ed25519.specs use number, order, scalar
+from Rattle.ed25519.specs.Lemmas.Numbers use are-bytes, double-add, next-bits, number-bit, number-bound
+from RattleLanguage.Target use address_space
 from native.Bits use bit_and-two-pow-sub-one
+from native.List use length
+from native.Nat use div-eq_of_lt, mod-eq_of_lt
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub scalar-sum-returns {𝓁} : scalar-sum-returns-goal {𝓁}
 scalar-sum-returns known =
@@ -11,3 +20,43 @@ scalar-sum-returns known =
 pub scalar-difference-returns {𝓁} : scalar-difference-returns-goal {𝓁}
 scalar-difference-returns known =
     let low = bit_and-two-pow-sub-one 64 known.whole.result in (omega, omega)
+
+pub scalar-impl-Scalar-times-loop-step-init {𝓁} : scalar-impl-Scalar-times-loop-step-init-goal {𝓁}
+scalar-impl-Scalar-times-loop-step-init known =
+    let bytes = known.args.bytes.now in
+    let whole : known.count.result - 0 ≡ 8 * length bytes = omega only (known.count.is, known.len.ensures.value) in
+    let none : number bytes / 2 ^ (known.count.result - 0) ≡ 0 =
+        ap (λ c. number bytes / 2 ^ c) whole
+        ∙ div-eq_of_lt (number-bound bytes (are-bytes bytes known.ranges.bytes-items)) in
+    let product : scalar known.args.self * 0 % order ≡ 0 = omega in
+    (omega, sym (ap (λ n. scalar known.args.self * n % order) none ∙ product))
+
+pub scalar-impl-Scalar-times-loop-step-preserved {𝓁} : scalar-impl-Scalar-times-loop-step-preserved-goal {𝓁}
+scalar-impl-Scalar-times-loop-step-preserved known =
+    let bytes = known.args.bytes.now in
+    let n = number bytes in
+    let x = scalar known.args.self in
+    let bit = known.bit.result in
+    let chosen = known.chosen.result in
+    let is : chosen ≡ n / 2 ^ bit % 2 =
+        known.chosen.is ∙ number-bit bytes bit known.element-bytes.value (are-bytes bytes known.ranges.bytes-items) known.element-bytes.is in
+    let now : known.count.result - known.loop-step.step ≡ bit + 1 = omega only (known.bit.is, known.loop-step-test.is) in
+    let next : known.count.result - (known.loop-step.step + 1) % (address_space known.target) ≡ bit = grind in
+    let high = n / 2 ^ (bit + 1) in
+    let digits : 2 * high + chosen ≡ n / 2 ^ bit = omega only (is, next-bits n bit) in
+    let before : scalar known.loop-step.sum ≡ x * high % order =
+        known.loop-step.invariant.1 ∙ ap (λ i. x * (n / 2 ^ i) % order) now in
+    let added : scalar (record { w0 = known.select.result; w1 = known.select-2.result; w2 = known.select-3.result; w3 = known.select-4.result })
+          ≡ chosen * x % order =
+        let cases : (chosen ≡ 1) ⊎ (chosen ≡ 0) = omega only is in
+        elim cases [
+          | inl one ↦
+              let whole : 1 * x % order ≡ x = omega only known.requires in
+              grind only (whole, one, known.select.ensures.one, known.select-2.ensures.one, known.select-3.ensures.one, known.select-4.ensures.one)
+          | inr zero ↦
+              grind only (zero, known.select.ensures.zero, known.select-2.ensures.zero, known.select-3.ensures.zero, known.select-4.ensures.zero) ] in
+    ( known.plus-sum-2.ensures.below
+    , known.plus-sum-2.ensures.value
+      ∙ ap₂ (λ a b. (a + b) % order) (known.plus-sum.ensures.value ∙ ap (λ s. (s + s) % order) before) added
+      ∙ double-add x high chosen order
+      ∙ ap (λ m. x * m % order) (digits ∙ ap (λ i. n / 2 ^ i) (sym next)) )

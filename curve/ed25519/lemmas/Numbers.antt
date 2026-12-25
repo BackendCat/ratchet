@@ -1,0 +1,102 @@
+-- The number of a list of bytes: its bits, its last byte, and that writing it again gives the same bytes.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs.Rfc8032 use bytes_in, number
+from Rattle.rfc7748.specs.Lemmas.Bits use nfb-bit
+from Rattle.rfc7748.specs.Lemmas.Bytes use nfb-lt
+from Rattle.rfc7748.specs.Lemmas.Pow use pow-mul
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use get_elem?, get_or, length, set
+from native.Nat use
+    add-mod, div-div-eq-div-mul, div-eq_of_lt, mod-add-mod, mod-mul-mod, mul-add, pow-suc
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes bytes = (i : ℕ) → get_or bytes i 0 < 256
+
+pub are-bytes : (bytes : List ℕ) → ((i byte : ℕ) → get_elem? bytes i ≡ some byte → byte < 2 ^ 8) → AreBytes bytes
+are-bytes [] each i = omega
+are-bytes (byte ∷ rest) each zero = each 0 byte refl
+are-bytes (byte ∷ rest) each (suc i) = are-bytes rest (λ i. each (suc i)) i
+
+pub get_or-is : (bytes : List ℕ) (i byte : ℕ) → get_elem? bytes i ≡ some byte → get_or bytes i 0 ≡ byte
+get_or-is [] i byte is = absurd (cc is)
+get_or-is (first ∷ rest) zero byte is = cc is
+get_or-is (first ∷ rest) (suc i) byte is = get_or-is rest i byte is
+
+pub number-bound : (bytes : List ℕ) → AreBytes bytes → number bytes < 2 ^ (8 * length bytes)
+number-bound bytes are = let below = nfb-lt bytes are in rw (sym (pow-mul 2 8 (length bytes))) below
+
+pub number-bit : (bytes : List ℕ) (i byte : ℕ) → AreBytes bytes → get_elem? bytes (i / 8) ≡ some byte
+    → bit_and (byte / 2 ^ (i % 8)) 1 ≡ number bytes / 2 ^ i % 2
+number-bit bytes i byte are is =
+    ap (λ b. bit_and (b / 2 ^ (i % 8)) 1) (sym (get_or-is bytes (i / 8) byte is))
+    ∙ sym (nfb-bit bytes i are)
+    ∙ bit_and-two-pow-sub-one 1 (number bytes / 2 ^ i)
+
+pub next-bits : (n i : ℕ) → n / 2 ^ i / 2 ≡ n / 2 ^ (i + 1)
+next-bits n i = div-div-eq-div-mul n (2 ^ i) 2 ∙ ap (λ m. n / m) (sym (pow-suc 2 i) ∙ ap (λ k. 2 ^ k) omega)
+
+-- Writing the number of some bytes gives them back, and reading what was written gives the number.
+pub written-again : (bytes : List ℕ) → AreBytes bytes → bytes_in (length bytes) (number bytes) ≡ bytes
+written-again [] are = refl
+written-again (byte ∷ rest) are =
+    let first : (byte + 256 * number rest) % 256 ≡ byte = omega (are 0) in
+    let others : (byte + 256 * number rest) / 256 ≡ number rest = omega (are 0) in
+    rw (first, others) (ap (λ l. byte ∷ l) (written-again rest (λ i. are (suc i))))
+
+pub read-again : (count n : ℕ) → n < 256 ^ count → number (bytes_in count n) ≡ n
+read-again zero n below = omega
+read-again (suc count) n below =
+    let shorter : n < 256 ^ count * 256 = rw pow-suc at below in
+    let rest = read-again count (n / 256) (omega only shorter) in
+    omega only rest
+
+-- Byte `i` changed.
+pub number-set : (bytes : List ℕ) (i old new : ℕ) → get_elem? bytes i ≡ some old
+    → number (set bytes i new) + 256 ^ i * old ≡ number bytes + 256 ^ i * new
+number-set [] i old new is = absurd (cc is)
+number-set (first ∷ rest) zero old new is = let same : first ≡ old = cc is in omega
+number-set (first ∷ rest) (suc i) old new is =
+    let before = number-set rest i old new is in
+    let power : (x : ℕ) → 256 ^ suc i * x ≡ 256 * (256 ^ i * x) = λ x. ap (λ p. p * x) (pow-suc 256 i) ∙ grind in
+    rw (power old, power new) (omega only before)
+
+-- One step of doubling and adding modulo m.
+pub double-add : (x high chosen m : ℕ)
+    → ((x * high % m + x * high % m) % m + chosen * x % m) % m ≡ x * (2 * high + chosen) % m
+double-add x high chosen m =
+    let sum : (x * high % m + x * high % m) % m ≡ (x * high + x * high) % m = sym (add-mod (x * high) (x * high) m) in
+    ap (λ s. (s + chosen * x % m) % m) sum
+    ∙ sym (add-mod (x * high + x * high) (chosen * x) m)
+    ∙ ap (λ n. n % m) (grind only (mul-add x (2 * high) chosen))
+
+-- The number of all bytes but the last one.
+pub number-but-last : (bytes : List ℕ) (i : ℕ) → length bytes ≡ suc i → AreBytes bytes
+    → number (set bytes i 0) < 256 ^ i
+number-but-last [] i short are = omega only short
+number-but-last (first ∷ []) zero one are = omega
+number-but-last (first ∷ (second ∷ rest)) zero one are = omega only one
+number-but-last (first ∷ rest) (suc i) whole are =
+    let before = number-but-last rest i (omega only whole) (λ i. are (suc i)) in
+    let power = pow-suc 256 i in
+    omega (are 0, before, power)
+
+-- What the last of 32 bytes says of their number, and what stays without its top bit.
+pub top-bit : (bytes : List ℕ) (last : ℕ) → length bytes ≡ 32 → AreBytes bytes → get_elem? bytes 31 ≡ some last
+    → (number (set bytes 31 (last % 128)) ≡ number bytes % 2 ^ 255) × (last / 128 ≡ number bytes / 2 ^ 255)
+top-bit bytes last whole are is =
+    let small = number-but-last bytes 31 whole are in
+    let cleared = number-set bytes 31 last 0 is in
+    let lowered = number-set bytes 31 last (last % 128) is in
+    let byte : last < 256 = rw (sym (get_or-is bytes 31 last is)) (are 31) in
+    (omega only (small, cleared, lowered, byte), omega only (small, cleared, lowered, byte))
+
+pub are-set : (bytes : List ℕ) (i new : ℕ) → AreBytes bytes → new < 256 → AreBytes (set bytes i new)
+are-set [] i new are small k = are k
+are-set (first ∷ rest) zero new are small zero = small
+are-set (first ∷ rest) zero new are small (suc k) = are (suc k)
+are-set (first ∷ rest) (suc i) new are small zero = are 0
+are-set (first ∷ rest) (suc i) new are small (suc k) = are-set rest i new (λ k. are (suc k)) small k

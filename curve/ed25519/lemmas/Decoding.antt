@@ -1,0 +1,81 @@
+-- `decode` and `square_root`, one case at a time.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.specs.Rfc8032 use
+    Point, d, decode, minus, number, p, plus, power, sqrt_minus_one, square_root, times, with_sign
+from native.Bool use eqb, ltb
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub root_of : (y : ℕ) → Option ℕ
+root_of y = square_root (minus (times y y) 1) (plus (times d (times y y)) 1)
+
+pub decode-late : (bytes : List ℕ) (y : ℕ) → number bytes % 2 ^ 255 ≡ y → p ≤ y → decode bytes ≡ none
+unfolding decode
+decode-late bytes y low late =
+    let test : ltb y p ≡ false = grind in
+    rw (low, test) refl
+
+pub decode-early : (bytes : List ℕ) (y sign : ℕ) → number bytes % 2 ^ 255 ≡ y → number bytes / 2 ^ 255 ≡ sign → y < p
+    → decode bytes ≡ with_sign sign y (root_of y)
+unfolding decode
+decode-early bytes y sign low top early =
+    let test : ltb y p ≡ true = grind in
+    rw (low, top, test) refl
+
+abbrev pub root : (u v : ℕ) → ℕ
+root u v =
+    let v3 = times (times v v) v in
+    let v7 = times (times v3 v3) v in
+    times (times u v3) (power (times u v7) ((p - 5) / 8))
+
+pub square_root-is : (u v : ℕ)
+    → square_root u v
+      ≡ cond (eqb (times v (times (root u v) (root u v))) u) (some (root u v))
+          (cond (eqb (times v (times (root u v) (root u v))) (minus 0 u)) (some (times (root u v) sqrt_minus_one)) none)
+unfolding square_root
+square_root-is u v = refl
+
+-- The steps of `root` and the square of what they give, by their names in the code.
+pub root-steps : (u v : ℕ) {vv v3 v6 v7 uv3 uv7 raised found squared square : ℕ}
+    → vv ≡ times v v → v3 ≡ times vv v → v6 ≡ times v3 v3 → v7 ≡ times v6 v → uv3 ≡ times u v3 → uv7 ≡ times u v7
+    → raised ≡ power uv7 ((p - 5) / 8) → found ≡ times uv3 raised → squared ≡ times found found
+    → square ≡ times v squared
+    → (found ≡ root u v) × (square ≡ times v (times (root u v) (root u v)))
+root-steps u v vv-is v3-is v6-is v7-is uv3-is uv7-is raised-is found-is squared-is square-is =
+    let v3 = v3-is ∙ ap (λ n. times n v) vv-is in
+    let v7 = v7-is ∙ ap (λ n. times n v) (v6-is ∙ ap (λ n. times n n) v3) in
+    let raised = raised-is ∙ ap (λ n. power n ((p - 5) / 8)) (uv7-is ∙ ap (times u) v7) in
+    let found = found-is ∙ ap₂ times (uv3-is ∙ ap (times u) v3) raised in
+    (found, square-is ∙ ap (times v) (squared-is ∙ ap (λ n. times n n) found))
+
+abbrev pub square : (u v : ℕ) → ℕ
+square u v = times v (times (root u v) (root u v))
+
+pub root-first : (u v : ℕ) → eqb (square u v) u ≡ true → square_root u v ≡ some (root u v)
+root-first u v is = square_root-is u v ∙ rw is refl
+
+pub root-second : (u v : ℕ) → eqb (square u v) u ≡ false → eqb (square u v) (minus 0 u) ≡ true
+    → square_root u v ≡ some (times (root u v) sqrt_minus_one)
+root-second u v first is = square_root-is u v ∙ rw (first, is) refl
+
+pub root-none : (u v : ℕ) → eqb (square u v) u ≡ false → eqb (square u v) (minus 0 u) ≡ false
+    → square_root u v ≡ none
+root-none u v first second = square_root-is u v ∙ rw (first, second) refl
+
+pub signed-zero : (sign y x : ℕ) → x ≡ 0 → sign ≡ 1 → with_sign sign y (some x) ≡ none
+signed-zero sign y x is negative = rw (is, negative) refl
+
+pub signed-same : (sign y x : ℕ) → (eqb x 0 && eqb sign 1) ≡ false → x % 2 ≡ sign
+    → with_sign sign y (some x) ≡ some (x, y, 1, times x y)
+signed-same sign y x allowed same =
+    let test : eqb (x % 2) sign ≡ true = grind in
+    rw (allowed, test) refl
+
+pub signed-other : (sign y x : ℕ) → (eqb x 0 && eqb sign 1) ≡ false → ¬ (x % 2 ≡ sign)
+    → with_sign sign y (some x) ≡ some (minus 0 x, y, 1, times (minus 0 x) y)
+signed-other sign y x allowed other =
+    let test : eqb (x % 2) sign ≡ false = grind in
+    rw (allowed, test) refl

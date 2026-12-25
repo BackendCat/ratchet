@@ -1,0 +1,24 @@
+-- One step of `add_multiple` at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.ed25519.specs.Rfc8032 use Point, add, add_multiple, double, multiply, neutral, number
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub add_multiple-end : (n : ℕ) (point sum : Point) → add_multiple 0 n point sum ≡ sum
+unfolding add_multiple
+add_multiple-end n point sum = refl
+
+pub add_multiple-next : (count i n : ℕ) (point sum : Point) → i < count
+    → add_multiple (count - i) n point sum
+      ≡ add_multiple (count - (i + 1)) (n / 2) (double point) (cond (eqb (n % 2) 1) (add sum point) sum)
+unfolding add_multiple
+add_multiple-next count i n point sum more =
+    let next : count - i ≡ suc (count - (i + 1)) = omega in ap (λ c. add_multiple c n point sum) next
+
+pub multiply-is : (scalar : List ℕ) (point : Point)
+    → add_multiple 256 (number scalar) point neutral ≡ multiply scalar point
+unfolding multiply
+multiply-is scalar point = refl

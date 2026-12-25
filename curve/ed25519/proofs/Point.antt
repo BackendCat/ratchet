@@ -1,0 +1,269 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Point ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ed25519.crate.needs use
+    point-impl-Point-decoded-returns-clause-some-goal, point-impl-Point-decoded-returns-in_err-x-clause-none-goal,
+    point-impl-Point-decoded-returns-then-not-eq-clause-none-goal,
+    point-impl-Point-decoded-returns-then-sign-eq1-clause-none-goal, point-impl-Point-encoded-returns-goal,
+    point-impl-Point-is_of_small_order-returns-goal, point-impl-Point-times-loop-bit-init-goal,
+    point-impl-Point-times-loop-bit-preserved-goal, point-impl-Point-times-returns-goal,
+    point-square_root-returns-clause-none-goal, point-square_root-returns-clause-some-goal
+from Rattle.ed25519.specs use
+    Fits, Point, PointFits, add, add_multiple, bytes_in, bytes_of, d, decode, double, element, encode, is_of_small_order, minus,
+    multiply, neutral, number, p, plus, point, power, sqrt_minus_one, square_root, times, with_sign
+from Rattle.ed25519.specs.Lemmas.Decoding use
+    decode-early, decode-late, root-first, root-none, root-second, root-steps, root_of, signed-other, signed-same,
+    signed-zero
+from Rattle.ed25519.specs.Lemmas.Multiples use add_multiple-end, add_multiple-next, multiply-is
+from Rattle.ed25519.specs.Lemmas.Numbers use
+    AreBytes, are-bytes, are-set, next-bits, number-bit, read-again, top-bit, written-again
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from RattleLanguage.Target use address_space
+from Rattle.ed25519.types use point-Point
+from native.Bits use bit_and-two-pow-sub-one
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length, length-set, set
+from native.Nat use div-one, mod-eq_of_lt
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub point-impl-Point-times-loop-bit-init {𝓁} : point-impl-Point-times-loop-bit-init-goal {𝓁}
+point-impl-Point-times-loop-bit-init known =
+    let whole : number known.args.scalar.now / 2 ^ 0 ≡ number known.args.scalar.now = omega in
+    ( grind, known.requires
+    , ap (λ n. add_multiple 256 n (point known.args.self.now) neutral) whole
+      ∙ multiply-is known.args.scalar.now (point known.args.self.now) )
+
+pub point-impl-Point-times-loop-bit-preserved {𝓁} : point-impl-Point-times-loop-bit-preserved-goal {𝓁}
+point-impl-Point-times-loop-bit-preserved known =
+    let bytes = known.args.scalar.now in
+    let n = number bytes in
+    let bit = known.loop-bit.bit in
+    let next : (bit + 1) % (address_space known.target) ≡ bit + 1 = grind in
+    let sum = point known.loop-bit.sum in
+    let power = point known.loop-bit.power in
+    let is : known.chosen.result ≡ n / 2 ^ bit % 2 =
+        known.chosen.is ∙ number-bit bytes bit known.element-scalar.value (are-bytes bytes known.ranges.scalar-items) known.element-scalar.is in
+    let cases : (known.chosen.result ≡ 1) ⊎ (known.chosen.result ≡ 0) = omega only is in
+    let chosen : PointFits known.select-sum.result
+          × (point known.select-sum.result ≡ cond (eqb (n / 2 ^ bit % 2) 1) (add sum power) sum) =
+        elim cases [
+          | inl one ↦
+              let same = known.select-sum.ensures.one one in
+              ( subst PointFits (sym same) known.plus.ensures.fits
+              , ap point same ∙ known.plus.ensures.value ∙ ap (λ c. cond (eqb c 1) (add sum power) sum) (sym one ∙ is) )
+          | inr zero ↦
+              let same = known.select-sum.ensures.zero zero in
+              ( subst PointFits (sym same) known.loop-bit.invariant.0
+              , ap point same ∙ ap (λ c. cond (eqb c 1) (add sum power) sum) (sym zero ∙ is) ) ] in
+    ( chosen.0, known.doubled-power.ensures.fits
+    , ap (λ i. add_multiple (256 - i) (n / 2 ^ i) (point known.doubled-power.result) (point known.select-sum.result)) next
+      ∙ ap₂ (λ q s. add_multiple (256 - (bit + 1)) (n / 2 ^ (bit + 1)) q s) known.doubled-power.ensures.value chosen.1
+      ∙ ap (λ m. add_multiple (256 - (bit + 1)) m (double power) (cond (eqb (n / 2 ^ bit % 2) 1) (add sum power) sum)) (sym (next-bits n bit))
+      ∙ sym (add_multiple-next 256 bit (n / 2 ^ bit) power sum known.loop-bit-test.is)
+      ∙ known.loop-bit.invariant.2 )
+
+pub point-impl-Point-times-returns {𝓁} : point-impl-Point-times-returns-goal {𝓁}
+point-impl-Point-times-returns known =
+    let done : 256 - known.loop-bit.bit ≡ 0 = omega only known.loop-bit-test.is in
+    let n = number known.args.scalar.now / 2 ^ known.loop-bit.bit in
+    let power = point known.loop-bit.power in
+    let sum = point known.loop-bit.sum in
+    sym (add_multiple-end n power sum) ∙ ap (λ c. add_multiple c n power sum) (sym done) ∙ known.loop-bit.invariant.2
+
+pub point-impl-Point-is_of_small_order-returns {𝓁} : point-impl-Point-is_of_small_order-returns-goal {𝓁}
+unfolding is_of_small_order
+point-impl-Point-is_of_small_order-returns known =
+    let eightfold = known.doubled-eightfold.result in
+    let is : point eightfold ≡ double (double (double (point known.args.self.now))) =
+        known.doubled-eightfold.ensures.value
+        ∙ ap double (known.doubled-2.ensures.value ∙ ap double known.doubled.ensures.value) in
+    let test : known.after-if-is.value ≡ (eqb (element eightfold.x) 0 && eqb (element eightfold.y) (element eightfold.z)) =
+        elim known.after-if-is.branch [
+          | inl way ↦ grind only (way.value-is, way.if-is.is, way.if-is-then-is.is, way.is-then-is.ensures.value, known.is.ensures.value)
+          | inr way ↦ elim way.not-then-is.branch [
+              | inl first ↦ grind only (way.value-is, first.if-is.is, known.is.ensures.value)
+              | inr second ↦ grind only (way.value-is, second.if-is.is, second.if-is-then-is.is, second.is-then-is.ensures.value, known.is.ensures.value) ] ] in
+    test ∙ ap (λ (it : Point). eqb it.0 0 && eqb it.1 it.2) is
+
+pub point-impl-Point-encoded-returns {𝓁} : point-impl-Point-encoded-returns-goal {𝓁}
+unfolding encode
+point-impl-Point-encoded-returns known =
+    let self = known.args.self.now in
+    let inverse = power (element self.z) (p - 2) in
+    let x = times (element self.x) inverse in
+    let y = times (element self.y) inverse in
+    let x-is : element known.times.result ≡ x = known.times.ensures.value ∙ ap (times (element self.x)) known.inverted-inverse.ensures.value in
+    let y-is : element known.times-2.result ≡ y = known.times-2.ensures.value ∙ ap (times (element self.y)) known.inverted-inverse.ensures.value in
+    let bytes : known.to_bytes-bytes.result ≡ bytes_of y = known.to_bytes-bytes.ensures.value ∙ ap bytes_of y-is in
+    let first : known.element-x.value ≡ x % 256 =
+        let is : some known.element-x.value ≡ some (x % 256) =
+            sym known.element-x.is ∙ ap (λ l. get_elem? l 0) (known.to_bytes-x.ensures.value ∙ ap bytes_of x-is) in cc is in
+    let odd : bit_and known.element-x.value 1 * 2 ^ 7 % 2 ^ 8 ≡ 128 * (x % 2) =
+        omega only (first, bit_and-two-pow-sub-one 1 known.element-x.value) in
+    let last : known.element-bytes.value ≡ get_or (bytes_of y) 31 0 =
+        let is : some known.element-bytes.value ≡ get_elem? (bytes_of y) 31 = sym known.element-bytes.is ∙ ap (λ l. get_elem? l 31) bytes in cc is in
+    λ t. set (bytes t) 31 (bit_or (last t) (odd t))
+
+pub point-square_root-returns-clause-some {𝓁} : point-square_root-returns-clause-some-goal {𝓁}
+point-square_root-returns-clause-some known it found =
+    let u = element known.args.u in
+    let v = element known.args.v in
+    let (root-is, square-is) = root-steps u v known.squared.ensures.value known.times-v3.ensures.value
+          known.squared-2.ensures.value known.times-v7.ensures.value known.times.ensures.value known.times-2.ensures.value
+          known.to_pow22523.ensures.value known.times-root.ensures.value known.squared-3.ensures.value
+          known.times-square.ensures.value in
+    let first = λ (b : Bool) (is : known.is.result ≡ b). ap (λ s. eqb s u) (sym square-is) ∙ sym known.is.ensures.value ∙ is in
+    elim known.if-is.branch [
+      | inl way ↦
+          let same : it ≡ known.times-root.result = cc (found, way.value-is) in
+          ( subst Fits (sym same) known.times-root.ensures.fits
+          , root-first u v (first true way.if-is.is) ∙ ap some (sym root-is ∙ ap element (sym same)) )
+      | inr way ↦ elim way.if-is-else-is.branch [
+          | inl second ↦
+              let same : it ≡ second.times-then-is.result = cc (found, way.value-is, second.value-is) in
+              let negative = ap₂ eqb (sym square-is) (sym way.minus.ensures.value) ∙ sym way.is-else-is.ensures.value ∙ second.if-is-else-is.is in
+              ( subst Fits (sym same) second.times-then-is.ensures.fits
+              , root-second u v (first false way.if-is.is) negative
+                ∙ ap some (ap (λ n. times n sqrt_minus_one) (sym root-is) ∙ sym second.times-then-is.ensures.value ∙ ap element (sym same)) )
+          | inr neither ↦ absurd (cc (found, way.value-is, neither.value-is)) ] ]
+
+pub point-square_root-returns-clause-none {𝓁} : point-square_root-returns-clause-none-goal {𝓁}
+point-square_root-returns-clause-none known missing =
+    let u = element known.args.u in
+    let v = element known.args.v in
+    let (root-is, square-is) = root-steps u v known.squared.ensures.value known.times-v3.ensures.value
+          known.squared-2.ensures.value known.times-v7.ensures.value known.times.ensures.value known.times-2.ensures.value
+          known.to_pow22523.ensures.value known.times-root.ensures.value known.squared-3.ensures.value
+          known.times-square.ensures.value in
+    let first = λ (b : Bool) (is : known.is.result ≡ b). ap (λ s. eqb s u) (sym square-is) ∙ sym known.is.ensures.value ∙ is in
+    elim known.if-is.branch [
+      | inl way ↦ absurd (cc (missing, way.value-is))
+      | inr way ↦ elim way.if-is-else-is.branch [
+          | inl second ↦ absurd (cc (missing, way.value-is, second.value-is))
+          | inr neither ↦
+              root-none u v (first false way.if-is.is)
+                (ap₂ eqb (sym square-is) (sym way.minus.ensures.value) ∙ sym way.is-else-is.ensures.value ∙ neither.if-is-else-is.is) ] ]
+
+-- What the code knows of the bytes once it has compared them with y written again.
+read : (bytes : List ℕ) (last y : ℕ) → length bytes ≡ 32 → AreBytes bytes → get_elem? bytes 31 ≡ some last
+    → y ≡ number (set bytes 31 (bit_and last 127)) % 2 ^ 255 % p
+    → (set bytes 31 (bit_and last 127) ≡ bytes_of y → (number bytes % 2 ^ 255 ≡ y) × (y < p) × (last / 128 ≡ number bytes / 2 ^ 255))
+      × (¬ (set bytes 31 (bit_and last 127) ≡ bytes_of y) → decode bytes ≡ none)
+read bytes last y whole are is y-is =
+    let masked : bit_and last 127 ≡ last % 128 = bit_and-two-pow-sub-one 7 last in
+    let (low, top) = top-bit bytes last whole are is in
+    let cleared = set bytes 31 (bit_and last 127) in
+    let low-is : number cleared ≡ number bytes % 2 ^ 255 = ap (λ b. number (set bytes 31 b)) masked ∙ low in
+    let reduced : y ≡ number bytes % 2 ^ 255 % p = omega only (y-is, low-is) in
+    ( λ same.
+        let again : number cleared ≡ y = ap number same ∙ read-again 32 y (omega only reduced) in
+        (sym low-is ∙ again, omega only reduced, top)
+    , λ differs.
+        let cases : (number bytes % 2 ^ 255 < p) ⊎ (p ≤ number bytes % 2 ^ 255) = omega in
+        elim cases [
+          | inl small ↦
+              let kept : number cleared ≡ y = omega only (small, reduced, low-is) in
+              let size : length cleared ≡ 32 = length-set bytes 31 (bit_and last 127) ∙ whole in
+              absurd (differs (sym (written-again cleared (are-set bytes 31 (bit_and last 127) are (omega only masked)))
+                ∙ ap₂ bytes_in size kept))
+          | inr late ↦ decode-late bytes (number bytes % 2 ^ 255) refl late ] )
+
+pub point-impl-Point-decoded-returns-then-not-eq-clause-none {𝓁} : point-impl-Point-decoded-returns-then-not-eq-clause-none-goal {𝓁}
+point-impl-Point-decoded-returns-then-not-eq-clause-none known _ =
+    let bytes = known.args.bytes.now in
+    let facts = read bytes known.element-bytes.value (element known.from_bytes-y.result) known.ranges.bytes-length
+          (are-bytes bytes known.ranges.bytes-items) known.element-bytes.is known.from_bytes-y.ensures.value in
+    facts.1 (λ same. grind only (same, known.eq.ensures.value, known.to_bytes.ensures.value, known.if-not-eq.is))
+
+pub point-impl-Point-decoded-returns-in_err-x-clause-none {𝓁} : point-impl-Point-decoded-returns-in_err-x-clause-none-goal {𝓁}
+point-impl-Point-decoded-returns-in_err-x-clause-none known _ =
+    let bytes = known.args.bytes.now in
+    let y = element known.from_bytes-y.result in
+    let facts = read bytes known.element-bytes.value y known.ranges.bytes-length
+          (are-bytes bytes known.ranges.bytes-items) known.element-bytes.is known.from_bytes-y.ensures.value in
+    let same : set bytes 31 (bit_and known.element-bytes.value 127) ≡ bytes_of y =
+        sym (same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is))
+        ∙ known.to_bytes.ensures.value in
+    let (low, small, top) = facts.0 same in
+    let early : decode bytes ≡ with_sign known.sign.result y (root_of y) =
+        decode-early bytes y known.sign.result low (sym top ∙ sym known.sign.is) small in
+    let u-is : element known.minus-u.result ≡ minus (times y y) 1 =
+        known.minus-u.ensures.value ∙ ap (λ n. minus n 1) known.squared-yy.ensures.value in
+    let v-is : element known.plus-v.result ≡ plus (times d (times y y)) 1 =
+        known.plus-v.ensures.value ∙ ap (λ n. plus n 1) (known.times.ensures.value ∙ ap (times d) known.squared-yy.ensures.value) in
+    let roots : square_root (element known.minus-u.result) (element known.plus-v.result) ≡ root_of y = ap₂ square_root u-is v-is in
+    early ∙ ap (with_sign known.sign.result y) (sym roots ∙ known.square_root-x.ensures.none known.in_err-x.is)
+
+pub point-impl-Point-decoded-returns-then-sign-eq1-clause-none {𝓁} : point-impl-Point-decoded-returns-then-sign-eq1-clause-none-goal {𝓁}
+point-impl-Point-decoded-returns-then-sign-eq1-clause-none known _ =
+    let bytes = known.args.bytes.now in
+    let y = element known.from_bytes-y.result in
+    let facts = read bytes known.element-bytes.value y known.ranges.bytes-length
+          (are-bytes bytes known.ranges.bytes-items) known.element-bytes.is known.from_bytes-y.ensures.value in
+    let same : set bytes 31 (bit_and known.element-bytes.value 127) ≡ bytes_of y =
+        sym (same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is))
+        ∙ known.to_bytes.ensures.value in
+    let (low, small, top) = facts.0 same in
+    let early : decode bytes ≡ with_sign known.sign.result y (root_of y) =
+        decode-early bytes y known.sign.result low (sym top ∙ sym known.sign.is) small in
+    let u-is : element known.minus-u.result ≡ minus (times y y) 1 =
+        known.minus-u.ensures.value ∙ ap (λ n. minus n 1) known.squared-yy.ensures.value in
+    let v-is : element known.plus-v.result ≡ plus (times d (times y y)) 1 =
+        known.plus-v.ensures.value ∙ ap (λ n. plus n 1) (known.times.ensures.value ∙ ap (times d) known.squared-yy.ensures.value) in
+    let roots : square_root (element known.minus-u.result) (element known.plus-v.result) ≡ root_of y = ap₂ square_root u-is v-is in
+    let x = element known.in_ok-x.field-0 in
+    let found = (known.square_root-x.ensures.some known.in_ok-x.field-0 known.in_ok-x.is).1 in
+    let zero : x ≡ 0 = grind only (known.is.ensures.value, known.if-is.is) in
+    early ∙ ap (with_sign known.sign.result y) (sym roots ∙ found) ∙ signed-zero known.sign.result y x zero known.if-sign-eq1.is
+
+pub point-impl-Point-decoded-returns-clause-some {𝓁} : point-impl-Point-decoded-returns-clause-some-goal {𝓁}
+point-impl-Point-decoded-returns-clause-some known it is =
+    let bytes = known.args.bytes.now in
+    let y = element known.from_bytes-y.result in
+    let facts = read bytes known.element-bytes.value y known.ranges.bytes-length
+          (are-bytes bytes known.ranges.bytes-items) known.element-bytes.is known.from_bytes-y.ensures.value in
+    let same : set bytes 31 (bit_and known.element-bytes.value 127) ≡ bytes_of y =
+        sym (same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is))
+        ∙ known.to_bytes.ensures.value in
+    let (low, small, top) = facts.0 same in
+    let early : decode bytes ≡ with_sign known.sign.result y (root_of y) =
+        decode-early bytes y known.sign.result low (sym top ∙ sym known.sign.is) small in
+    let u-is : element known.minus-u.result ≡ minus (times y y) 1 =
+        known.minus-u.ensures.value ∙ ap (λ n. minus n 1) known.squared-yy.ensures.value in
+    let v-is : element known.plus-v.result ≡ plus (times d (times y y)) 1 =
+        known.plus-v.ensures.value ∙ ap (λ n. plus n 1) (known.times.ensures.value ∙ ap (times d) known.squared-yy.ensures.value) in
+    let roots : square_root (element known.minus-u.result) (element known.plus-v.result) ≡ root_of y = ap₂ square_root u-is v-is in
+    let sign = known.sign.result in
+    let x = element known.in_ok-x.field-0 in
+    let (fits, found) = known.square_root-x.ensures.some known.in_ok-x.field-0 known.in_ok-x.is in
+    let first : some known.element-value.value ≡ some (x % 256) =
+        sym known.element-value.is ∙ ap (λ l. get_elem? l 0) known.to_bytes-2.ensures.value in
+    let odd : known.is_odd.result ≡ x % 2 =
+        let byte : known.element-value.value ≡ x % 256 = cc first in
+        omega only (byte, known.is_odd.is, bit_and-two-pow-sub-one 1 known.element-value.value) in
+    let allowed : (eqb x 0 && eqb sign 1) ≡ false =
+        elim known.not-then-is.branch [
+          | inl way ↦ grind only (known.is.ensures.value, way.if-is.is)
+          | inr way ↦ grind only (way.if-sign-eq1.is) ] in
+    let signed = early ∙ ap (with_sign sign y) (sym roots ∙ found) in
+    let root = known.if-is_odd-sign.x in
+    let t-is = known.times-2.ensures.value in
+    let chosen : Fits root × (decode bytes ≡ some (element root, y, 1, times (element root) y)) =
+        elim known.if-is_odd-sign.branch [
+          | inl way ↦
+              let value : element root ≡ minus 0 x = ap element way.x-is ∙ way.minus-x.ensures.value in
+              ( subst Fits (sym way.x-is) way.minus-x.ensures.fits
+              , signed ∙ signed-other sign y x allowed (λ e. way.if-is_odd-sign.is (odd ∙ e))
+                ∙ ap (λ n. some (n, y, 1, times n y)) (sym value) )
+          | inr way ↦
+              ( subst Fits (sym way.x-is) fits
+              , signed ∙ signed-same sign y x allowed (sym odd ∙ way.if-is_odd-sign.is)
+                ∙ ap (λ n. some (n, y, 1, times n y)) (sym (ap element way.x-is)) ) ] in
+    let same : record { x = root; y = known.from_bytes-y.result; z = record { l0 = 1; l1 = 0; l2 = 0; l3 = 0; l4 = 0 }; t = known.times-2.result } ≡ it = cc is in
+    subst (λ (it : point-Point). PointFits it × (decode bytes ≡ some (point it))) same
+      ( (chosen.0, known.from_bytes-y.ensures.fits, (omega, omega, omega, omega, omega), known.times-2.ensures.fits)
+      , chosen.1 ∙ ap (λ n. some (element root, y, 1, n)) (sym t-is) )

@@ -36,9 +36,9 @@ pub fn sign(seed: &[u8; 32], message: &[u8]) -> [u8; 64]
 {
     let (secret, prefix) = expanded(seed);
     let public = BASEPOINT.times(&secret).encoded();
-    let nonce = Scalar::reduced(&hashed(&prefix, &[], message));
+    let nonce = Scalar::reduced(&hashed(&prefix, message));
     let commitment = BASEPOINT.times(&nonce.to_bytes()).encoded();
-    let challenge = Scalar::reduced(&hashed(&commitment, &public, message));
+    let challenge = Scalar::reduced(&hashed(&joined(&commitment, &public), message));
     joined(&commitment, &challenge.times(&secret).plus(nonce).to_bytes())
 }
 
@@ -55,7 +55,7 @@ pub fn verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool
     if key.is_of_small_order() || point.is_of_small_order() {
         return false;
     }
-    let challenge = Scalar::reduced(&hashed(&commitment, public, message)).to_bytes();
+    let challenge = Scalar::reduced(&hashed(&joined(&commitment, public), message)).to_bytes();
     BASEPOINT.times(&response).encoded() == point.plus(&key.times(&challenge)).encoded()
 }
 
@@ -70,11 +70,10 @@ fn expanded(seed: &[u8; 32]) -> ([u8; 32], [u8; 32])
     (secret, prefix)
 }
 
-fn hashed(first: &[u8], second: &[u8], message: &[u8]) -> [u8; 64]
-    ensures { result ≡ specs.hashing.sha512 (first.now ++ second.now ++ message.now) }
+fn hashed(prefix: &[u8], message: &[u8]) -> [u8; 64]
+    ensures { result ≡ specs.hashing.sha512 (prefix.now ++ message.now) }
 {
-    let mut all = first.to_vec();
-    all.extend_from_slice(second);
+    let mut all = prefix.to_vec();
     all.extend_from_slice(message);
     sha512(&all)
 }

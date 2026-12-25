@@ -1,0 +1,136 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Signing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.ed25519.crate.needs use
+    expanded-returns-clause-secret-goal, public_key-returns-goal, sign-returns-goal, verify-returns-goal,
+    verify-returns-then-not-eq-goal
+from Rattle.ed25519.specs use
+    Accepts, Point, add, basepoint, bytes_in, bytes_of, decode, encode, is_of_small_order, multiply, number, order, point,
+    public_key, scalar, secret_scalar, sign
+from Rattle.ed25519.specs.Lemmas.Numbers use are-bytes, get_or-is, read-again, written-again
+from Rattle.sha512.specs use sha512
+from native.List use drop, get_elem?, get_or, length, set, take
+from native.Nat use mod-add-mod, mod-eq_of_lt
+from std.Bool use Bool, false, true
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub expanded-returns-clause-secret {𝓁} : expanded-returns-clause-secret-goal {𝓁}
+unfolding secret_scalar
+expanded-returns-clause-secret known =
+    let half = known.halves-secret.result.0 in
+    let half-is : half ≡ take 32 (sha512 known.args.seed.now) =
+        known.halves-secret.ensures.value.0 ∙ ap (take 32) known.sha512.ensures.value in
+    let first = get_or-is half 0 known.element-secret.value known.element-secret.is in
+    let last = get_or-is (set half 0 (bit_and known.element-secret.value 248)) 31 known.element-secret-2.value known.element-secret-2.is in
+    let clamp = λ (half : List ℕ).
+        let cleared = set half 0 (bit_and (get_or half 0 0) 248) in
+        set cleared 31 (bit_or (bit_and (get_or cleared 31 0) 63) 64) in
+    let code : set (set half 0 (bit_and known.element-secret.value 248)) 31 (bit_or (bit_and known.element-secret-2.value 63) 64)
+          ≡ clamp half = rw (sym last, sym first) refl in
+    code ∙ ap clamp half-is
+
+pub public_key-returns {𝓁} : public_key-returns-goal {𝓁}
+unfolding public_key
+public_key-returns known =
+    known.encoded.ensures.value
+    ∙ ap encode (known.times.ensures.value ∙ ap (λ s. multiply s basepoint) known.expanded-secret.ensures.secret)
+
+pub sign-returns {𝓁} : sign-returns-goal {𝓁}
+unfolding sign public_key
+sign-returns known =
+    let seed = known.args.seed.now in
+    let message = known.args.message.now in
+    let secret = known.expanded-secret.ensures.secret in
+    let public : known.encoded-public.result ≡ public_key seed =
+        known.encoded-public.ensures.value ∙ ap encode (known.times.ensures.value ∙ ap (λ s. multiply s basepoint) secret) in
+    let nonce : scalar known.reduced-nonce.result ≡ number (sha512 (drop 32 (sha512 seed) ++ message)) % order =
+        known.reduced-nonce.ensures.value
+        ∙ ap (λ h. number h % order) (known.hashed.ensures.value ∙ ap (λ l. sha512 (l ++ message)) known.expanded-secret.ensures.prefix) in
+    let commitment : known.encoded-commitment.result
+          ≡ encode (multiply (bytes_of (number (sha512 (drop 32 (sha512 seed) ++ message)) % order)) basepoint) =
+        known.encoded-commitment.ensures.value
+        ∙ ap encode (known.times-2.ensures.value ∙ ap (λ s. multiply s basepoint) (known.to_bytes.ensures.value ∙ ap bytes_of nonce)) in
+    let challenge = known.reduced-challenge.ensures.value
+          ∙ ap (λ h. number h % order) (known.hashed-2.ensures.value ∙ ap (λ l. sha512 (l ++ message)) known.joined.ensures.value
+            ∙ ap₂ (λ c k. sha512 (c ++ k ++ message)) commitment public) in
+    let response = known.plus.ensures.value
+          ∙ ap₂ (λ a b. (a + b) % order) (known.times-3.ensures.value ∙ ap₂ (λ c s. c * number s % order) challenge secret) nonce
+          ∙ mod-add-mod _ _ _ in
+    known.joined-2.ensures.value ∙ ap₂ (λ a b. a ++ b) commitment (known.to_bytes-2.ensures.value ∙ ap bytes_of response)
+
+-- Reading a response and writing it again gives the same bytes exactly if it is below the order.
+canonical : (response : List ℕ) (reduced : ℕ) → length response ≡ 32
+    → ((i byte : ℕ) → get_elem? response i ≡ some byte → byte < 2 ^ 8) → reduced ≡ number response % order
+    → (bytes_of reduced ≡ response) ↔ (number response < order)
+canonical response reduced size each is =
+    ( λ same.
+        let below : reduced < 256 ^ 32 = omega only is in
+        let again : reduced ≡ number response = sym (read-again 32 reduced below) ∙ ap number same in
+        omega only (is, again)
+    , λ below.
+        ap₂ bytes_in (sym size) (is ∙ mod-eq_of_lt below) ∙ written-again response (are-bytes response each) )
+
+pub verify-returns-then-not-eq {𝓁} : verify-returns-then-not-eq-goal {𝓁}
+verify-returns-then-not-eq known =
+    let response = known.halves-commitment.result.1 in
+    let same-response : response ≡ drop 32 known.args.signature.now = known.halves-commitment.ensures.value.1 in
+    let fits = canonical response (scalar known.reduced.result) known.halves-commitment.range-field-1-length
+          known.halves-commitment.range-field-1-items known.reduced.ensures.value in
+    ( λ wrong. absurd (cc wrong)
+    , λ accepted.
+        let (_, _, _, _, _, _, below, _) = accepted in
+        let same = known.to_bytes.ensures.value ∙ fits.1 (subst (λ r. number r < order) (sym same-response) below) in
+        absurd (cc (sym known.if-not-eq.is ∙ known.eq.ensures.value ∙ ap (λ l. list_eq _ l response) same
+          ∙ list_eq_itself _ response (λ b. grind))) )
+
+pub verify-returns {𝓁} : verify-returns-goal {𝓁}
+verify-returns known =
+    let public = known.args.public.now in
+    let message = known.args.message.now in
+    let signature = known.args.signature.now in
+    let response = known.halves-commitment.result.1 in
+    let key = point known.in-Some.field-0 in
+    let commitment = point known.in-Some-2.field-0 in
+    let front : known.halves-commitment.result.0 ≡ take 32 signature = known.halves-commitment.ensures.value.0 in
+    let back : response ≡ drop 32 signature = known.halves-commitment.ensures.value.1 in
+    let fits = canonical response (scalar known.reduced.result) known.halves-commitment.range-field-1-length
+          known.halves-commitment.range-field-1-items known.reduced.ensures.value in
+    let below : number (drop 32 signature) < order =
+        subst (λ r. number r < order) back
+          (fits.0 (sym known.to_bytes.ensures.value
+            ∙ same_if_list_eq _ _ _ (sym known.eq.ensures.value ∙ known.if-not-eq.is) (λ a b is. grind only is))) in
+    let key-is : decode public ≡ some key = (known.decoded.ensures.some known.in-Some.field-0 known.in-Some.is).1 in
+    let commitment-is : decode (take 32 signature) ≡ some commitment =
+        ap decode (sym front) ∙ (known.decoded-2.ensures.some known.in-Some-2.field-0 known.in-Some-2.is).1 in
+    let key-large : is_of_small_order key ≡ false =
+        sym known.is_of_small_order.ensures.value ∙ known.if-is_of_small_order.is in
+    let commitment-large : is_of_small_order commitment ≡ false =
+        sym known.is_of_small_order-else-is_of_small_order.ensures.value ∙ known.if-is_of_small_order-else-is_of_small_order.is in
+    let challenge = bytes_of (number (sha512 (take 32 signature ++ public ++ message)) % order) in
+    let challenge-is : known.to_bytes-challenge.result ≡ challenge =
+        known.to_bytes-challenge.ensures.value
+        ∙ ap bytes_of (known.reduced-2.ensures.value
+          ∙ ap (λ h. number h % order) (known.hashed.ensures.value ∙ ap (λ l. sha512 (l ++ message)) known.joined.ensures.value
+            ∙ ap (λ c. sha512 (c ++ public ++ message)) front)) in
+    let left : known.encoded.result ≡ encode (multiply (drop 32 signature) basepoint) =
+        known.encoded.ensures.value ∙ ap encode (known.times.ensures.value ∙ ap (λ r. multiply r basepoint) back) in
+    let right : known.encoded-2.result ≡ encode (add commitment (multiply challenge key)) =
+        known.encoded-2.ensures.value
+        ∙ ap encode (known.plus.ensures.value
+          ∙ ap (add commitment) (known.times-2.ensures.value ∙ ap (λ c. multiply c key) challenge-is)) in
+    ( λ equal.
+        ( key, commitment, key-is, commitment-is, key-large, commitment-large, below
+        , sym left ∙ same_if_list_eq _ _ _ (sym known.eq-2.ensures.value ∙ equal) (λ a b is. grind only is) ∙ right )
+    , λ accepted.
+        let (key', commitment', key'-is, commitment'-is, _, _, _, equation) = accepted in
+        let same-key : key ≡ key' = cc (sym key-is ∙ key'-is) in
+        let same-commitment : commitment ≡ commitment' = cc (sym commitment-is ∙ commitment'-is) in
+        let equal : known.encoded.result ≡ known.encoded-2.result =
+            left ∙ equation ∙ ap₂ (λ c k. encode (add c (multiply challenge k))) (sym same-commitment) (sym same-key) ∙ sym right in
+        known.eq-2.ensures.value ∙ ap (λ l. list_eq _ l known.encoded-2.result) equal
+        ∙ list_eq_itself _ known.encoded-2.result (λ b. grind) )

@@ -6,5 +6,6 @@ from Rattle.core.specs.Lemmas.Auto use with_elements
 pub mod Field
 pub mod Point
 pub mod Scalar
+pub mod Signing
 
 pub ruleset default_tactic = (with_elements)

@@ -8,5 +8,5 @@ pub mod Allows
 pub mod Lemmas
 
 unfoldable pub from Rfc8032 use *
-pub from Limbs use *
+unfoldable pub from Limbs use *
 pub use Rattle.sha512.specs as hashing

@@ -139,6 +139,29 @@ for changed in damaged(bytes.fromhex(answer)):
 check(driver.call("save_session", outbound), before, "session after damaged messages")
 check(driver.call("decrypt", outbound, 1, answer), b"hello yourself".hex(), "answer")
 
+# ---- What damage alone does not reach
+
+# The sender itself can sign a wrong authentication code. The seed is at the end of the saved session.
+seed = driver.bytes("save_sender", sender)[-32:]
+signed = bytearray(message[:-64])
+check(driver.call("read", reader, bytes(signed) + driver.bytes("sign", seed, bytes(signed))).split(" ")[0], "0", "signed again")
+signed[-1] ^= 1
+check(driver.call("read", reader, bytes(signed) + driver.bytes("sign", seed, bytes(signed))), "Code", "signed wrong code")
+
+# What the sender saves for itself is no key for a reader, and the other way round.
+check(driver.call("import", driver.bytes("save_sender", sender)), "SessionKeyError", "saved sender as an export")
+check(driver.call("restore_sender", driver.bytes("export", reader, 0)), "none", "export as a saved sender")
+
+# A session keeps five chains. A late message of the sixth-last is lost, and one of the fifth-last is read.
+_, late = driver.call("encrypt", inbound, b"late").split(" ")
+for newer in range(1, 6):
+    kind, question = driver.call("encrypt", outbound, b"?").split(" ")
+    check(driver.call("decrypt", inbound, kind, question), b"?".hex(), "question")
+    _, reply = driver.call("encrypt", inbound, b"!").split(" ")
+    check(driver.call("decrypt", outbound, 1, reply), b"!".hex(), "reply")
+    copy = driver.call("restore_session", driver.bytes("save_session", outbound))
+    check(driver.call("decrypt", copy, 1, late), b"late".hex() if newer < 5 else "UnknownChain", f"message {newer} chains back")
+
 for save, restore, it in (("save_session", "restore_session", outbound), ("save_account", "restore_account", bob),
                           ("save_sender", "restore_sender", sender)):
     saved = driver.bytes(save, it)

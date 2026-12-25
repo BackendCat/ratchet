@@ -1,5 +1,7 @@
 pub mod Accounts
 pub mod Agreement
 pub mod Chains
+pub mod Conversations
+pub mod Keys
 pub mod Lists
 pub mod Once

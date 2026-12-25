@@ -1,0 +1,25 @@
+-- The bytes of public keys.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.olm.specs.Agreement use agreed, is_zero, public_key
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.Bits use bit_and-le_left
+from native.List use get_or, length
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+encoded-top : (value : ℕ) → get_or (rfc.encodeUCoordinate value) 31 0 < 128
+encoded-top value =
+    let below : value % rfc.prime < 2 ^ 255 = omega in
+    let top : (value % rfc.prime) / 2 ^ (8 * 31) < 128 = omega only below in
+    let part = bit_and-le_left ((value % rfc.prime) / 2 ^ (8 * 31)) 255 in
+    omega only (top, part)
+
+pub public_key-length : (secret : List ℕ) → length (public_key secret) ≡ 32
+unfolding rfc.x25519
+public_key-length secret = refl
+
+-- The highest bit of a public key is 0.
+pub public_key-top : (secret : List ℕ) → get_or (public_key secret) 31 0 < 128
+unfolding rfc.x25519
+public_key-top secret = encoded-top _

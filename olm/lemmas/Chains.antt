@@ -12,6 +12,10 @@ unfolding after
 after-index chain zero = omega
 after-index chain (suc count) = let before = after-index chain count in omega only before
 
+pub after-none : (chain : Chain) → after chain 0 ≡ chain
+unfolding after
+after-none chain = refl
+
 pub after-next : (chain : Chain) (count : ℕ) → after (next_chain chain) count ≡ after chain (suc count)
 unfolding after
 after-next chain zero = refl

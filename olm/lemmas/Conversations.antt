@@ -1,0 +1,171 @@
+-- What one side writes, the other side reads. Together with the contracts of `encrypt` and `decrypt`, which say that the code
+-- does what `IsWritten` and `Reads` say, and nothing else.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.keys.specs use AreBytes
+from Rattle.keys.specs.Lemmas.Lengths use code-length
+from Rattle.olm.specs.Agreement use agreed, first_fork, is_zero, next_fork, public_key
+from Rattle.olm.specs.Chains use after, message_keys, message_secret, new_chain
+from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
+from Rattle.olm.specs.Lemmas.Chains use after-index, after-none
+from Rattle.olm.specs.Lemmas.Keys use public_key-length, public_key-top
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, Opens, Takes, fresh
+from Rattle.olm.specs.Sessions use
+    IsWritten, Reads, answered, chain_key, if_all, inbound, letter_by, message_by, outbound, prepared_from
+from Rattle.olm.types use
+    agreement-Fork as Fork, chain-Chain as Chain, message-Beginning as Beginning, message-Message as Message,
+    received-Received as Received, session-Session as Session
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Both sides compute the same secret. That X25519 does this for every two secret keys is a fact about the curve, which is not
+-- proved here.
+abbrev pub Agree : (mine theirs : List ℕ) → Type 0
+Agree mine theirs = rfc.x25519 mine (public_key theirs) ≡ rfc.x25519 theirs (public_key mine)
+
+agrees : (mine theirs shared : List ℕ) → Agree mine theirs → agreed mine (public_key theirs) ≡ some shared
+    → agreed theirs (public_key mine) ≡ some shared
+agrees mine theirs shared same is = sym (ap secret_or_none same) ∙ is
+  where
+    secret_or_none : List ℕ → Option (List ℕ)
+    secret_or_none = λ s. cond (is_zero s) none (some s)
+
+letter-is : (secret plain : List ℕ) (chain : Chain) → chain.index < 2 ^ 32 → IsLetter (letter_by secret chain plain)
+letter-is secret plain chain low = (public_key-length secret, low, code-length (message_keys (message_secret chain)) _)
+
+-- A message of a chain can be the next one that comes, or up to 2000 later.
+pub takes-next : (it : Received) (count : ℕ) (secret plain : List ℕ) → count ≤ 2000 → (after it.chain count).index + 1 < 2 ^ 32
+    → AreBytes plain
+    → (new : Received) × Takes it (letter_by secret (after it.chain count) plain) plain new
+takes-next it count secret plain near low bytes =
+    let letter = letter_by secret (after it.chain count) plain in
+    let place = after-index it.chain count in
+    let gap : letter.index - it.chain.index ≡ count = omega only place in
+    ( _
+    , inr
+        ( omega only place, omega only (gap, near), low
+        , subst (λ n. Opens (message_secret (after it.chain n)) letter plain) (sym gap) (bytes, refl, refl)
+        , refl ) )
+
+-- ---- A message of a chain that the reader knows
+
+pub reads-known : (writer reader after_it : Session) (given plain own : List ℕ) (message : Message) (at count : ℕ)
+    (it : Received)
+    → IsWritten writer given plain message after_it
+    → writer.sending ≡ Going own (after it.chain count)
+    → IsFirst chain_key (public_key own) reader.received at it
+    → count ≤ 2000 → AreBytes plain
+    → (letter : Letter) × IsLetter letter × (message ≡ message_by writer letter)
+      × (new : Session) × Reads reader letter plain new
+reads-known writer reader after_it given plain own message at count it
+    (root, secret, chain, prepares, low, is, _) sending first near bytes =
+    let there = after it.chain count in
+    let same : some (writer.root, own, there) ≡ some (root, secret, chain) =
+      sym (ap (prepared_from writer.root given) sending) ∙ prepares in
+    let same_secret : own ≡ secret = cc only same in
+    let same_chain : there ≡ chain = cc only same in
+    let low_there : there.index + 1 < 2 ^ 32 = subst (λ (c : Chain). c.index + 1 < 2 ^ 32) (sym same_chain) low in
+    let letter = letter_by own there plain in
+    let (now, takes) = takes-next it count own plain near low_there bytes in
+    ( letter, letter-is own plain there (omega only low_there)
+    , is ∙ ap₂ (λ s c. message_by writer (letter_by s c plain)) (sym same_secret) (sym same_chain)
+    , _, inl (at, it, now, first, takes, refl) )
+
+-- ---- A message with a new ratchet key
+
+-- The reader wrote last, the writer has read that and answers.
+pub reads-new : (writer reader after_it : Session) (given plain own : List ℕ) (message : Message) (chain : Chain)
+    → IsWritten writer given plain message after_it
+    → writer.sending ≡ Answer (public_key own)
+    → reader.sending ≡ Going own chain
+    → writer.root ≡ reader.root
+    → HasNone chain_key (public_key given) reader.received
+    → Agree given own → AreBytes plain
+    → (letter : Letter) × IsLetter letter × (message ≡ message_by writer letter)
+      × (new : Session) × Reads reader letter plain new
+reads-new writer reader after_it given plain own message chain
+    (root, secret, start, prepares, low, is, _) sending going roots unknown agree bytes =
+    let answers : answered writer.root given (agreed given (public_key own)) ≡ some (root, secret, start) =
+      sym (ap (prepared_from writer.root given) sending) ∙ prepares in
+    let (shared, agreement, same) = from-answer writer.root given (agreed given (public_key own)) _ answers in
+    let fork = next_fork writer.root shared in
+    let same_secret : given ≡ secret = cc only same in
+    let first = after (new_chain fork.chain) 0 in
+    let same_chain : first ≡ start = after-none (new_chain fork.chain) ∙ cc only same in
+    let place = after-index (new_chain fork.chain) 0 in
+    let letter = letter_by given first plain in
+    let forks : fork ≡ next_fork reader.root shared = ap (λ r. next_fork r shared) roots in
+    let (now, takes) = takes-next (fresh (public_key given) fork.chain) 0 given plain omega (omega only place) bytes in
+    ( letter, letter-is given plain first (omega only place)
+    , is ∙ ap₂ (λ s c. message_by writer (letter_by s c plain)) (sym same_secret) (sym same_chain)
+    , _
+    , inr
+        ( unknown, own, shared, chain, now, going, agrees given own shared agree agreement
+        , (subst (λ (f : Fork). Takes (fresh (public_key given) f.chain) letter plain now) forks takes, refl) ) )
+  where
+    from-answer : (root given : List ℕ) (agreement : Option (List ℕ)) (it : List ℕ × List ℕ × Chain)
+        → answered root given agreement ≡ some it
+        → (shared : List ℕ) × (agreement ≡ some shared)
+          × ((next_fork root shared).root, given, new_chain (next_fork root shared).chain) ≡ it
+    from-answer root given none it is = absurd (grind only is)
+    from-answer root given (some shared) it is = (shared, refl, cc only is)
+
+-- ---- The start
+
+all-three : (a b c : Option (List ℕ)) (then : (a b c : List ℕ) → Session) (it : Session) → if_all a b c then ≡ some it
+    → (x y z : List ℕ) × (a ≡ some x) × (b ≡ some y) × (c ≡ some z) × (then x y z ≡ it)
+all-three (some x) (some y) (some z) then it is = (x, y, z, refl, refl, refl, cc only is)
+all-three (some _) (some _) none then it is = absurd (grind only is)
+all-three (some _) none _ then it is = absurd (grind only is)
+all-three none _ _ then it is = absurd (grind only is)
+
+-- The first messages of a session, the first `count` of which are lost: whichever comes first begins it on the other side.
+pub begins : (identity base ratchet their_identity their_one_time plain : List ℕ) (writer : Session) (count : ℕ)
+    → outbound identity base ratchet (public_key their_identity) (public_key their_one_time) ≡ some writer
+    → Agree identity their_one_time → Agree base their_identity → Agree base their_one_time
+    → count ≤ 2000 → AreBytes plain
+    → (first : Chain) × (writer.sending ≡ Going ratchet first) × IsBeginning writer.beginning
+      × (writer.beginning.identity ≡ public_key identity) × (writer.beginning.one_time ≡ public_key their_one_time)
+      × (let letter = letter_by ratchet (after first count) plain in
+          IsLetter letter × (start new : Session)
+          × (inbound their_identity their_one_time writer.beginning letter.ratchet_key ≡ some start)
+          × Reads start letter plain new)
+begins identity base ratchet their_identity their_one_time plain writer count is agree_one agree_two agree_three near bytes =
+    let (x, y, z, first, second, third, there) = all-three _ _ _ _ writer is in
+    let fork = first_fork x y z in
+    let beginning : Beginning =
+      record { identity = public_key identity; base = public_key base; one_time = public_key their_one_time } in
+    let chain = new_chain fork.chain in
+    let key = public_key ratchet in
+    let start : Session = record {
+        beginning = beginning; root = fork.root; sending = Answer key; received = [ fresh key fork.chain ]
+      } in
+    let starts : inbound their_identity their_one_time beginning key ≡ some start =
+      three (λ a b c. started beginning key (first_fork a b c)) _ _ _ x y z
+        (agrees identity their_one_time x agree_one first) (agrees base their_identity y agree_two second)
+        (agrees base their_one_time z agree_three third) in
+    let place = after-index chain count in
+    let letter = letter_by ratchet (after chain count) plain in
+    let (now, takes) = takes-next (fresh key fork.chain) count ratchet plain near (omega only (place, near)) bytes in
+    let begins_with : writer.beginning ≡ beginning = ap (λ (s : Session). s.beginning) (sym there) in
+    ( chain, ap (λ (s : Session). s.sending) (sym there)
+    , subst IsBeginning (sym begins_with)
+        (public_key-length identity, public_key-length base, public_key-length their_one_time, public_key-top base)
+    , ap (λ (b : Beginning). b.identity) begins_with, ap (λ (b : Beginning). b.one_time) begins_with
+    , ( letter-is ratchet plain (after chain count) (omega only (place, near)), start, _
+    , ap (λ b. inbound their_identity their_one_time b key) begins_with ∙ starts
+    , inl (0, fresh key fork.chain, now, (refl, refl, λ before other low. absurd (omega only low)), takes, refl) ) )
+  where
+    three : (then : (a b c : List ℕ) → Session) (a b c : Option (List ℕ)) (x y z : List ℕ)
+        → a ≡ some x → b ≡ some y → c ≡ some z → if_all a b c then ≡ some (then x y z)
+    three then a b c x y z is_a is_b is_c =
+        ap₂ (λ a b. if_all a b c then) is_a is_b ∙ ap (λ c. if_all (some x) (some y) c then) is_c
+    started : (beginning : Beginning) (key : List ℕ) (fork : Fork) → Session
+    started = λ beginning key fork. record {
+        beginning = beginning; root = fork.root; sending = Answer key; received = [ fresh key fork.chain ]
+      }

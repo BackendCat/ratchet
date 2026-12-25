@@ -1,0 +1,158 @@
+//! Points of the curve in extended coordinates, RFC 8032, sections 5.1.2 to 5.1.4: `x = X / Z`, `y = Y / Z` and
+//! `x * y = T / Z`.
+
+use super::field::{D, D_TWICE, Element, ONE, SQRT_MINUS_ONE, ZERO};
+
+#[derive(Clone, Copy)]
+pub(crate) struct Point {
+    x: Element,
+    y: Element,
+    z: Element,
+    t: Element,
+}
+
+const NEUTRAL: Point = Point { x: ZERO, y: ONE, z: ONE, t: ZERO };
+
+pub(crate) const BASEPOINT: Point = Point {
+    x: Element {
+        l0: 0x62d608f25d51a, l1: 0x412a4b4f6592a, l2: 0x75b7171a4b31d,
+        l3: 0x1ff60527118fe, l4: 0x216936d3cd6e5,
+    },
+    y: Element {
+        l0: 0x6666666666658, l1: 0x4cccccccccccc, l2: 0x1999999999999,
+        l3: 0x3333333333333, l4: 0x6666666666666,
+    },
+    z: ONE,
+    t: Element {
+        l0: 0x68ab3a5b7dda3, l1: 0x00eea2a5eadbb, l2: 0x2af8df483c27e,
+        l3: 0x332b375274732, l4: 0x67875f0fd78b7,
+    },
+};
+
+impl Point {
+    /// Right for any two points, also for equal ones.
+    pub(crate) fn plus(&self, other: &Point) -> Point
+        requires { specs.PointFits self.now × specs.PointFits other.now }
+        ensures fits { specs.PointFits result }
+        ensures value { specs.point result ≡ specs.add (specs.point self.now) (specs.point other.now) }
+    {
+        let a = self.y.minus(self.x).times(other.y.minus(other.x));
+        let b = self.y.plus(self.x).times(other.y.plus(other.x));
+        let c = self.t.times(D_TWICE).times(other.t);
+        let zz = self.z.times(other.z);
+        let d = zz.plus(zz);
+        let (e, f, g, h) = (b.minus(a), d.minus(c), d.plus(c), b.plus(a));
+        Point { x: e.times(f), y: g.times(h), z: f.times(g), t: e.times(h) }
+    }
+
+    fn doubled(&self) -> Point
+        requires { specs.PointFits self.now }
+        ensures fits { specs.PointFits result }
+        ensures value { specs.point result ≡ specs.double (specs.point self.now) }
+    {
+        let a = self.x.squared();
+        let b = self.y.squared();
+        let zz = self.z.squared();
+        let c = zz.plus(zz);
+        let h = a.plus(b);
+        let e = h.minus(self.x.plus(self.y).squared());
+        let g = a.minus(b);
+        let f = c.plus(g);
+        Point { x: e.times(f), y: g.times(h), z: f.times(g), t: e.times(h) }
+    }
+
+    /// Takes the same steps for every scalar.
+    pub(crate) fn times(&self, scalar: &[u8; 32]) -> Point
+        requires { specs.PointFits self.now }
+        ensures fits { specs.PointFits result }
+        ensures value { specs.point result ≡ specs.multiply scalar.now (specs.point self.now) }
+    {
+        let mut sum = NEUTRAL;
+        let mut power = *self;
+        for bit in 0..256 {
+            let chosen = (scalar[bit / 8] >> (bit % 8)) & 1;
+            sum = Point::select(chosen as u64, &sum.plus(&power), &sum);
+            power = power.doubled();
+        }
+        sum
+    }
+
+    /// The first point if `choice` is 1, and the second one if it is 0.
+    fn select(choice: u64, one: &Point, zero: &Point) -> Point
+        requires { choice ≤ 1 }
+        ensures one { choice ≡ 1 → result ≡ one.now }
+        ensures zero { choice ≡ 0 → result ≡ zero.now }
+    {
+        Point {
+            x: Element::select(choice, one.x, zero.x),
+            y: Element::select(choice, one.y, zero.y),
+            z: Element::select(choice, one.z, zero.z),
+            t: Element::select(choice, one.t, zero.t),
+        }
+    }
+
+    pub(crate) fn is_of_small_order(&self) -> bool
+        requires { specs.PointFits self.now }
+        ensures { result ≡ specs.is_of_small_order (specs.point self.now) }
+    {
+        let eightfold = self.doubled().doubled().doubled();
+        eightfold.x.is(ZERO) && eightfold.y.is(eightfold.z)
+    }
+
+    pub(crate) fn encoded(&self) -> [u8; 32]
+        requires { specs.PointFits self.now }
+        ensures { result ≡ specs.encode (specs.point self.now) }
+    {
+        let inverse = self.z.inverted();
+        let x = self.x.times(inverse).to_bytes();
+        let mut bytes = self.y.times(inverse).to_bytes();
+        bytes[31] |= (x[0] & 1) << 7;
+        bytes
+    }
+
+    /// `None` for what no point has as its encoding.
+    pub(crate) fn decoded(bytes: &[u8; 32]) -> Option<Point>
+        ensures fits { (it : _) → result ≡ Some it → specs.PointFits it }
+        ensures value { specs.found result ≡ specs.decode bytes.now }
+    {
+        let sign = bytes[31] >> 7;
+        let mut low = *bytes;
+        low[31] &= 127;
+        let y = Element::from_bytes(&low);
+        if y.to_bytes() != low {
+            return None;
+        }
+
+        let yy = y.squared();
+        let u = yy.minus(ONE);
+        let v = D.times(yy).plus(ONE);
+        let mut x = square_root(u, v)?;
+        let is_odd = x.to_bytes()[0] & 1;
+        if x.is(ZERO) && sign == 1 {
+            return None;
+        }
+        if is_odd != sign {
+            x = ZERO.minus(x);
+        }
+        Some(Point { x, y, z: ONE, t: x.times(y) })
+    }
+}
+
+/// A square root of `u / v`, RFC 8032, section 5.1.3.
+fn square_root(u: Element, v: Element) -> Option<Element>
+    requires { specs.Fits u × specs.Fits v }
+    ensures fits { (it : _) → result ≡ Some it → specs.Fits it }
+    ensures value { specs.found_element result ≡ specs.square_root (specs.element u) (specs.element v) }
+{
+    let v3 = v.squared().times(v);
+    let v7 = v3.squared().times(v);
+    let root = u.times(v3).times(u.times(v7).to_pow22523());
+    let square = v.times(root.squared());
+    if square.is(u) {
+        Some(root)
+    } else if square.is(ZERO.minus(u)) {
+        Some(root.times(SQRT_MINUS_ONE))
+    } else {
+        None
+    }
+}

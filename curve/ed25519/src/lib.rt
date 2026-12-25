@@ -1,0 +1,98 @@
+//! Signatures of Ed25519, RFC 8032, section 5.1.
+//!
+//! Ported from safdafang/rattle-crypto, commit c3fed3c169c9b2f185ebbb58f5051003135e67b4, files `ed25519/src/lib.rt`,
+//! `ed25519/src/scalar.rt` and `x25519/src/fe.rt`, Apache-2.0.
+//!
+//! What differs, and why:
+//! - The messages are hashed as one slice by the SHA-512 of this repository, which is proved.
+//! - Contracts say what each call computes. The original has them for the field only.
+//! - Only the strict check is kept, since it is the one of vodozemac.
+//! - A scalar is reduced and multiplied by doubling and adding modulo the order, not in a long product and a long division.
+//! - Every carry is kept before an element is written as bytes. The original drops one that is possible for limbs which its
+//!   own bounds allow, though no such limbs were seen.
+//! - Nothing is wiped. No contract can say that a compiler keeps such a write.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod field;
+mod point;
+mod scalar;
+
+use point::{BASEPOINT, Point};
+use scalar::Scalar;
+use sha512::sha512;
+
+/// The public key of a secret seed.
+pub fn public_key(seed: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ specs.public_key seed.now }
+{
+    let (secret, _) = expanded(seed);
+    BASEPOINT.times(&secret).encoded()
+}
+
+pub fn sign(seed: &[u8; 32], message: &[u8]) -> [u8; 64]
+    ensures { result ≡ specs.sign seed.now message.now }
+{
+    let (secret, prefix) = expanded(seed);
+    let public = BASEPOINT.times(&secret).encoded();
+    let nonce = Scalar::reduced(&hashed(&prefix, &[], message));
+    let commitment = BASEPOINT.times(&nonce.to_bytes()).encoded();
+    let challenge = Scalar::reduced(&hashed(&commitment, &public, message));
+    joined(&commitment, &challenge.times(&secret).plus(nonce).to_bytes())
+}
+
+/// Whether the signature is the key's. Keys and commitments of small order are refused, and so is a second spelling of a
+/// point or of a scalar.
+pub fn verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool
+    ensures { result ≡ specs.verify public.now message.now signature.now }
+{
+    let (commitment, response) = halves(signature);
+    if Scalar::reduced(&response).to_bytes() != response {
+        return false;
+    }
+    let (Some(key), Some(point)) = (Point::decoded(public), Point::decoded(&commitment)) else { return false };
+    if key.is_of_small_order() || point.is_of_small_order() {
+        return false;
+    }
+    let challenge = Scalar::reduced(&hashed(&commitment, public, message)).to_bytes();
+    BASEPOINT.times(&response).encoded() == point.plus(&key.times(&challenge)).encoded()
+}
+
+/// The secret scalar, and the prefix of what the nonce is hashed from.
+fn expanded(seed: &[u8; 32]) -> ([u8; 32], [u8; 32])
+    ensures secret { result.0 ≡ specs.secret_scalar seed.now }
+    ensures prefix { result.1 ≡ drop 32 (specs.sha512 seed.now) }
+{
+    let (mut secret, prefix) = halves(&sha512(seed));
+    secret[0] &= 248;
+    secret[31] = secret[31] & 63 | 64;
+    (secret, prefix)
+}
+
+fn hashed(first: &[u8], second: &[u8], message: &[u8]) -> [u8; 64]
+    ensures { result ≡ specs.sha512 (first.now ++ second.now ++ message.now) }
+{
+    let mut all = first.to_vec();
+    all.extend_from_slice(second);
+    all.extend_from_slice(message);
+    sha512(&all)
+}
+
+fn halves(bytes: &[u8; 64]) -> ([u8; 32], [u8; 32])
+    ensures { (result.0 ≡ take 32 bytes.now) × (result.1 ≡ drop 32 bytes.now) }
+{
+    let (mut front, mut back) = ([0; 32], [0; 32]);
+    front.copy_from_slice(&bytes[..32]);
+    back.copy_from_slice(&bytes[32..]);
+    (front, back)
+}
+
+fn joined(front: &[u8; 32], back: &[u8; 32]) -> [u8; 64]
+    ensures { result ≡ front.now ++ back.now }
+{
+    let mut bytes = [0; 64];
+    bytes[..32].copy_from_slice(front);
+    bytes[32..].copy_from_slice(back);
+    bytes
+}

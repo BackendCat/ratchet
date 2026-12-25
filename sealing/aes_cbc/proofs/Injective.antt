@@ -1,6 +1,6 @@
 -- Two blocks with the same encryption are the same block, since each step of a round can be undone.
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.aes_cbc.crate.proofs.Bytes use Table, byte-small, lookup, vector
+from Rattle.aes_cbc.crate.proofs.Bytes use byte-small, lookup, vector
 from Rattle.aes_cbc.crate.proofs.Unboxed use boxed, unbox
 from Rattle.aes_cbc.crate.proofs.Unmixed use mixed-small, unmixed-vector
 from Rattle.aes_cbc.specs.Aes128 use after_rounds
@@ -13,7 +13,8 @@ from Rattle.aes_cbc.specs.Lemmas.Twice use encrypted-length
 from Rattle.aes_cbc.specs.Rounds use AreStandardKeys
 from Rattle.aes_cbc.specs.State use block_of, byte_at
 from Rattle.fips197_aes.specs.Aes use
-    add_round_key, byte, cipher, cipher_expanded, expanded, final_round, mix_byte, mix_columns, round, round_key, rounds, sbox, shift_rows, sub_bytes
+    add_round_key, byte, cipher, expanded, final_round, mix_byte, mix_columns, round, round_key, rounds, sbox,
+    shift_rows, sub_bytes
 from native.Bits use bit_xor-lt-two-pow, bit_xor_cancel_right
 from native.List use
     drop, drop_left, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, get_or-append_right, get_or-replicate, length, length-append, lengths, replicate, take, take-append-drop,

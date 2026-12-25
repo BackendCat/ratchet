@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.secret_storage.specs.Digits use AreBelow, digits, number
-from native.List use get_elem?, length, length-append, replicate
+from native.List use length, length-append, replicate
 from native.Nat use
     add-mul, add-mul-div_right, add-mul-mod_self_right, div-add-mod', div-eq_of_lt, div-lt_iff_lt-mul, mod-add-div',
     mod-add-mod, mod-eq_of_lt, mod-lt, mod-mul-mod, mul-le-mul, mul-le-mul_right, mul_assoc, mul_comm,

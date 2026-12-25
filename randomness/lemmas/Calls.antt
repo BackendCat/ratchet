@@ -4,8 +4,8 @@ from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.randomness.specs use AreDrawn
 from Rattle.std.specs.System.Io use Exchange
 from native.List use length, length-append
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 -- There are as many new calls as keys, so no call gave two of them.
 pub one-call-each : (keys : List (List ℕ)) (before after : List Exchange) → AreDrawn keys before after

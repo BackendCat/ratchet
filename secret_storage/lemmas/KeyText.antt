@@ -1,17 +1,14 @@
 -- A key has one text of 48 symbols, and a text has at most one key.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Text.Char use is_ascii_whitespace
 from Rattle.secret_storage.specs.Digits use AreBelow, digits, number
 from Rattle.secret_storage.specs.KeyText use SaysKey, framed, grouped, key_text, parity, symbol, symbols, without_spaces
-from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-length, digits-number, digits-of, number-small
+from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-number, digits-of, number-small
 from native.Bits use bit_xor-lt-two-pow, bit_xor_assoc, bit_xor_comm
-from native.Bool use eqb, ltb
 from native.List use drop, get_elem?, length, length-append, lengths, set, take, take_left
-from native.Nat use mod-eq_of_lt
-from std.Bool use Bool, cond, false, true
+from std.Bool use cond, false, true
 from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
 from std.Option use some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 

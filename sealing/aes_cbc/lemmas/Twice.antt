@@ -1,10 +1,9 @@
 -- Counter mode undoes itself: under the same key and the same first counter, the encryption of an encryption is the text.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
 from Rattle.aes_cbc.specs.Counter use counter_block, ctr, xor
 from Rattle.aes_cbc.specs.Lemmas.Chained use xor-cancels
 from Rattle.aes_cbc.specs.Lemmas.Masked use IsStream, masked-by-stream
-from Rattle.aes_cbc.specs.State use part
 from Rattle.core.specs.Numbers.Bits use of_big_endian
 from Rattle.fips197_aes.specs.Aes use cipher, cipher_expanded
 from native.List use drop, drop-drop, drop_left, length, length-append, length-zip_with, take, take_left

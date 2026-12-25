@@ -1,7 +1,7 @@
 -- The loops over places and digits.
 from RattleGenerated.Prelude use ThisTarget
 mod Digits ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_take, drop_next
 from Rattle.secret_storage.crate.needs use
     digits-converted-loop-digit-init-goal, digits-converted-loop-digit-preserved-goal, digits-push-loop-place-preserved-goal,
@@ -11,7 +11,7 @@ from Rattle.secret_storage.specs.Lemmas.Digits use digits-zero, next-digits, pus
 from native.List use drop, drop-set_of_lt, elements, get_elem?, length, lengths, set, take, take-set_of_le, take-take
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 one-place : (from to digit : ℕ) (old now : List ℕ) (i carry value sum : ℕ)
     → get_elem? now i ≡ some value

@@ -1,10 +1,10 @@
 -- The loops over symbols, and what is read.
 from RattleGenerated.Prelude use ThisTarget
 mod KeyText ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.crate.declarations use slice-RefSlice-Value
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, drop_next, take_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.core.specs.Text.Char use is_ascii_whitespace
 from Rattle.core.specs.Text.Utf8 use encode
@@ -15,17 +15,17 @@ from Rattle.secret_storage.crate.needs use
     key_text-symbols-returns-goal, key_text-symbols-symbol-symbols-requires-goal, key_text-to_text-loop-i-init-goal,
     key_text-to_text-loop-i-preserved-goal, key_text-values-loop-symbol-preserved-goal,
     key_text-without_spaces-loop-byte-preserved-goal, key_text-without_spaces-returns-goal
-from Rattle.secret_storage.specs use AreBelow, digits, framed, grouped, number, parity, symbol, symbols, without_spaces
-from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-length
+from Rattle.secret_storage.specs use digits, framed, grouped, number, parity, symbol, symbols, without_spaces
+from Rattle.secret_storage.specs.Lemmas.Digits use digits-below
 from Rattle.secret_storage.specs.Lemmas.KeyText use
     IsGap, after-gap, framed-again, kept, key-inside, next-value, no-gap, not-yet, parity-next, replaced, skipped, symbols-plain
-from RattleGenerated.Prelude use Some, false, true
+from RattleGenerated.Prelude use Some, true
 from RattleLanguage.Target use address_space
-from native.List use drop, drop_of_length-le, elements, get_elem?, length, lengths, set, take, take_of_length-le
+from native.List use drop, drop_of_length-le, get_elem?, length, lengths, set, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
 
 pub key_text-to_text-loop-i-init {𝓁} : key_text-to_text-loop-i-init-goal {𝓁}
 unfolding grouped

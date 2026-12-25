@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.secret_storage.crate.given use
     digits-converted-given, digits-push-given, key_text-parity-given, key_text-symbols-given, key_text-to_text-given,
     key_text-values-given, key_text-without_spaces-given
 from Rattle.secret_storage.specs use AreBelow, digits, grouped, number, parity, symbol, without_spaces
 from Rattle.secret_storage.specs.Lemmas.Digits use pushed
-from native.List use drop, length, take
+from native.List use drop, take
 from std.List use List, map, ◌++◌
 from std.Path use ◌≡◌
 

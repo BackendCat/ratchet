@@ -23,10 +23,10 @@ from Rattle.secret_storage.types use storage-Sealed as Sealed, storage-SecretKey
 from Rattle.secret_storage.types.storage-KeyError use OtherKey
 from Rattle.secret_storage.types.storage-OpenError use Code
 from native.List use drop, length, replicate, take
-from RattleGenerated.Prelude use None, Ok, Option, Some, false, true
+from RattleGenerated.Prelude use None, Ok, Option, Some, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
 same-some : {A : Type 0} {it : Option A} (left right : A) → it ≡ Some left → it ≡ Some right → left ≡ right
 same-some left right first second = cc only (first, second)

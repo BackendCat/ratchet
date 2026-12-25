@@ -1,0 +1,45 @@
+//! Cipher block chaining, SP 800-38A, section 6.2, encryption, with the padding of RFC 5652, section 6.3.
+//!
+//! Each block waits for the one before it, so the four lanes of the cipher all work on the same block.
+
+use super::cipher::encrypt_four;
+use super::keys::round_keys_256;
+use super::state::State;
+
+pub fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plain: &[u8]) -> Vec<u8>
+    ensures {
+        result ≡ specs.chaining.cbc key.now iv.now (plain.now ++ specs.chaining.padding (length plain.now))
+    }
+{
+    let keys = round_keys_256(key);
+    let mut previous = *iv;
+    let mut text = Vec::with_capacity(plain.len() / 16 * 16 + 16);
+    let mut rest = plain;
+    while let Some((block, after)) = rest.split_first_chunk::<16>() {
+        previous = next_block(&keys, block, &previous);
+        text.extend_from_slice(&previous);
+        rest = after;
+    }
+
+    let mut last = [16 - rest.len() as u8; 16];
+    last[..rest.len()].copy_from_slice(rest);
+    text.extend_from_slice(&next_block(&keys, &last, &previous));
+    text
+}
+
+fn next_block(keys: &[State; 15], block: &[u8; 16], previous: &[u8; 16]) -> [u8; 16]
+    ensures {
+        (schedule : List ℕ) → specs.rounds.AreRoundKeys schedule keys.now
+            → result ≡ specs.aes128.after_rounds 14 schedule (specs.counter.xor block.now previous.now)
+    }
+{
+    let mut blocks = [0; 64];
+    for i in 0..16 {
+        blocks[i] = block[i] ^ previous[i];
+    }
+    let encrypted = encrypt_four(keys, &blocks);
+
+    let mut first = [0; 16];
+    first.copy_from_slice(&encrypted[..16]);
+    first
+}

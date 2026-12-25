@@ -1,0 +1,11 @@
+Refused: right after `outbound known.args.self.now.identity_secret known.in-Ok.field-0`
+--- a/src/account.rt
++++ b/src/account.rt
+@@ -212,6 +212,7 @@
+         }
+     {
+         let (Ok(base), Ok(ratchet)) = (random_key(), random_key()) else { return Err(SessionError::NoRandomness) };
++        let ratchet = base;
+         self.begin_session_with_secrets(their_identity, their_one_time, &base, &ratchet)
+     }
+ 

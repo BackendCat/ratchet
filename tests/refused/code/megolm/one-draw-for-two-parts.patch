@@ -1,0 +1,13 @@
+Refused: has no field `random_key-5`
+--- a/src/sent.rt
++++ b/src/sent.rt
+@@ -22,7 +22,8 @@
+         ensures io { (session : _) → result ≡ Ok session → specs.AreDrawn (specs.secrets session) io.old io.new }
+         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+     {
+-        let parts = [random_key()?, random_key()?, random_key()?, random_key()?];
++        let (first, second, third) = (random_key()?, random_key()?, random_key()?);
++        let parts = [first, second, third, third];
+         Ok(GroupSession::from_secrets(parts, random_key()?))
+     }
+ 

@@ -1,0 +1,13 @@
+Refused: `account-impl-Account-new
+--- a/src/account.rt
++++ b/src/account.rt
+@@ -59,7 +59,8 @@
+         }
+         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+     {
+-        Ok(Account::from_secrets(random_key()?, random_key()?))
++        let secret = random_key()?;
++        Ok(Account::from_secrets(secret, secret))
+     }
+ 
+     /// For tests: an account out of secrets that the caller chose.

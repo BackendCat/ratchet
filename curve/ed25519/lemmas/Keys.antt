@@ -1,0 +1,11 @@
+-- The size of a public key.
+
+from Prim.Native.Nat use ℕ
+from Rattle.ed25519.specs.Rfc8032 use basepoint, encode, multiply, public_key, secret_scalar
+from native.List use length
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+pub public_key-length : (seed : List ℕ) → length (public_key seed) ≡ 32
+unfolding public_key encode
+public_key-length seed = refl

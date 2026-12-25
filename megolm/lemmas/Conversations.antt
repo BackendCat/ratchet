@@ -1,25 +1,25 @@
 -- What the contracts of both sides give together.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ed25519.specs use Accepts, public_key, sign
+from Rattle.ed25519.specs.Lemmas.Keys use public_key-length
 from Rattle.keys.specs use AreBytes
-from Rattle.megolm.specs.Format use signed
+from Rattle.megolm.specs.Format use shared, signed
 from Rattle.megolm.specs.Lemmas.Ratchet use steps-add, steps-index
-from Rattle.megolm.specs.Ratchet use steps
-from Rattle.megolm.specs.Sessions use Reads, advanced, message
+from Rattle.megolm.specs.Ratchet use step, steps
+from Rattle.megolm.specs.Sessions use IsSent, IsSessionKey, IsWholeSender, Reads, advanced, message, session, session_key
 from Rattle.megolm.types use
     received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, sent-GroupSession as GroupSession
+from RattleGenerated.Prelude use Some
 from native.List use length
 from std.List use List, ◌++◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- The signature of this message is one that its reader accepts. That Ed25519 always gives such a signature is a fact about the
--- curve, which is not proved here.
-abbrev pub IsSigned : (sender : GroupSession) (plain : List ℕ) → Type 0
-IsSigned sender plain =
-    let all = signed sender.ratchet plain in
-    let signature = sign sender.signing_seed all in
-    (length signature ≡ 64) × Accepts (public_key sender.signing_seed) all signature
+-- What this seed signs is accepted by the strict check. That Ed25519 always gives such a signature is a fact about the curve,
+-- which is not proved here. It takes that the hash that a signature begins with is not a multiple of the group's order: then the
+-- strict check refuses the signature.
+abbrev pub IsSigned : (seed all : List ℕ) → Type 0
+IsSigned seed all = (length (sign seed all) ≡ 64) × Accepts (public_key seed) all (sign seed all)
 
 -- Whoever has the sender's ratchet from some message on reads each later one, whatever came in between.
 pub reads-message : (reader : InboundGroupSession) (sender : GroupSession) (count : ℕ) (plain : List ℕ)
@@ -27,7 +27,7 @@ pub reads-message : (reader : InboundGroupSession) (sender : GroupSession) (coun
     → reader.signing_key ≡ public_key sender.signing_seed
     → sender.ratchet.index < 2 ^ 32
     → AreBytes plain
-    → IsSigned sender plain
+    → IsSigned sender.signing_seed (signed sender.ratchet plain)
     → Reads reader (message sender plain) (record { plain = plain; index = sender.ratchet.index })
 reads-message reader sender count plain ratchet key low bytes (size, accepted) =
     let all = signed sender.ratchet plain in
@@ -62,3 +62,35 @@ later-reads reader index bytes it inside =
         let same = sym (all after) in
         ( omega only (after, place), low, plain, signature, size, written ∙ ap (λ l. l ++ signature) same
         , subst (λ m. Accepts reader.signing_key m signature) same accepted ) )
+
+-- ---- A whole room
+
+-- Any number of messages, the texts of which do not matter.
+pub data Writes : GroupSession → GroupSession → ℕ → Type 0 where
+  none_yet : (session : GroupSession) → Writes session session 0
+  one_more : (old session now : GroupSession) (count : ℕ) (plain bytes : List ℕ) → Writes old session count
+      → IsSent session plain (Some bytes) now → Writes old now (suc count)
+
+written-so-far : (old now : GroupSession) (count : ℕ) → Writes old now count
+    → (now.ratchet ≡ steps old.ratchet count) × (now.signing_seed ≡ old.signing_seed)
+unfolding steps
+written-so-far _ _ _ (none_yet session) = (refl, refl)
+written-so-far _ _ _ (one_more old session now count plain bytes writes (_, _, is)) =
+    let (ratchet, seed) = written-so-far old session count writes in
+    ( ap (λ (s : GroupSession). s.ratchet) is ∙ ap step ratchet
+    , ap (λ (s : GroupSession). s.signing_seed) is ∙ seed )
+
+-- Whoever got the sender's key at some time has a session, and it reads each message that the sender writes from then on.
+pub member-reads : (then_ now after_it : GroupSession) (count : ℕ) (plain bytes : List ℕ)
+    → IsWholeSender then_ → IsSigned then_.signing_seed (shared 2 then_.ratchet (public_key then_.signing_seed))
+    → Writes then_ now count → IsSent now plain (Some bytes) after_it → AreBytes plain
+    → IsSigned now.signing_seed (signed now.ratchet plain)
+    → (let reader = session then_.ratchet (public_key then_.signing_seed) in
+        IsSessionKey (session_key then_) reader
+        × Reads reader bytes (record { plain = plain; index = now.ratchet.index }))
+member-reads then_ now after_it count plain bytes (parts, sizes, low, _) (size, accepted) writes (low_now, is, _) are_bytes signs =
+    let reader = session then_.ratchet (public_key then_.signing_seed) in
+    let (ratchet, seed) = written-so-far then_ now count writes in
+    ( ((parts, sizes, low, public_key-length then_.signing_seed), _, size, refl, accepted)
+    , subst (λ b. Reads reader b (record { plain = plain; index = now.ratchet.index })) (sym is)
+        (reads-message reader now count plain ratchet (sym (ap public_key seed)) (omega only low_now) are_bytes signs) )

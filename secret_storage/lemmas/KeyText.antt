@@ -1,20 +1,26 @@
 -- A key has one text of 48 symbols, and a text has at most one key.
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.core.specs.Lemmas.Text.Characters use characters_back
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii, took_first
+from Rattle.core.specs.Text.Char use is_whitespace
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsFirst, IsUtf8, encode, encode_all
 from Rattle.secret_storage.specs.Digits use AreBelow, digits, number
-from Rattle.secret_storage.specs.KeyText use SaysKey, framed, grouped, key_text, parity, symbol, symbols, without_spaces
+from Rattle.secret_storage.specs.KeyText use
+    SaysKey, framed, grouped, key_text, parity, symbol, symbols, visible, without_spaces
 from Rattle.secret_storage.specs.Lemmas.Digits use digits-below, digits-number, digits-of, number-small
 from native.Bits use bit_xor-lt-two-pow, bit_xor_assoc, bit_xor_comm
 from native.List use drop, get_elem?, length, length-append, lengths, set, take, take_left
 from std.Bool use cond, false, true
 from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl
 from std.Option use some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Symbols
 
-pub symbol-plain : (value : ℕ) → value < 58 → (symbol value < 128) × (is_ascii_whitespace (symbol value) ≡ false)
+pub symbol-plain : (value : ℕ) → value < 58 → (symbol value < 128) × (is_whitespace (symbol value) ≡ false)
 symbol-plain value small = grind
 
 pub symbol-one : (left right : ℕ) → left < 58 → right < 58 → symbol left ≡ symbol right → left ≡ right
@@ -164,48 +170,101 @@ no-gap (a ∷ b ∷ c ∷ d ∷ e ∷ rest) item none =
     ap (λ l. a ∷ b ∷ c ∷ d ∷ 32 ∷ l) (no-gap (e ∷ rest) item (λ gap. none (grind, grind only gap.1)))
 
 abbrev AreNoSpaces : (items : List ℕ) → Type 0
-AreNoSpaces items = (i item : ℕ) → get_elem? items i ≡ some item → is_ascii_whitespace item ≡ false
+AreNoSpaces items = (i item : ℕ) → get_elem? items i ≡ some item → is_whitespace item ≡ false
 
-pub kept : (item : ℕ) (rest : List ℕ) → is_ascii_whitespace item ≡ false → without_spaces (item ∷ rest) ≡ item ∷ without_spaces rest
-unfolding without_spaces
-kept item rest none = ap (λ is. cond is (without_spaces rest) (item ∷ without_spaces rest)) none
+pub next-character : (text : List ℕ) (character : ℕ) (rest : List ℕ) → IsFirst text character rest → IsUtf8 text
+    → characters_of text ≡ character ∷ characters_of rest
+next-character text character rest first (all, scalars, is) =
+    let (later, scalars_later, rest_is, all_is) = took_first all character rest scalars (first.0, sym is ∙ first.1) in
+    ap characters_of is ∙ characters_back all scalars ∙ all_is
+    ∙ ap (λ l. character ∷ l) (sym (ap characters_of rest_is ∙ characters_back later scalars_later))
 
-pub skipped : (item : ℕ) (rest : List ℕ) → is_ascii_whitespace item ≡ true → without_spaces (item ∷ rest) ≡ without_spaces rest
-unfolding without_spaces
-skipped item rest is_space = ap (λ is. cond is (without_spaces rest) (item ∷ without_spaces rest)) is_space
+visible-kept : (character : ℕ) (rest : List ℕ) → is_whitespace character ≡ false
+    → visible (character ∷ rest) ≡ character ∷ visible rest
+unfolding visible
+visible-kept character rest none = ap (λ is. cond is (visible rest) (character ∷ visible rest)) none
 
-ungrouped : (items : List ℕ) → AreNoSpaces items → without_spaces (grouped items) ≡ items
-unfolding grouped without_spaces
+visible-skipped : (character : ℕ) (rest : List ℕ) → is_whitespace character ≡ true → visible (character ∷ rest) ≡ visible rest
+unfolding visible
+visible-skipped character rest is_space = ap (λ is. cond is (visible rest) (character ∷ visible rest)) is_space
+
+pub kept : (text : List ℕ) (character : ℕ) (rest : List ℕ) → IsFirst text character rest → IsUtf8 text
+    → is_whitespace character ≡ false → without_spaces text ≡ encode character ++ without_spaces rest
+kept text character rest first whole none =
+    ap (λ l. encode_all (visible l)) (next-character text character rest first whole)
+    ∙ ap encode_all (visible-kept character (characters_of rest) none)
+
+pub skipped : (text : List ℕ) (character : ℕ) (rest : List ℕ) → IsFirst text character rest → IsUtf8 text
+    → is_whitespace character ≡ true → without_spaces text ≡ without_spaces rest
+skipped text character rest first whole is_space =
+    ap (λ l. encode_all (visible l)) (next-character text character rest first whole)
+    ∙ ap encode_all (visible-skipped character (characters_of rest) is_space)
+
+ungrouped : (items : List ℕ) → AreNoSpaces items → visible (grouped items) ≡ items
+unfolding grouped visible
 ungrouped [] none = refl
-ungrouped (a ∷ []) none = kept a [] (none 0 a refl)
-ungrouped (a ∷ b ∷ []) none = kept a [ b ] (none 0 a refl) ∙ ap (λ l. a ∷ l) (kept b [] (none 1 b refl))
+ungrouped (a ∷ []) none = visible-kept a [] (none 0 a refl)
+ungrouped (a ∷ b ∷ []) none = visible-kept a [ b ] (none 0 a refl) ∙ ap (λ l. a ∷ l) (visible-kept b [] (none 1 b refl))
 ungrouped (a ∷ b ∷ c ∷ []) none =
-    kept a [ b, c ] (none 0 a refl)
-    ∙ ap (λ l. a ∷ l) (kept b [ c ] (none 1 b refl) ∙ ap (λ l. b ∷ l) (kept c [] (none 2 c refl)))
+    visible-kept a [ b, c ] (none 0 a refl)
+    ∙ ap (λ l. a ∷ l) (visible-kept b [ c ] (none 1 b refl) ∙ ap (λ l. b ∷ l) (visible-kept c [] (none 2 c refl)))
 ungrouped (a ∷ b ∷ c ∷ d ∷ []) none =
-    kept a [ b, c, d ] (none 0 a refl)
+    visible-kept a [ b, c, d ] (none 0 a refl)
     ∙ ap (λ l. a ∷ l)
-      (kept b [ c, d ] (none 1 b refl)
-        ∙ ap (λ l. b ∷ l) (kept c [ d ] (none 2 c refl) ∙ ap (λ l. c ∷ l) (kept d [] (none 3 d refl))))
+      (visible-kept b [ c, d ] (none 1 b refl)
+        ∙ ap (λ l. b ∷ l) (visible-kept c [ d ] (none 2 c refl) ∙ ap (λ l. c ∷ l) (visible-kept d [] (none 3 d refl))))
 ungrouped (a ∷ b ∷ c ∷ d ∷ e ∷ rest) none =
     let behind = 32 ∷ grouped (e ∷ rest) in
-    kept a (b ∷ c ∷ d ∷ behind) (none 0 a refl)
+    visible-kept a (b ∷ c ∷ d ∷ behind) (none 0 a refl)
     ∙ ap (λ l. a ∷ l)
-      (kept b (c ∷ d ∷ behind) (none 1 b refl)
+      (visible-kept b (c ∷ d ∷ behind) (none 1 b refl)
         ∙ ap (λ l. b ∷ l)
-          (kept c (d ∷ behind) (none 2 c refl)
+          (visible-kept c (d ∷ behind) (none 2 c refl)
             ∙ ap (λ l. c ∷ l)
-              (kept d behind (none 3 d refl)
+              (visible-kept d behind (none 3 d refl)
                 ∙ ap (λ l. d ∷ l) (ungrouped (e ∷ rest) (λ i. none (suc (suc (suc (suc i)))))))))
 
 mapped-no-spaces : (values : List ℕ) → AreBelow 58 values → AreNoSpaces (map symbol values)
 mapped-no-spaces [] small i item is = absurd (cc is)
 mapped-no-spaces (value ∷ rest) small zero item is =
     let same : symbol value ≡ item = cc is in
-    ap is_ascii_whitespace (sym same) ∙ (symbol-plain value (small 0 value refl)).1
+    ap is_whitespace (sym same) ∙ (symbol-plain value (small 0 value refl)).1
 mapped-no-spaces (value ∷ rest) small (suc i) item is = mapped-no-spaces rest (λ i. small (suc i)) i item is
+
+abbrev ArePlain : (items : List ℕ) → Type 0
+ArePlain items = (i item : ℕ) → get_elem? items i ≡ some item → item < 128
+
+-- Plain characters are the bytes of their text.
+plain-text : (items : List ℕ) → ArePlain items → AreScalars items × (encode_all items ≡ items)
+plain-text [] plain = (tt, refl)
+plain-text (item ∷ rest) plain =
+    let small = plain 0 item refl in
+    let (scalars, same) = plain-text rest (λ i. plain (suc i)) in
+    ((inl (omega only small), scalars), ap₂ (λ l r. l ++ r) (encode_ascii small) same)
+
+grouped-plain : (items : List ℕ) → ArePlain items → ArePlain (grouped items)
+unfolding grouped
+grouped-plain [] plain i item is = plain i item is
+grouped-plain (a ∷ []) plain i item is = plain i item is
+grouped-plain (a ∷ b ∷ []) plain i item is = plain i item is
+grouped-plain (a ∷ b ∷ c ∷ []) plain i item is = plain i item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ []) plain i item is = plain i item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain zero item is = plain 0 item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain (suc zero) item is = plain 1 item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain (suc (suc zero)) item is = plain 2 item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain (suc (suc (suc zero))) item is = plain 3 item is
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain (suc (suc (suc (suc zero)))) item is =
+    let same : 32 ≡ item = cc is in omega only same
+grouped-plain (a ∷ b ∷ c ∷ d ∷ e ∷ rest) plain (suc (suc (suc (suc (suc i))))) item is =
+    grouped-plain (e ∷ rest) (λ i. plain (suc (suc (suc (suc i))))) i item is
 
 -- The text that is written for a key says this key.
 pub own-text : (key : List ℕ) → SaysKey (key_text key) key
 own-text key =
-    let n = number 256 (framed key) in ungrouped (symbols key) (mapped-no-spaces (digits 58 48 n) (digits-below 58 48 n omega))
+    let n = number 256 (framed key) in
+    let (scalars, same) = plain-text (key_text key) (grouped-plain (symbols key) (symbols-plain key)) in
+    let read : characters_of (key_text key) ≡ key_text key =
+      ap characters_of (sym same) ∙ characters_back (key_text key) scalars in
+    ap (λ l. encode_all (visible l)) read
+    ∙ ap encode_all (ungrouped (symbols key) (mapped-no-spaces (digits 58 48 n) (digits-below 58 48 n omega)))
+    ∙ (plain-text (symbols key) (symbols-plain key)).1

@@ -2,7 +2,9 @@
 -- https://spec.matrix.org/v1.20/client-server-api/#key-representation.
 
 from Prim.Native.Nat use bit_xor, ℕ, ◌+◌
-from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.core.specs.Text.Char use is_whitespace
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Text.Utf8 use encode_all
 from Rattle.secret_storage.specs.Digits use digits, number
 from native.Bool use ltb
 from std.Bool use cond
@@ -43,10 +45,14 @@ grouped (a ∷ b ∷ c ∷ d ∷ e ∷ rest) = a ∷ b ∷ c ∷ d ∷ 32 ∷ gr
 abbrev pub key_text : (key : List ℕ) → List ℕ
 key_text key = grouped (symbols key)
 
-unfoldable pub without_spaces : (text : List ℕ) → List ℕ
-without_spaces [] = []
-without_spaces (byte ∷ rest) = cond (is_ascii_whitespace byte) (without_spaces rest) (byte ∷ without_spaces rest)
+-- The characters that are no white space, as Unicode defines that.
+unfoldable pub visible : (characters : List ℕ) → List ℕ
+visible [] = []
+visible (character ∷ rest) = cond (is_whitespace character) (visible rest) (character ∷ visible rest)
 
--- Whether a text says a key, with spaces anywhere.
+abbrev pub without_spaces : (text : List ℕ) → List ℕ
+without_spaces text = encode_all (visible (characters_of text))
+
+-- Whether a text says a key, with white space anywhere.
 abbrev pub SaysKey : (text key : List ℕ) → Type 0
 SaysKey text key = without_spaces text ≡ symbols key

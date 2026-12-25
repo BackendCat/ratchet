@@ -28,12 +28,12 @@ pub(crate) fn from_text(text: &str) -> Option<[u8; 32]>
         (key : List ℕ) → length key ≡ 32 → specs.AreBelow 256 key → specs.SaysKey text.now key → result ≡ Some key
     }
 {
-    let written = without_spaces(text.as_bytes());
-    let framed = converted::<35>(&values(&written), 58, 256);
+    let written = without_spaces(text);
+    let framed = converted::<35>(&values(written.as_bytes()), 58, 256);
     let mut key = [0; 32];
     key.copy_from_slice(&framed[2..34]);
     // This also checks the length, the two bytes in front and the parity.
-    if symbols(&key)[..] == written[..] { Some(key) } else { None }
+    if symbols(&key)[..] == written.as_bytes()[..] { Some(key) } else { None }
 }
 
 fn symbols(key: &[u8; 32]) -> [u8; 48]
@@ -74,13 +74,13 @@ fn parity(bytes: &[u8]) -> u8
     parity
 }
 
-fn without_spaces(text: &[u8]) -> Vec<u8>
+fn without_spaces(text: &str) -> String
     ensures { result ≡ specs.without_spaces text.now }
 {
-    let mut symbols = Vec::new();
-    for &byte in text {
-        if !byte.is_ascii_whitespace() {
-            symbols.push(byte);
+    let mut symbols = String::new();
+    for character in text.chars() {
+        if !character.is_whitespace() {
+            symbols.push(character);
         }
     }
     symbols

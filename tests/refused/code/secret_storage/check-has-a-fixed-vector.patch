@@ -1,0 +1,12 @@
+Refused: storage-impl-StorageKey-check
+--- a/src/storage.rt
++++ b/src/storage.rt
+@@ -115,7 +115,7 @@
+         }
+         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
+     {
+-        let zeros = self.seal("", &[0; 32])?;
++        let zeros = self.seal_with_iv("", &[0; 32], [0; 16]);
+         Ok(KeyCheck { iv: zeros.iv, mac: zeros.mac })
+     }
+ 

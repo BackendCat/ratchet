@@ -1,0 +1,12 @@
+Refused: key_text-without_spaces
+--- a/src/key_text.rt
++++ b/src/key_text.rt
+@@ -79,7 +79,7 @@
+ {
+     let mut symbols = String::new();
+     for character in text.chars() {
+-        if !character.is_whitespace() {
++        if !character.is_ascii_whitespace() {
+             symbols.push(character);
+         }
+     }

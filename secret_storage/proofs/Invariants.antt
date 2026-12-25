@@ -4,6 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.secret_storage.crate.given use
     digits-converted-given, digits-push-given, key_text-parity-given, key_text-symbols-given, key_text-to_text-given,
     key_text-values-given, key_text-without_spaces-given
+from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.secret_storage.specs use AreBelow, digits, grouped, number, parity, symbol, without_spaces
 from Rattle.secret_storage.specs.Lemmas.Digits use pushed
 from native.List use drop, take
@@ -47,7 +48,9 @@ key_text-parity = record {
 
 abbrev pub key_text-without_spaces {𝓁} : key_text-without_spaces-given {𝓁, _}
 key_text-without_spaces = record {
-  loop-byte = λ now. now.symbols ++ without_spaces now.byte-iterator ≡ without_spaces now.args.text.now;
+  loop-character = λ now.
+      IsUtf8 now.character-iterator
+      × (now.symbols ++ without_spaces now.character-iterator ≡ without_spaces now.args.text.now);
 }
 
 abbrev pub key_text-values {𝓁} : key_text-values-given {𝓁, _}

@@ -6,16 +6,16 @@ from Rattle.core.crate.declarations use slice-RefSlice-Value
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.core.specs.Lemmas.Auto use with_lists
-from Rattle.core.specs.Text.Char use is_ascii_whitespace
-from Rattle.core.specs.Text.Utf8 use encode
-from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii
+from Rattle.core.specs.Text.Utf8 use IsFirst, Takes, encode
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii, utf8_after
 from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Traits.Iterator use Lifted
 from Rattle.secret_storage.crate.needs use
     key_text-from_text-returns-clause-complete-goal, key_text-parity-loop-byte-preserved-goal, key_text-symbols-loop-i-preserved-goal,
     key_text-symbols-returns-goal, key_text-symbols-symbol-symbols-requires-goal, key_text-to_text-loop-i-init-goal,
     key_text-to_text-loop-i-preserved-goal, key_text-values-loop-symbol-preserved-goal,
-    key_text-without_spaces-loop-byte-preserved-goal, key_text-without_spaces-returns-goal
-from Rattle.secret_storage.specs use digits, framed, grouped, number, parity, symbol, symbols, without_spaces
+    key_text-without_spaces-loop-character-preserved-goal, key_text-without_spaces-returns-goal
+from Rattle.secret_storage.specs use digits, framed, grouped, number, parity, symbol, symbols, visible, without_spaces
 from Rattle.secret_storage.specs.Lemmas.Digits use digits-below
 from Rattle.secret_storage.specs.Lemmas.KeyText use
     IsGap, after-gap, framed-again, kept, key-inside, next-value, no-gap, not-yet, parity-next, replaced, skipped, symbols-plain
@@ -25,7 +25,7 @@ from native.List use drop, drop_of_length-le, get_elem?, length, lengths, set, t
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
-from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
 pub key_text-to_text-loop-i-init {𝓁} : key_text-to_text-loop-i-init-goal {𝓁}
 unfolding grouped
@@ -68,12 +68,12 @@ key_text-from_text-returns-clause-complete known key whole small says =
     let places = digits 58 48 (number 256 (framed key)) in
     let written = known.without_spaces-written.result in
     let is_written : written ≡ symbols key =
-      known.without_spaces-written.ensures.value ∙ ap without_spaces known.as_bytes.ensures.same ∙ says in
+      known.without_spaces-written.ensures.value ∙ says in
     let read : known.values.result ≡ places =
-      known.values.ensures.value places (digits-below 58 48 _ omega) (known.deref.ensures.value ∙ is_written) in
+      known.values.ensures.value places (digits-below 58 48 _ omega) (known.as_bytes.ensures.same ∙ is_written) in
     let back : known.converted-framed.result ≡ framed key =
       known.converted-framed.ensures.value
-      ∙ ap (λ l. digits 256 35 (number 58 l)) (known.deref-2.ensures.value ∙ read)
+      ∙ ap (λ l. digits 256 35 (number 58 l)) (known.deref.ensures.value ∙ read)
       ∙ framed-again key whole small in
     let cut : known.index.result.now ≡ take 32 (drop 2 known.converted-framed.result) = grind with_lists in
     let same : known.borrow-copy_from_slice.new ≡ key =
@@ -81,7 +81,7 @@ key_text-from_text-returns-clause-complete known key whole small says =
     let left : known.index-2.result.now ≡ written =
       ap (λ (it : slice-RefSlice-Value ℕ). it.now) known.index-2.ensures.value ∙ known.symbols.ensures.value ∙ ap symbols same ∙ sym is_written in
     let right : known.index-3.result.now ≡ written =
-      ap (λ (it : slice-RefSlice-Value ℕ). it.now) known.index-3.ensures.value ∙ known.deref-3.ensures.value in
+      ap (λ (it : slice-RefSlice-Value ℕ). it.now) known.index-3.ensures.value ∙ known.as_bytes-2.ensures.same in
     let equal : known.eq.result ≡ true =
       known.eq.ensures.value ∙ ap₂ (λ l r. list_eq _ l r) left right ∙ list_eq_itself _ written (λ b. grind) in
     elim known.if-eq.branch [
@@ -136,31 +136,38 @@ key_text-parity-loop-byte-preserved known =
     , append_assoc read [ byte ] known.borrow-next.new ∙ ap (λ l. read ++ l) next ∙ all
     , known.parity.is ∙ ap (λ n. bit_xor n byte) so_far ∙ sym (parity-next read byte) )
 
-pub key_text-without_spaces-loop-byte-preserved {𝓁} : key_text-without_spaces-loop-byte-preserved-goal {𝓁}
-key_text-without_spaces-loop-byte-preserved known =
-    let byte = known.in-Some.field-0.now in
+pub key_text-without_spaces-loop-character-preserved {𝓁} : key_text-without_spaces-loop-character-preserved-goal {𝓁}
+key_text-without_spaces-loop-character-preserved known =
+    let left = known.loop-character.character-iterator in
+    let character = known.in-Some.field-0 in
     let rest = known.borrow-next.new in
-    let done = known.loop-byte.symbols in
-    let next : byte ∷ rest ≡ known.loop-byte.byte-iterator = grind only (known.next.ensures.value, known.in-Some.is) in
-    let so_far : done ++ without_spaces (byte ∷ rest) ≡ without_spaces known.args.text.now =
-      ap (λ l. done ++ without_spaces l) next ∙ known.loop-byte.invariant in
-    elim known.if-not-is_ascii_whitespace.branch [
-      | inl way ↦
-          let plain = sym known.is_ascii_whitespace.ensures.value ∙ way.if-not-is_ascii_whitespace.is in
-          ap (λ l. l ++ without_spaces rest) (way.symbols-is ∙ way.push.ensures.value)
-          ∙ append_assoc done [ byte ] (without_spaces rest)
-          ∙ ap (λ l. done ++ l) (sym (kept byte rest plain))
-          ∙ so_far
-      | inr way ↦
-          let space = sym known.is_ascii_whitespace.ensures.value ∙ way.if-not-is_ascii_whitespace.is in
-          ap (λ l. l ++ without_spaces rest) way.symbols-is ∙ ap (λ l. done ++ l) (sym (skipped byte rest space)) ∙ so_far ]
+    let done = known.loop-character.symbols in
+    let (whole, so_far) = known.loop-character.invariant in
+    let first : IsFirst left character rest =
+      (subst (λ it. Lifted (Takes IsFirst) left it rest) known.in-Some.is known.next.ensures.value).lower in
+    ( utf8_after character rest first whole
+    , elim known.if-not-is_whitespace.branch [
+        | inl way ↦
+            let none = sym known.is_whitespace.ensures.value ∙ way.if-not-is_whitespace.is in
+            ap (λ l. l ++ without_spaces rest) (way.symbols-is ∙ way.push.ensures.value)
+            ∙ append_assoc done (encode character) (without_spaces rest)
+            ∙ ap (λ l. done ++ l) (sym (kept left character rest first whole none))
+            ∙ so_far
+        | inr way ↦
+            let space = sym known.is_whitespace.ensures.value ∙ way.if-not-is_whitespace.is in
+            ap (λ l. l ++ without_spaces rest) way.symbols-is
+            ∙ ap (λ l. done ++ l) (sym (skipped left character rest first whole space))
+            ∙ so_far ] )
 
 pub key_text-without_spaces-returns {𝓁} : key_text-without_spaces-returns-goal {𝓁}
-unfolding without_spaces
+unfolding visible
 key_text-without_spaces-returns known =
-    let none : known.loop-byte.byte-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
-    sym (append-nil known.loop-byte.symbols) ∙ ap (λ l. known.loop-byte.symbols ++ without_spaces l) (sym none)
-    ∙ known.loop-byte.invariant
+    let none : known.loop-character.character-iterator ≡ [] =
+      (subst (λ it. Lifted (Takes IsFirst) known.loop-character.character-iterator it known.borrow-next.new) known.in-None.is
+        known.next.ensures.value).lower.2 in
+    sym (append-nil known.loop-character.symbols)
+    ∙ ap (λ l. known.loop-character.symbols ++ without_spaces l) (sym none)
+    ∙ known.loop-character.invariant.1
 
 pub key_text-values-loop-symbol-preserved {𝓁} : key_text-values-loop-symbol-preserved-goal {𝓁}
 key_text-values-loop-symbol-preserved known all small says =

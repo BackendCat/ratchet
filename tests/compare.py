@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import hashes, padding
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from driver import Driver
+from driver import Driver, Refused
 
 driver = Driver(sys.argv[1])
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(2**32)
@@ -120,6 +120,10 @@ def compare_parts():
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
+# All that Unicode gives the property White_Space.
+WHITE_SPACE = [chr(it) for it in (*range(0x09, 0x0e), 0x20, 0x85, 0xa0, 0x1680, *range(0x2000, 0x200b), 0x2028, 0x2029, 0x202f, 0x205f, 0x3000)]
+
+
 def key_text(key):
     framed = b"\x8b\x01" + key
     parity = 0
@@ -143,10 +147,12 @@ def compare_storage():
         key, name, secret = dice.randbytes(32), f"m.secret.{length}".encode(), dice.randbytes(length)
         text = key_text(key)
         check(driver.call("key_text", key), text, "text of a key")
-        spaced = "".join(symbol + dice.choice(["", "", " ", "\t", "\r\n"]) for symbol in text)
+        spaced = "".join(symbol + dice.choice(["", *WHITE_SPACE]) for symbol in text)
         iv, mac = driver.call("check_key", key).split(" ")
         check(to_text(sealed(key, b"", bytes(32), from_text(iv))[2]), mac, "check of a key")
         check(driver.call("read_key", spaced.encode(), iv.encode(), mac.encode()), text, "key from its text")
+        check_refused(["Text"], "a sign that is no white space", "read_key",
+                      text.replace(" ", dice.choice(["-", "\u200b", "\u180e", "\ufeff", "\x1f", "\0"]), 1).encode())
         check_refused(["OtherKey"], "another key", "read_key", key_text(flipped(key)).encode(), iv.encode(), mac.encode())
 
         # A counter that wraps, too.
@@ -244,6 +250,35 @@ def compare_readers(ours, theirs, sent, start):
                 check(read(reader, message), (index, plain), "read after import or advance")
             else:
                 check_refused(["TooEarly"], "read of what was forgotten", "read", reader, message)
+
+
+def compare_imported():
+    """An imported session takes the place of another one only if it continues that one and starts earlier."""
+    sender = driver.call("new_sender")
+    early = driver.call("new_reader", driver.bytes("session_key", sender))
+    messages = [driver.bytes("write", sender, str(index).encode()) for index in range(5)]
+    late = driver.call("new_reader", driver.bytes("session_key", sender))
+    messages += [driver.bytes("write", sender, str(index).encode()) for index in range(5, 8)]
+
+    def is_better(imported, ours):
+        return (driver.call("continues", imported, ours) == "true"
+                and int(driver.call("first_known", imported)) < int(driver.call("first_known", ours)))
+
+    def readable(reader):
+        def reads(index):
+            try:
+                return read(reader, messages[index]) == (index, str(index).encode())
+            except Refused as error:
+                check(str(error), "TooEarly", "why a message is not read")
+                return False
+        return [index for index in range(8) if reads(index)]
+
+    for ours, start, better, kept in ((early, 5, False, 8), (late, 5, False, 3), (late, 0, True, 8)):
+        imported = driver.call("import", driver.bytes("export", late if start == 5 else early, start))
+        check(driver.call("continues", imported, ours), "true", "sessions of one room")
+        check(is_better(imported, ours), better, "whether the imported session is better")
+        check(len(readable(imported if better else ours)), kept, "messages that can be read after the choice")
+        check(len(readable(imported)), 8 - start, "messages that the imported session reads")
 
 
 def compare_far_indices():
@@ -618,6 +653,7 @@ def compare_unsound_saves():
 compare_parts()
 compare_storage()
 compare_rooms(6)
+compare_imported()
 compare_far_indices()
 compare_conversations(30, 60)
 compare_limits()

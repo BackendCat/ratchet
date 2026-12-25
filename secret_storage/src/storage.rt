@@ -65,7 +65,8 @@ impl StorageKey {
         Ok(StorageKey { bytes: random_key()? })
     }
 
-    /// Reads what a person wrote down. White space counts nowhere. Without a check, one mistyped symbol in 256 gives another key.
+    /// Reads what a person wrote down. White space counts nowhere, and it is what Unicode calls so. Pass `None` for the check if `iv` or
+    /// `mac` is missing in the storage, since both are optional. Then one mistyped symbol in 256 gives another key.
     pub fn from_text(text: &str, check: Option<&KeyCheck>) -> Result<StorageKey, KeyError>
         ensures read { (key : _) → result ≡ Ok key → specs.SaysKey text.now key.bytes × specs.Passes key.bytes check }
         ensures complete {
@@ -106,7 +107,12 @@ impl StorageKey {
     #[unconfined]
     #[never_panics]
     pub fn check(&self) -> Result<KeyCheck, NoRandomness>
-        ensures { (check : _) → result ≡ Ok check → specs.IsCheck self.now.bytes check }
+        ensures opens { (check : _) → result ≡ Ok check → specs.IsCheck self.now.bytes check }
+        ensures io {
+            (check : _) → result ≡ Ok check
+                → (drawn : List ℕ) × specs.AreDrawn [ drawn ] io.old io.new
+                  × (check ≡ specs.check_of self.now.bytes (specs.iv_of drawn))
+        }
         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
     {
         let zeros = self.seal("", &[0; 32])?;
@@ -137,7 +143,8 @@ impl StorageKey {
         Ok(aes256_ctr(&keys.cipher, &iv, &text))
     }
 
-    /// Only `open` with the same key and the same name gives the secret back.
+    /// Only `open` with the same key and the same name gives the secret back. A key goes in as `to_base64` of its bytes, as Matrix wants
+    /// it: `SigningKey::from_secret` and other clients read nothing else.
     #[partial]
     #[unconfined]
     #[never_panics]

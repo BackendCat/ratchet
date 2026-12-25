@@ -5,8 +5,8 @@ Refused: key_text-from_text
      let mut key = [0; 32];
      key.copy_from_slice(&framed[2..34]);
      // This also checks the length, the two bytes in front and the parity.
--    if symbols(&key)[..] == written[..] { Some(key) } else { None }
-+    if written.len() == 48 && symbols(&key)[..47] == written[..47] { Some(key) } else { None }
+-    if symbols(&key)[..] == written.as_bytes()[..] { Some(key) } else { None }
++    if written.len() == 48 && symbols(&key)[..47] == written.as_bytes()[..47] { Some(key) } else { None }
  }
  
  fn symbols(key: &[u8; 32]) -> [u8; 48]

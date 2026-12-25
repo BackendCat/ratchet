@@ -8,7 +8,8 @@ from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.keys.specs use hkdf
 from Rattle.secret_storage.crate.needs use
-    storage-impl-SecretKeys-new-returns-goal, storage-impl-StorageKey-check-returns-goal,
+    storage-impl-SecretKeys-new-returns-goal, storage-impl-StorageKey-check-io-returns-goal,
+    storage-impl-StorageKey-check-returns-clause-opens-goal,
     storage-impl-StorageKey-from_bytes-returns-clause-complete-goal,
     storage-impl-StorageKey-from_bytes-returns-clause-failed-goal,
     storage-impl-StorageKey-from_bytes-returns-clause-read-goal,
@@ -175,16 +176,33 @@ storage-impl-StorageKey-from_bytes-returns-clause-failed known error is =
           let same : OtherKey ≡ error = cc only (is, way.value-is) in
           subst (IsRefused known.args.bytes known.args.check) same (good, other) ]
 
-pub storage-impl-StorageKey-check-returns {𝓁} : storage-impl-StorageKey-check-returns-goal {𝓁}
+sealed-zeros : (key : List ℕ) (it : Sealed) → IsSealed key [] (replicate 32 0) it → IsCheck key (record { iv = it.iv; mac = it.mac })
+sealed-zeros key it (iv, text, code, (is_iv, says_iv, _, _, code_bytes, says_code), is_text, is_code) =
+    (iv, code, (is_iv, says_iv, code_bytes, says_code), is_code ∙ ap (code_of key []) is_text)
+
+pub storage-impl-StorageKey-check-returns-clause-opens {𝓁} : storage-impl-StorageKey-check-returns-clause-opens-goal {𝓁}
 unfolding replicate
-storage-impl-StorageKey-check-returns known check is =
+storage-impl-StorageKey-check-returns-clause-opens known check is =
     let zeros = known.in_ok-zeros.field-0 in
-    let (iv, text, code, says, is_text, is_code) = known.seal-zeros.ensures.opens zeros known.in_ok-zeros.is in
-    let (is_iv, says_iv, _, _, code_bytes, says_code) = says in
     let key = known.args.self.now.bytes in
-    let same : record { iv = zeros.iv; mac = zeros.mac } ≡ check = cc only is in
-    subst (IsCheck key) same
-      (iv, code, (is_iv, says_iv, code_bytes, says_code), is_code ∙ ap (code_of key []) is_text)
+    subst (IsCheck key) (cc only is) (sealed-zeros key zeros (known.seal-zeros.ensures.opens zeros known.in_ok-zeros.is))
+
+pub storage-impl-StorageKey-check-io-returns {𝓁} : storage-impl-StorageKey-check-io-returns-goal {𝓁}
+unfolding replicate
+storage-impl-StorageKey-check-io-returns known =
+    let zeros = known.in_ok-zeros.field-0 in
+    let key = known.args.self.now.bytes in
+    record {
+      plain = record {
+        opens = λ check is.
+          subst (IsCheck key) (cc only is) (sealed-zeros key zeros (known.seal-zeros.ensures.plain.opens zeros known.in_ok-zeros.is));
+        failed = λ error is. absurd (cc is);
+      };
+      io = λ check is.
+        let (drawn, asked, zeros_are) = known.seal-zeros.ensures.io zeros known.in_ok-zeros.is in
+        let same : record { iv = zeros.iv; mac = zeros.mac } ≡ check = cc only is in
+        (drawn, asked, sym same ∙ ap (λ (it : Sealed). record { iv = it.iv; mac = it.mac }) zeros_are);
+    }
 
 pub storage-impl-StorageKey-open-returns-else-clause-complete {𝓁} : storage-impl-StorageKey-open-returns-else-clause-complete-goal {𝓁}
 storage-impl-StorageKey-open-returns-else-clause-complete known secret

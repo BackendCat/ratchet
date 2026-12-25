@@ -1,0 +1,66 @@
+//! The sender's side.
+
+use super::message::body;
+use super::ratchet::Ratchet;
+use super::shared::unsigned;
+use ed25519::{public_key, sign};
+use randomness::{NoRandomness, random_key};
+
+/// The session of whoever writes. Each device has its own for a room.
+#[derive(Drop)]
+pub struct GroupSession {
+    pub(crate) ratchet: Ratchet,
+    pub(crate) signing_seed: [u8; 32],
+}
+
+impl GroupSession {
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn new() -> Result<GroupSession, NoRandomness> {
+        let parts = [random_key()?, random_key()?, random_key()?, random_key()?];
+        Ok(GroupSession::from_secrets(parts, random_key()?))
+    }
+
+    /// For tests: a session out of secrets that the caller chose.
+    pub fn from_secrets(ratchet: [[u8; 32]; 4], signing_seed: [u8; 32]) -> GroupSession {
+        GroupSession { ratchet: Ratchet { parts: ratchet, index: 0 }, signing_seed }
+    }
+
+    /// The index of the next message.
+    pub fn message_index(&self) -> u32 {
+        self.ratchet.index
+    }
+
+    /// The public key that signs. Matrix names the session by it, in Base64.
+    pub fn session_id(&self) -> [u8; 32] {
+        public_key(&self.signing_seed)
+    }
+
+    /// What a reader needs for the next message and all later ones, signed. It is as secret as the messages.
+    pub fn session_key(&self) -> [u8; 229] {
+        let unsigned = unsigned(&self.ratchet, &self.session_id());
+        let mut bytes = [0; 229];
+        bytes[..165].copy_from_slice(&unsigned);
+        bytes[165..].copy_from_slice(&sign(&self.signing_seed, &unsigned));
+        bytes
+    }
+
+    /// The next message, or `None` if all 2^32 - 1 are used. Then the session is as before.
+    pub fn encrypt(&mut self, plain: &[u8]) -> Option<Vec<u8>> {
+        let index = self.ratchet.index;
+        if index == u32::MAX {
+            return None;
+        }
+
+        let keys = self.ratchet.message_keys();
+        let mut message = body(index, &keys.encrypted(plain));
+        let code = keys.code_of(&message);
+        message.extend_from_slice(&code);
+        let signature = sign(&self.signing_seed, &message);
+        message.extend_from_slice(&signature);
+
+        self.ratchet = self.ratchet.at(index + 1);
+        Some(message)
+    }
+}

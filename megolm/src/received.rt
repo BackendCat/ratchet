@@ -1,0 +1,100 @@
+//! The readers' side.
+
+use super::message::parts;
+use super::ratchet::Ratchet;
+use super::shared::{exported, read_exported, read_signed};
+use ed25519::verify;
+
+/// The session of whoever reads. It knows the first message that it can read, and nothing of the ones before.
+#[derive(Drop)]
+pub struct InboundGroupSession {
+    pub(crate) first: Ratchet,
+    pub(crate) signing_key: [u8; 32],
+}
+
+/// The bytes are no session key: cut, changed, of another version or with a wrong signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionKeyError;
+
+/// Why a message is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// The bytes are no message of this version.
+    Malformed,
+    /// The signature is not that of the session's sender.
+    Signature,
+    /// The message is before the first one that this session can read.
+    TooEarly,
+    /// The authentication code is wrong.
+    Code,
+    /// The text is no encryption under the message's keys.
+    Text,
+}
+
+#[derive(Drop, Debug, PartialEq, Eq)]
+pub struct Decrypted {
+    pub plain: Vec<u8>,
+    /// Whoever sees one index twice, for messages that are not the same, was sent a repeated message.
+    pub index: u32,
+}
+
+impl InboundGroupSession {
+    /// From what the sender's `session_key` gave.
+    pub fn new(session_key: &[u8]) -> Result<InboundGroupSession, SessionKeyError> {
+        match read_signed(session_key) {
+            Some((first, signing_key)) => Ok(InboundGroupSession { first, signing_key }),
+            None => Err(SessionKeyError),
+        }
+    }
+
+    /// From what another reader's `export_at` gave. Nothing in it says who made it.
+    pub fn import(exported: &[u8]) -> Result<InboundGroupSession, SessionKeyError> {
+        match read_exported(exported) {
+            Some((first, signing_key)) => Ok(InboundGroupSession { first, signing_key }),
+            None => Err(SessionKeyError),
+        }
+    }
+
+    pub fn session_id(&self) -> [u8; 32] {
+        self.signing_key
+    }
+
+    pub fn first_known_index(&self) -> u32 {
+        self.first.index
+    }
+
+    /// What another reader needs from `index` on. `None` if this session does not know that itself.
+    pub fn export_at(&self, index: u32) -> Option<[u8; 165]> {
+        if index < self.first.index {
+            return None;
+        }
+        Some(exported(&self.first.at(index), &self.signing_key))
+    }
+
+    /// Forgets how to read what is before `index`. Nothing changes if that is forgotten already.
+    pub fn advance_to(&mut self, index: u32) {
+        if index > self.first.index {
+            self.first = self.first.at(index);
+        }
+    }
+
+    /// Reads messages in any order, and each as often as it comes.
+    pub fn decrypt(&self, message: &[u8]) -> Result<Decrypted, ReadError> {
+        let Some(it) = parts(message) else { return Err(ReadError::Malformed) };
+        if !verify(&self.signing_key, it.signed, it.signature) {
+            return Err(ReadError::Signature);
+        }
+        if it.index < self.first.index {
+            return Err(ReadError::TooEarly);
+        }
+
+        let keys = self.first.at(it.index).message_keys();
+        if !keys.accepts(it.body, it.code) {
+            return Err(ReadError::Code);
+        }
+        match keys.decrypted(it.text) {
+            Some(plain) => Ok(Decrypted { plain, index: it.index }),
+            None => Err(ReadError::Text),
+        }
+    }
+}

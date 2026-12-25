@@ -1,0 +1,24 @@
+//! Megolm: one ratchet for a room. The sender moves it forward with each message and signs, and whoever was given the
+//! ratchet at some message reads that one and all later ones.
+//!
+//! Ported from `vodozemac`, version 0.12.0, commit 1ae990d5c646668b9b19ff9e7602d14f1be15b9e, files `src/megolm/*.rs`, licensed
+//! Apache-2.0. The contracts are from the public description, https://gitlab.matrix.org/matrix-org/olm, `docs/megolm.md`.
+//!
+//! What differs, and why:
+//! - Only messages with the short authentication code, version 3, which are those that Matrix sends.
+//! - A receiving session keeps no copy of its latest ratchet, so reading changes nothing. The price is some hashing, at most
+//!   2550 times HMAC for a message.
+//! - A message is refused if its fields are not written as the sender writes them.
+//! - The last of the 2^32 indices is not used.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod message;
+mod ratchet;
+mod received;
+mod sent;
+mod shared;
+
+pub use received::{Decrypted, InboundGroupSession, ReadError, SessionKeyError};
+pub use sent::GroupSession;

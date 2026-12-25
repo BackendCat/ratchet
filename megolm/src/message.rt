@@ -1,0 +1,39 @@
+//! The bytes of a message: the version, the index, the encrypted text, the authentication code and the signature.
+
+use encoding::{push_field, push_number, read_field, read_number};
+
+const VERSION: u8 = 3;
+
+/// What the authentication code is made of.
+pub(crate) fn body(index: u32, text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.body index text.now }
+{
+    let mut bytes = vec![VERSION, 0x08];
+    push_number(&mut bytes, index as u64);
+    push_field(&mut bytes, 0x12, text);
+    bytes
+}
+
+/// A message taken apart. `signed` is `body` and `code`.
+#[derive(Clone, Copy)]
+pub(crate) struct Parts<'a> {
+    pub(crate) index: u32,
+    pub(crate) text: &'a [u8],
+    pub(crate) body: &'a [u8],
+    pub(crate) code: &'a [u8; 8],
+    pub(crate) signed: &'a [u8],
+    pub(crate) signature: &'a [u8; 64],
+}
+
+/// `None` if the bytes are not what a sender writes for some index, text, code and signature.
+pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>> {
+    let (signed, signature) = message.split_last_chunk::<64>()?;
+    let (body, code) = signed.split_last_chunk::<8>()?;
+    let (_, fields) = body.split_at_checked(2)?;
+    let (index, rest) = read_number(fields);
+    let (text, _) = read_field(rest);
+    if index > u32::MAX as u64 || self::body(index as u32, text).as_slice() != body {
+        return None;
+    }
+    Some(Parts { index: index as u32, text, body, code, signed, signature })
+}

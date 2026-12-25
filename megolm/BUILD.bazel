@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "megolm",
+    deps = [
+        "//curve/ed25519",
+        "//encoding",
+        "//keys",
+        "//randomness",
+        "@passhash//hashing/kdf",
+        "@rattle//library/std",
+    ],
+)

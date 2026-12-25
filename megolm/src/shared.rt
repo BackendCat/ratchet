@@ -1,0 +1,60 @@
+//! What a sender gives to its readers, and one reader to another: the ratchet at some message, and the key that signs.
+
+use super::ratchet::Ratchet;
+use ed25519::verify;
+
+/// From the sender itself, who signs it.
+const SIGNED: u8 = 2;
+/// From another reader.
+const EXPORTED: u8 = 1;
+
+pub(crate) fn exported(ratchet: &Ratchet, signing_key: &[u8; 32]) -> [u8; 165]
+    ensures { result ≡ specs.shared 1 ratchet.now signing_key.now }
+{
+    shared(EXPORTED, ratchet, signing_key)
+}
+
+/// What the sender's signature is made of.
+pub(crate) fn unsigned(ratchet: &Ratchet, signing_key: &[u8; 32]) -> [u8; 165]
+    ensures { result ≡ specs.shared 2 ratchet.now signing_key.now }
+{
+    shared(SIGNED, ratchet, signing_key)
+}
+
+fn shared(version: u8, ratchet: &Ratchet, signing_key: &[u8; 32]) -> [u8; 165]
+    ensures { result ≡ specs.shared version ratchet.now signing_key.now }
+{
+    let mut bytes = [0; 165];
+    bytes[0] = version;
+    bytes[1..5].copy_from_slice(&ratchet.index.to_be_bytes());
+    bytes[5..133].copy_from_slice(&ratchet.secret());
+    bytes[133..].copy_from_slice(signing_key);
+    bytes
+}
+
+pub(crate) fn read_exported(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])> {
+    read(EXPORTED, bytes.as_array::<165>()?)
+}
+
+/// `None` also if the signature is not that of the key inside.
+pub(crate) fn read_signed(bytes: &[u8]) -> Option<(Ratchet, [u8; 32])> {
+    let (unsigned, signature) = bytes.split_last_chunk::<64>()?;
+    let (ratchet, signing_key) = read(SIGNED, unsigned.as_array::<165>()?)?;
+    if verify(&signing_key, unsigned, signature) { Some((ratchet, signing_key)) } else { None }
+}
+
+fn read(version: u8, bytes: &[u8; 165]) -> Option<(Ratchet, [u8; 32])>
+    ensures {
+        (it : _) → result ≡ Some it → bytes.now ≡ specs.shared version it.0 it.1
+    }
+{
+    if bytes[0] != version {
+        return None;
+    }
+
+    let (mut index, mut secret, mut signing_key) = ([0; 4], [0; 128], [0; 32]);
+    index.copy_from_slice(&bytes[1..5]);
+    secret.copy_from_slice(&bytes[5..133]);
+    signing_key.copy_from_slice(&bytes[133..]);
+    Some((Ratchet::from_secret(&secret, u32::from_be_bytes(index)), signing_key))
+}

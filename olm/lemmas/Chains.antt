@@ -1,0 +1,30 @@
+-- Chains some steps later, and the secrets that were passed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.olm.specs.Chains use after, missing, next_chain, waiting
+from Rattle.olm.types use chain-Chain as Chain, received-Skipped as Skipped
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub after-index : (chain : Chain) (count : ℕ) → (after chain count).index ≡ chain.index + count
+unfolding after
+after-index chain zero = omega
+after-index chain (suc count) = let before = after-index chain count in omega only before
+
+pub after-next : (chain : Chain) (count : ℕ) → after (next_chain chain) count ≡ after chain (suc count)
+unfolding after
+after-next chain zero = refl
+after-next chain (suc count) = ap next_chain (after-next chain count)
+
+pub missing-length : (chain : Chain) (count : ℕ) → length (missing chain count) ≡ count
+unfolding missing
+missing-length chain zero = refl
+missing-length chain (suc count) = let rest = missing-length (next_chain chain) count in omega only rest
+
+pub missing-more : (chain : Chain) (count : ℕ) → missing chain (suc count) ≡ missing chain count ++ [ waiting (after chain count) ]
+unfolding missing after
+missing-more chain zero = refl
+missing-more chain (suc count) =
+    ap (λ l. waiting chain ∷ l) (missing-more (next_chain chain) count
+      ∙ ap (λ c. missing (next_chain chain) count ++ [ waiting c ]) (after-next chain count))

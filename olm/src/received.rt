@@ -1,6 +1,7 @@
 //! The chain of the messages that the other side wrote under one of its ratchet keys.
 
 use super::chain::{Chain, message_keys};
+use super::kept::keep_last;
 use super::message::Parts;
 use super::session::ReadError;
 
@@ -24,12 +25,21 @@ pub(crate) struct Received {
 }
 
 impl Received {
-    pub(crate) fn new(ratchet_key: [u8; 32], chain: [u8; 32]) -> Received {
+    pub(crate) fn new(ratchet_key: [u8; 32], chain: [u8; 32]) -> Received
+        ensures { result ≡ specs.fresh ratchet_key chain }
+    {
         Received { ratchet_key, chain: Chain::new(chain), skipped: Vec::new() }
     }
 
     /// Reads the message and forgets its secret. After an error, everything is as before.
-    pub(crate) fn decrypt(&mut self, message: &Parts<'_>) -> Result<Vec<u8>, ReadError> {
+    pub(crate) fn decrypt(&mut self, message: &Parts<'_>) -> Result<Vec<u8>, ReadError>
+        requires { message.now.body.now ≡ specs.body_of (specs.letter_of message.now) }
+        ensures read { (plain : _) → result ≡ Ok plain → specs.Takes self.old (specs.letter_of message.now) plain self.new }
+        ensures complete {
+            (plain : _) (new : _) → specs.Takes self.old (specs.letter_of message.now) plain new → result ≡ Ok plain
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         if message.index < self.chain.index {
             let Some(at) = position(&self.skipped, message.index) else { return Err(ReadError::Used) };
             let plain = opened(&self.skipped[at].secret, message)?;
@@ -50,20 +60,16 @@ impl Received {
         }
         let plain = opened(&chain.secret(), message)?;
         self.chain = chain.next();
-        self.keep(&passed);
+        self.skipped.extend_from_slice(&passed);
+        keep_last(&mut self.skipped, KEPT_SECRETS);
         Ok(plain)
-    }
-
-    fn keep(&mut self, passed: &[Skipped]) {
-        self.skipped.extend_from_slice(passed);
-        let count = self.skipped.len();
-        if count > KEPT_SECRETS {
-            self.skipped.drain(..count - KEPT_SECRETS);
-        }
     }
 }
 
-fn position(skipped: &[Skipped], index: u32) -> Option<usize> {
+fn position(skipped: &[Skipped], index: u32) -> Option<usize>
+    ensures found { (at : ℕ) → result ≡ Some at → specs.IsFirstSkipped index skipped.now at }
+    ensures none { result ≡ None → specs.HasNone specs.skipped_index index skipped.now }
+{
     for at in 0..skipped.len() {
         if skipped[at].index == index {
             return Some(at);
@@ -73,7 +79,10 @@ fn position(skipped: &[Skipped], index: u32) -> Option<usize> {
 }
 
 /// The text of the message, if it is one under this secret.
-fn opened(secret: &[u8; 32], message: &Parts<'_>) -> Result<Vec<u8>, ReadError> {
+fn opened(secret: &[u8; 32], message: &Parts<'_>) -> Result<Vec<u8>, ReadError>
+    requires { message.now.body.now ≡ specs.body_of (specs.letter_of message.now) }
+    ensures { (plain : _) → result ≡ Ok plain ↔ specs.Opens secret.now (specs.letter_of message.now) plain }
+{
     let keys = message_keys(secret);
     if !keys.accepts(message.body, message.code) {
         return Err(ReadError::Code);

@@ -1,0 +1,58 @@
+-- The keys of a device, and the sessions that begin with them.
+
+from Prim.Native.Nat use ℕ
+from Rattle.olm.specs.Agreement use public_key
+from Rattle.olm.specs.Chains use last
+from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter, first_message, written
+from Rattle.olm.specs.Receiving use IsFirst, without
+from Rattle.olm.specs.Sessions use IsDrawn, Reads, inbound, outbound
+from Rattle.olm.types use
+    account-Account as Account, account-OneTimeKey as OneTimeKey, message-Beginning as Beginning, session-Session as Session
+from std.Bool use cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub begun : (identity_secret signing_seed : List ℕ) → Account
+begun identity_secret signing_seed =
+    record { identity_secret = identity_secret; signing_seed = signing_seed; one_time = [] }
+
+abbrev pub with_keys : (account : Account) (one_time : List OneTimeKey) → Account
+with_keys account one_time =
+    record { identity_secret = account.identity_secret; signing_seed = account.signing_seed; one_time = one_time }
+
+-- The newest 100 are kept.
+abbrev pub with_key : (account : Account) (secret : List ℕ) → Account
+with_key account secret =
+    with_keys account
+      (last 100 (account.one_time ++ [ record { secret = secret; public = public_key secret; is_published = false } ]))
+
+abbrev pub unpublished : List OneTimeKey → List (List ℕ)
+unpublished [] = []
+unpublished (key ∷ rest) = cond key.is_published [] [ key.public ] ++ unpublished rest
+
+abbrev pub published : OneTimeKey → OneTimeKey
+published key = record { secret = key.secret; public = key.public; is_published = true }
+
+abbrev pub all_published : Account → Account
+all_published account = with_keys account (map published account.one_time)
+
+abbrev pub one_time_public : OneTimeKey → List ℕ
+one_time_public key = key.public
+
+abbrev pub IsFirstKey : (public : List ℕ) (keys : List OneTimeKey) (at : ℕ) → Type 0
+IsFirstKey public keys at = (key : OneTimeKey) × IsFirst one_time_public public keys at key
+
+-- The message is a first one from this identity, it names a one-time key of the account, and the new session reads it. The key
+-- is gone afterwards.
+abbrev pub IsAccepted :
+    (old : Account) (their_identity bytes : List ℕ) (session : Session) (plain : List ℕ) (new : Account) → Type 0
+IsAccepted old their_identity bytes session plain new =
+    (beginning : Beginning) × (letter : Letter) × (at : ℕ) × (key : OneTimeKey) × (start : Session)
+    × IsLetter letter × IsBeginning beginning
+    × (bytes ≡ first_message beginning (written letter))
+    × (beginning.identity ≡ their_identity)
+    × IsFirst one_time_public beginning.one_time old.one_time at key
+    × (inbound old.identity_secret key.secret beginning letter.ratchet_key ≡ some start)
+    × Reads start letter plain session
+    × (new ≡ with_keys old (without at old.one_time))

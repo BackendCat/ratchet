@@ -1,0 +1,59 @@
+-- The newest items of lists.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.olm.specs.Chains use last
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop-length, drop_of_length-le, length, length-append, length-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Dropping the oldest item changes nothing while there are too many.
+pub last-shorter : {A : Type 0} (most : ℕ) (items : List A) → most < length items → last most (drop 1 items) ≡ last most items
+last-shorter most items more =
+    let one : length (drop 1 items) ≡ length items - 1 = length-drop 1 items in
+    let count : 1 + (length (drop 1 items) - most) ≡ length items - most = omega only (more, one) in
+    drop-drop (length (drop 1 items) - most) 1 items ∙ ap (λ n. drop n items) count
+
+pub last-all : {A : Type 0} (most : ℕ) (items : List A) → length items ≤ most → last most items ≡ items
+last-all most items few =
+    let none : length items - most ≡ 0 = omega only few in ap (λ n. drop n items) none
+
+pub last-length : {A : Type 0} (most : ℕ) (items : List A) → length (last most items) ≤ most
+last-length most items = let left = length-drop (length items - most) items in omega only left
+
+-- What was added may already have lost its oldest.
+pub last-added : {A : Type 0} (most : ℕ) (kept added : List A)
+    → last most (kept ++ last most added) ≡ last most (kept ++ added)
+last-added most kept added =
+    let cases : (length added ≤ most) ⊎ (most < length added) = omega in
+    elim cases [
+      | inl few ↦ ap (λ l. last most (kept ++ l)) (last-all most added few)
+      | inr many ↦
+        let newest = last most added in
+        let cut = length added - most in
+        let size : length newest ≡ length added - cut = length-drop cut added in
+        let both : length (kept ++ newest) ≡ length kept + length newest = length-append kept newest in
+        let whole : length (kept ++ added) ≡ length kept + length added = length-append kept added in
+        let first : length (kept ++ newest) - most ≡ length kept = omega only (size, both, many) in
+        let second : length (kept ++ added) - most ≡ length kept + cut = omega only (whole, many) in
+        ap (λ n. drop n (kept ++ newest)) first ∙ past kept newest
+        ∙ sym (ap (λ n. drop n (kept ++ added)) second ∙ sym (drop-drop cut (length kept) (kept ++ added))
+          ∙ ap (drop cut) (past kept added))
+    ]
+  where
+    past : {A : Type 0} (front back : List A) → drop (length front) (front ++ back) ≡ back
+    past front back = drop-append_of_le (length front) front back omega ∙ ap (λ l. l ++ back) (drop-length front)
+
+-- One more item, when the first `skip` do not count.
+pub drop-one-more : {A : Type 0} (skip : ℕ) (items : List A) (item : A) → skip ≤ length items
+    → drop skip (items ++ [ item ]) ≡ drop skip items ++ [ item ]
+drop-one-more skip items item inside = drop-append_of_le skip items [ item ] inside
+
+pub drop-too-few : {A : Type 0} (skip : ℕ) (items : List A) (item : A) → length items < skip
+    → drop skip (items ++ [ item ]) ≡ drop skip items
+drop-too-few skip items item outside =
+    let whole : length (items ++ [ item ]) ≡ length items + 1 = length-append items [ item ] in
+    let first : length (items ++ [ item ]) ≤ skip = omega only (whole, outside) in
+    let second : length items ≤ skip = omega only outside in
+    drop_of_length-le (items ++ [ item ]) first ∙ sym (drop_of_length-le items second)

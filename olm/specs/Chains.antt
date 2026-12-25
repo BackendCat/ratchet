@@ -1,0 +1,38 @@
+-- Chains of secrets: section "Advancing the chain key" and "Creating message keys" of the description.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.kdf.specs.Hmac use hmac
+use Rattle.keys.specs as keys
+from Rattle.keys.types use MessageKeys
+from Rattle.olm.types use chain-Chain as Chain, received-Skipped as Skipped
+from native.List use drop, length
+from std.List use List, [], ◌∷◌
+
+abbrev pub new_chain : (key : List ℕ) → Chain
+new_chain key = record { key = key; index = 0 }
+
+abbrev pub message_secret : Chain → List ℕ
+message_secret chain = hmac chain.key [ 1 ]
+
+abbrev pub next_chain : Chain → Chain
+next_chain chain = record { key = hmac chain.key [ 2 ]; index = chain.index + 1 }
+
+unfoldable pub after : (chain : Chain) (count : ℕ) → Chain
+after chain zero = chain
+after chain (suc count) = next_chain (after chain count)
+
+-- "OLM_KEYS"
+abbrev pub message_keys : (secret : List ℕ) → MessageKeys
+message_keys secret = keys.message_keys secret [ 79, 76, 77, 95, 75, 69, 89, 83 ]
+
+-- The secret of the next message, with its index.
+abbrev pub waiting : Chain → Skipped
+waiting chain = record { index = chain.index; secret = message_secret chain }
+
+-- Those of the next `count` messages.
+unfoldable pub missing : (chain : Chain) (count : ℕ) → List Skipped
+missing chain zero = []
+missing chain (suc count) = waiting chain ∷ missing (next_chain chain) count
+
+abbrev pub last {ℓ} : {A : Type ℓ} (most : ℕ) (items : List A) → List A
+last most items = drop (length items - most) items

@@ -1,0 +1,16 @@
+-- What each function may do besides computing: get memory, and ask the system for random bytes.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", allocations),
+  ("account::impl-Account::new", calls_named [ "getrandom" ]),
+  ("account::impl-Account::generate_one_time_key", calls_named [ "getrandom" ]),
+  ("account::impl-Account::begin_session", calls_named [ "getrandom" ]),
+  ("session::impl-Session::encrypt", calls_named [ "getrandom" ]),
+]

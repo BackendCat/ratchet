@@ -2,6 +2,7 @@
 
 use super::agreement::{Fork, agreed, first_fork, next_fork, public_key};
 use super::chain::{Chain, message_keys};
+use super::kept::keep_last;
 use super::message::{Beginning, Kind, Message, Parts, body, first_parts, parts};
 use super::received::Received;
 use randomness::{NoRandomness, random_key};
@@ -62,6 +63,9 @@ impl Session {
     /// The side that writes first.
     pub(crate) fn outbound(identity: &[u8; 32], base: &[u8; 32], ratchet: &[u8; 32], their_identity: &[u8; 32],
         their_one_time: &[u8; 32]) -> Option<Session>
+        ensures {
+            result ≡ specs.outbound identity.now base.now ratchet.now their_identity.now their_one_time.now
+        }
     {
         let first = agreed(identity, their_one_time)?;
         let second = agreed(base, their_identity)?;
@@ -75,6 +79,7 @@ impl Session {
     /// The side that reads first. `ratchet_key` is that of the first message.
     pub(crate) fn inbound(identity: &[u8; 32], one_time: &[u8; 32], beginning: &Beginning, ratchet_key: &[u8; 32])
         -> Option<Session>
+        ensures { result ≡ specs.inbound identity.now one_time.now beginning.now ratchet_key.now }
     {
         let first = agreed(one_time, &beginning.identity)?;
         let second = agreed(identity, &beginning.base)?;
@@ -85,7 +90,9 @@ impl Session {
     }
 
     /// Both sides give the same. Matrix writes it in Base64.
-    pub fn session_id(&self) -> [u8; 32] {
+    pub fn session_id(&self) -> [u8; 32]
+        ensures { result ≡ specs.session_id self.now.beginning }
+    {
         self.beginning.session_id()
     }
 
@@ -93,7 +100,10 @@ impl Session {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn encrypt(&mut self, plain: &[u8]) -> Result<Message, EncryptError> {
+    pub fn encrypt(&mut self, plain: &[u8]) -> Result<Message, EncryptError>
+        ensures written { (message : _) → result ≡ Ok message → specs.IsWrittenNow self.old plain.now message self.new }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         let secret = match self.sending {
             // Nothing new is drawn while a chain goes on.
             Sending::Chain { secret, .. } => secret,
@@ -106,7 +116,14 @@ impl Session {
     }
 
     /// For tests: `encrypt` with a secret key that the caller chose. It is used only for an answer.
-    pub fn encrypt_with_secret(&mut self, plain: &[u8], secret: &[u8; 32]) -> Result<Message, EncryptError> {
+    pub fn encrypt_with_secret(&mut self, plain: &[u8], secret: &[u8; 32]) -> Result<Message, EncryptError>
+        ensures written {
+            (message : _) → result ≡ Ok message → specs.IsWritten self.old secret.now plain.now message self.new
+        }
+        ensures failed {
+            (error : _) → result ≡ Err error → (self.new ≡ self.old) × specs.CannotWrite self.old secret.now
+        }
+    {
         let (root, secret, chain) = match self.sending {
             Sending::Chain { secret, chain } => (self.root, secret, chain),
             Sending::Answer { theirs } => {
@@ -134,7 +151,18 @@ impl Session {
     }
 
     /// Reads a message, in any order and once. After an error, the session is as before.
-    pub fn decrypt(&mut self, kind: Kind, message: &[u8]) -> Result<Vec<u8>, ReadError> {
+    pub fn decrypt(&mut self, kind: Kind, message: &[u8]) -> Result<Vec<u8>, ReadError>
+        ensures read {
+            (plain : _) → result ≡ Ok plain
+                → (letter : specs.Letter) × specs.IsMessage self.old.beginning kind message.now letter
+                    × specs.Reads self.old letter plain self.new
+        }
+        ensures complete {
+            (letter : specs.Letter) (plain : _) (new : _) → specs.IsMessage self.old.beginning kind message.now letter
+                → specs.Reads self.old letter plain new → result ≡ Ok plain
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         let later = match kind {
             Kind::Later => message,
             Kind::First => {
@@ -149,7 +177,14 @@ impl Session {
         self.decrypt_parts(&it)
     }
 
-    pub(crate) fn decrypt_parts(&mut self, message: &Parts<'_>) -> Result<Vec<u8>, ReadError> {
+    pub(crate) fn decrypt_parts(&mut self, message: &Parts<'_>) -> Result<Vec<u8>, ReadError>
+        requires { message.now.body.now ≡ specs.body_of (specs.letter_of message.now) }
+        ensures read { (plain : _) → result ≡ Ok plain → specs.Reads self.old (specs.letter_of message.now) plain self.new }
+        ensures complete {
+            (plain : _) (new : _) → specs.Reads self.old (specs.letter_of message.now) plain new → result ≡ Ok plain
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         for at in 0..self.received.len() {
             if self.received[at].ratchet_key == *message.ratchet_key {
                 return self.received[at].decrypt(message);
@@ -162,10 +197,8 @@ impl Session {
         let mut received = Received::new(*message.ratchet_key, chain);
         let plain = received.decrypt(message)?;
 
-        if self.received.len() == KEPT_CHAINS {
-            self.received.remove(0);
-        }
         self.received.push(received);
+        keep_last(&mut self.received, KEPT_CHAINS);
         self.root = root;
         self.sending = Sending::Answer { theirs: *message.ratchet_key };
         Ok(plain)

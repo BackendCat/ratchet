@@ -1,6 +1,7 @@
 //! The long-lived keys of a device, and the one-time keys that others begin sessions with.
 
 use super::agreement::public_key;
+use super::kept::keep_last;
 use super::message::{first_parts, parts};
 use super::session::{ReadError, Session};
 use randomness::{NoRandomness, random_key};
@@ -41,27 +42,40 @@ impl Account {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn new() -> Result<Account, NoRandomness> {
+    pub fn new() -> Result<Account, NoRandomness>
+        ensures {
+            (account : _) → result ≡ Ok account
+                → specs.IsDrawn account.identity_secret × specs.IsDrawn account.signing_seed × (account.one_time ≡ [])
+        }
+    {
         Ok(Account::from_secrets(random_key()?, random_key()?))
     }
 
     /// For tests: an account out of secrets that the caller chose.
-    pub fn from_secrets(identity_secret: [u8; 32], signing_seed: [u8; 32]) -> Account {
+    pub fn from_secrets(identity_secret: [u8; 32], signing_seed: [u8; 32]) -> Account
+        ensures { result ≡ specs.begun identity_secret signing_seed }
+    {
         Account { identity_secret, signing_seed, one_time: Vec::new() }
     }
 
     /// The public key by which others begin sessions, Curve25519.
-    pub fn identity_key(&self) -> [u8; 32] {
+    pub fn identity_key(&self) -> [u8; 32]
+        ensures { result ≡ specs.public_key self.now.identity_secret }
+    {
         public_key(&self.identity_secret)
     }
 
     /// The public key of the signatures, Ed25519.
-    pub fn signing_key(&self) -> [u8; 32] {
+    pub fn signing_key(&self) -> [u8; 32]
+        ensures { result ≡ specs.ed25519.public_key self.now.signing_seed }
+    {
         ed25519::public_key(&self.signing_seed)
     }
 
     /// Matrix signs the identity keys and the one-time keys before they are published.
-    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
+    pub fn sign(&self, message: &[u8]) -> [u8; 64]
+        ensures { result ≡ specs.ed25519.sign self.now.signing_seed message.now }
+    {
         ed25519::sign(&self.signing_seed, message)
     }
 
@@ -69,22 +83,30 @@ impl Account {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn generate_one_time_key(&mut self) -> Result<(), NoRandomness> {
+    pub fn generate_one_time_key(&mut self) -> Result<(), NoRandomness>
+        ensures added {
+            (unit : _) → result ≡ Ok unit
+                → (secret : List ℕ) × specs.IsDrawn secret × (self.new ≡ specs.with_key self.old secret)
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         let secret = random_key()?;
         self.add_one_time_key(secret);
         Ok(())
     }
 
     /// For tests: adds a one-time key that the caller chose.
-    pub fn add_one_time_key(&mut self, secret: [u8; 32]) {
-        if self.one_time.len() == KEPT_KEYS {
-            self.one_time.remove(0);
-        }
+    pub fn add_one_time_key(&mut self, secret: [u8; 32])
+        ensures { self.new ≡ specs.with_key self.old secret }
+    {
         self.one_time.push(OneTimeKey { secret, public: public_key(&secret), is_published: false });
+        keep_last(&mut self.one_time, KEPT_KEYS);
     }
 
     /// The public keys that are not published yet.
-    pub fn one_time_keys(&self) -> Vec<[u8; 32]> {
+    pub fn one_time_keys(&self) -> Vec<[u8; 32]>
+        ensures { result ≡ specs.unpublished self.now.one_time }
+    {
         let mut keys = Vec::new();
         for key in &self.one_time {
             if !key.is_published {
@@ -94,7 +116,9 @@ impl Account {
         keys
     }
 
-    pub fn mark_keys_as_published(&mut self) {
+    pub fn mark_keys_as_published(&mut self)
+        ensures { self.new ≡ specs.all_published self.old }
+    {
         for at in 0..self.one_time.len() {
             self.one_time[at].is_published = true;
         }
@@ -104,7 +128,13 @@ impl Account {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn begin_session(&self, their_identity: &[u8; 32], their_one_time: &[u8; 32]) -> Result<Session, SessionError> {
+    pub fn begin_session(&self, their_identity: &[u8; 32], their_one_time: &[u8; 32]) -> Result<Session, SessionError>
+        ensures {
+            (session : _) → result ≡ Ok session
+                → (base ratchet : List ℕ) × specs.IsDrawn base × specs.IsDrawn ratchet
+                    × (specs.outbound self.now.identity_secret base ratchet their_identity.now their_one_time.now ≡ Some session)
+        }
+    {
         let (Ok(base), Ok(ratchet)) = (random_key(), random_key()) else { return Err(SessionError::NoRandomness) };
         self.begin_session_with_secrets(their_identity, their_one_time, &base, &ratchet)
     }
@@ -112,6 +142,11 @@ impl Account {
     /// For tests: `begin_session` with secret keys that the caller chose.
     pub fn begin_session_with_secrets(&self, their_identity: &[u8; 32], their_one_time: &[u8; 32], base: &[u8; 32],
         ratchet: &[u8; 32]) -> Result<Session, SessionError>
+        ensures {
+            (session : _) → result ≡ Ok session
+                ↔ specs.outbound self.now.identity_secret base.now ratchet.now their_identity.now their_one_time.now
+                    ≡ Some session
+        }
     {
         match Session::outbound(&self.identity_secret, base, ratchet, their_identity, their_one_time) {
             Some(session) => Ok(session),
@@ -121,7 +156,18 @@ impl Account {
 
     /// The session that a first message begins, and what it says. The one-time key is gone afterwards. After an error, the
     /// account is as before.
-    pub fn accept_session(&mut self, their_identity: &[u8; 32], message: &[u8]) -> Result<(Session, Vec<u8>), SessionError> {
+    pub fn accept_session(&mut self, their_identity: &[u8; 32], message: &[u8]) -> Result<(Session, Vec<u8>), SessionError>
+        ensures read {
+            (it : _) → result ≡ Ok it
+                → specs.IsAccepted self.old their_identity.now message.now it.0 it.1 self.new
+        }
+        ensures complete {
+            (session : _) (plain : _) (new : _)
+                → specs.IsAccepted self.old their_identity.now message.now session plain new
+                → (it : _) × (result ≡ Ok it) × (it.1 ≡ plain)
+        }
+        ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
         let malformed = SessionError::Message(ReadError::Malformed);
         let Some((beginning, later)) = first_parts(message) else { return Err(malformed) };
         let Some(it) = parts(later) else { return Err(malformed) };
@@ -144,7 +190,10 @@ impl Account {
     }
 }
 
-fn position(keys: &[OneTimeKey], public: &[u8; 32]) -> Option<usize> {
+fn position(keys: &[OneTimeKey], public: &[u8; 32]) -> Option<usize>
+    ensures found { (at : ℕ) → result ≡ Some at → specs.IsFirstKey public.now keys.now at }
+    ensures none { result ≡ None → specs.HasNone specs.one_time_public public.now keys.now }
+{
     for at in 0..keys.len() {
         if keys[at].public == *public {
             return Some(at);

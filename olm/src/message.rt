@@ -53,7 +53,15 @@ impl Beginning {
 
 /// `None` if the bytes are not what `first_message` gives for some keys and some message. The highest bit of the base key has
 /// to be 0, as in every public key: X25519 would ignore it, and no authentication code covers it.
-pub(crate) fn first_parts(message: &[u8]) -> Option<(Beginning, &[u8])> {
+pub(crate) fn first_parts(message: &[u8]) -> Option<(Beginning, &[u8])>
+    ensures read {
+        (it : _) → result ≡ Some it → specs.IsBeginning it.0 × (message.now ≡ specs.first_message it.0 it.1.now)
+    }
+    ensures complete {
+        (beginning : _) (later : List ℕ) → specs.IsBeginning beginning → message.now ≡ specs.first_message beginning later
+            → (it : _) × (result ≡ Some it) × (it.0 ≡ beginning) × (it.1.now ≡ later)
+    }
+{
     let (_, fields) = message.split_first()?;
     let (one_time, rest) = read_field(fields);
     let (base, rest) = read_field(rest);
@@ -91,7 +99,17 @@ pub(crate) struct Parts<'a> {
 }
 
 /// `None` if the bytes are not what a sender writes for some key, index, text and code.
-pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>> {
+pub(crate) fn parts(message: &[u8]) -> Option<Parts<'_>>
+    ensures read {
+        (it : _) → result ≡ Some it
+            → specs.IsLetter (specs.letter_of it) × (message.now ≡ specs.written (specs.letter_of it))
+                × (it.body.now ≡ specs.body_of (specs.letter_of it))
+    }
+    ensures complete {
+        (letter : specs.Letter) → specs.IsLetter letter → message.now ≡ specs.written letter
+            → (it : _) × (result ≡ Some it) × (specs.letter_of it ≡ letter)
+    }
+{
     let (body, code) = message.split_last_chunk::<8>()?;
     let (_, fields) = body.split_first()?;
     let (ratchet_key, rest) = read_field(fields);

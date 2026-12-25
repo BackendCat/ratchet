@@ -1,0 +1,159 @@
+-- The double ratchet: what writing and reading a message do to a session.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.keys.specs as keys
+from Rattle.olm.specs.Agreement use agreed, first_fork, next_fork, public_key
+from Rattle.olm.specs.Chains use last, message_keys, message_secret, new_chain, next_chain
+from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter, body, first_message, written
+from Rattle.olm.specs.Receiving use HasNone, IsFirst, Takes, fresh
+from Rattle.olm.types use
+    chain-Chain as Chain, message-Beginning as Beginning, message-Kind, message-Message as Message, received-Received as Received,
+    session-Sending, session-Session as Session
+from Rattle.olm.types.message-Kind use First, Later
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from Rattle.randomness.specs use Drawn
+from RattleIntegers.Integer use pos
+from native.List use length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use ⊤
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The start
+
+abbrev pub if_all : {A : Type 0} (first second third : Option (List ℕ)) (then : (a b c : List ℕ) → A) → Option A
+if_all (some a) (some b) (some c) then = some (then a b c)
+if_all (some _) (some _) none _ = none
+if_all (some _) none _ _ = none
+if_all none _ _ _ = none
+
+-- The side that writes first: its identity key with the other's one-time key, and its base key with both.
+abbrev pub outbound : (identity base ratchet their_identity their_one_time : List ℕ) → Option Session
+outbound identity base ratchet their_identity their_one_time =
+    if_all (agreed identity their_one_time) (agreed base their_identity) (agreed base their_one_time) λ a b c.
+      let start = first_fork a b c in
+      record {
+        beginning = record { identity = public_key identity; base = public_key base; one_time = their_one_time };
+        root = start.root;
+        sending = Going ratchet (new_chain start.chain);
+        received = []
+      }
+
+abbrev pub inbound : (identity one_time : List ℕ) (beginning : Beginning) (ratchet_key : List ℕ) → Option Session
+inbound identity one_time beginning ratchet_key =
+    if_all (agreed one_time beginning.identity) (agreed identity beginning.base) (agreed one_time beginning.base) λ a b c.
+      let start = first_fork a b c in
+      record {
+        beginning = beginning;
+        root = start.root;
+        sending = Answer ratchet_key;
+        received = [ fresh ratchet_key start.chain ]
+      }
+
+-- ---- Writing
+
+abbrev pub answered : (root given : List ℕ) (agreement : Option (List ℕ)) → Option (List ℕ × List ℕ × Chain)
+answered root given none = none
+answered root given (some shared) =
+    let start = next_fork root shared in some (start.root, given, new_chain start.chain)
+
+abbrev pub prepared_from : (root given : List ℕ) → session-Sending → Option (List ℕ × List ℕ × Chain)
+prepared_from root given (Going own chain) = some (root, own, chain)
+prepared_from root given (Answer theirs) = answered root given (agreed given theirs)
+
+-- The root, the secret ratchet key and the chain for the next message. After a message of the other side they are new, out of
+-- the secret key that is given.
+abbrev pub prepared : (session : Session) (given : List ℕ) → Option (List ℕ × List ℕ × Chain)
+prepared session given = prepared_from session.root given session.sending
+
+abbrev pub letter_by : (secret : List ℕ) (chain : Chain) (plain : List ℕ) → Letter
+letter_by secret chain plain =
+    let own = message_keys (message_secret chain) in
+    let key = public_key secret in
+    let text = keys.encrypted own plain in
+    record { ratchet_key = key; index = chain.index; text = text; code = keys.code_of own (body key chain.index text) }
+
+-- Until the other side has written, each message holds what begins the session.
+abbrev pub message_from : (beginning : Beginning) (letter : Letter) (received : List Received) → Message
+message_from beginning letter [] = record { kind = First; bytes = first_message beginning (written letter) }
+message_from beginning letter (_ ∷ _) = record { kind = Later; bytes = written letter }
+
+abbrev pub message_by : (session : Session) (letter : Letter) → Message
+message_by session letter = message_from session.beginning letter session.received
+
+-- The chain is one step on afterwards, and the last of the 2^32 indices is not used.
+abbrev pub IsWritten : (old : Session) (given plain : List ℕ) (message : Message) (new : Session) → Type 0
+IsWritten old given plain message new =
+    (root secret : List ℕ) × (chain : Chain)
+    × (prepared old given ≡ some (root, secret, chain))
+    × (chain.index + 1 < 2 ^ 32)
+    × (message ≡ message_by old (letter_by secret chain plain))
+    × (new ≡ record {
+        beginning = old.beginning;
+        root = root;
+        sending = Going secret (next_chain chain);
+        received = old.received
+      })
+
+abbrev pub CannotWrite : (session : Session) (given : List ℕ) → Type 0
+CannotWrite session given =
+    (prepared session given ≡ none)
+    ⊎ (root secret : List ℕ) × (chain : Chain) × (prepared session given ≡ some (root, secret, chain))
+      × (2 ^ 32 ≤ chain.index + 1)
+
+abbrev pub NeedsKey : session-Sending → Type 0
+NeedsKey (Going _ _) = ⊥
+NeedsKey (Answer _) = ⊤
+
+-- ---- Reading
+
+abbrev pub chain_key : Received → List ℕ
+chain_key it = it.ratchet_key
+
+-- A message of a chain that the session knows changes that chain only.
+abbrev pub ReadsKnown : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → Type 0
+ReadsKnown old letter plain new =
+    (at : ℕ) × (chain now : Received)
+    × IsFirst chain_key letter.ratchet_key old.received at chain
+    × Takes chain letter plain now
+    × (new ≡ record {
+        beginning = old.beginning;
+        root = old.root;
+        sending = old.sending;
+        received = set old.received at now
+      })
+
+-- A message with a new ratchet key begins a chain, out of an agreement with the key of this side's last message. Five chains
+-- are kept.
+abbrev pub ReadsNew : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → Type 0
+ReadsNew old letter plain new =
+    HasNone chain_key letter.ratchet_key old.received
+    × (secret shared : List ℕ) × (chain : Chain) × (now : Received)
+    × (old.sending ≡ Going secret chain)
+    × (agreed secret letter.ratchet_key ≡ some shared)
+    × (let start = next_fork old.root shared in
+        Takes (fresh letter.ratchet_key start.chain) letter plain now
+        × (new ≡ record {
+            beginning = old.beginning;
+            root = start.root;
+            sending = Answer letter.ratchet_key;
+            received = last 5 (old.received ++ [ now ])
+          }))
+
+abbrev pub Reads : (old : Session) (letter : Letter) (plain : List ℕ) (new : Session) → Type 0
+Reads old letter plain new = ReadsKnown old letter plain new ⊎ ReadsNew old letter plain new
+
+abbrev pub IsMessage : (beginning : Beginning) (kind : message-Kind) (bytes : List ℕ) (letter : Letter) → Type 0
+IsMessage beginning First bytes letter =
+    IsLetter letter × IsBeginning beginning × (bytes ≡ first_message beginning (written letter))
+IsMessage beginning Later bytes letter = IsLetter letter × (bytes ≡ written letter)
+
+-- ---- With random bytes
+
+abbrev pub IsDrawn : List ℕ → Type 0
+IsDrawn key = Drawn key (pos 32)
+
+abbrev pub IsWrittenNow : (old : Session) (plain : List ℕ) (message : Message) (new : Session) → Type 0
+IsWrittenNow old plain message new =
+    (given : List ℕ) × (NeedsKey old.sending → IsDrawn given) × IsWritten old given plain message new

@@ -1,0 +1,66 @@
+-- One chain of the other side, and what reading a message does to it.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.keys.specs as keys
+from Rattle.keys.specs use AreBytes
+from Rattle.olm.specs.Chains use after, last, message_keys, message_secret, missing, new_chain, next_chain
+from Rattle.olm.specs.Format use Letter, body_of
+from Rattle.olm.types use received-Received as Received, received-Skipped as Skipped
+from native.List use drop, get_elem?, take
+from std.List use List, [], ◌++◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The letter is what a sender writes for this text under this secret.
+abbrev pub Opens : (secret : List ℕ) (letter : Letter) (plain : List ℕ) → Type 0
+Opens secret letter plain =
+    let own = message_keys secret in
+    AreBytes plain × (letter.text ≡ keys.encrypted own plain) × (letter.code ≡ keys.code_of own (body_of letter))
+
+abbrev pub fresh : (ratchet_key chain : List ℕ) → Received
+fresh ratchet_key chain = record { ratchet_key = ratchet_key; chain = new_chain chain; skipped = [] }
+
+-- `item` stands at this place, and none before it has the key.
+abbrev pub IsFirst : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) (at : ℕ) (item : A) → Type 0
+IsFirst {A = A} key_of key items at item =
+    (get_elem? items at ≡ some item) × (key_of item ≡ key)
+    × ((before : ℕ) (other : A) → before < at → get_elem? items before ≡ some other → key_of other ≢ key)
+
+abbrev pub HasNone : {A Key : Type 0} → (key_of : A → Key) (key : Key) (items : List A) → Type 0
+HasNone {A = A} key_of key items = (at : ℕ) (item : A) → get_elem? items at ≡ some item → key_of item ≢ key
+
+abbrev pub without : {A : Type 0} → (at : ℕ) (items : List A) → List A
+without at items = take at items ++ drop (at + 1) items
+
+abbrev pub skipped_index : Skipped → ℕ
+skipped_index it = it.index
+
+abbrev pub IsFirstSkipped : (index : ℕ) (skipped : List Skipped) (at : ℕ) → Type 0
+IsFirstSkipped index skipped at = (it : Skipped) × IsFirst skipped_index index skipped at it
+
+-- A message that others have overtaken: its secret was kept, and is gone afterwards.
+abbrev pub TakesLate : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Type 0
+TakesLate old letter plain new =
+    (letter.index < old.chain.index)
+    × (at : ℕ) × (kept : Skipped)
+    × IsFirst skipped_index letter.index old.skipped at kept
+    × Opens kept.secret letter plain
+    × (new ≡ record { ratchet_key = old.ratchet_key; chain = old.chain; skipped = without at old.skipped })
+
+-- A message at the end of the chain or up to 2000 later. The secrets of those in between are kept, 40 in all, and the chain is
+-- one step behind the message.
+abbrev pub TakesNext : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Type 0
+TakesNext old letter plain new =
+    let gap = letter.index - old.chain.index in
+    let there = after old.chain gap in
+    (old.chain.index ≤ letter.index) × (gap ≤ 2000) × (letter.index + 1 < 2 ^ 32)
+    × Opens (message_secret there) letter plain
+    × (new ≡ record {
+        ratchet_key = old.ratchet_key;
+        chain = next_chain there;
+        skipped = last 40 (old.skipped ++ missing old.chain gap)
+      })
+
+abbrev pub Takes : (old : Received) (letter : Letter) (plain : List ℕ) (new : Received) → Type 0
+Takes old letter plain new = TakesLate old letter plain new ⊎ TakesNext old letter plain new

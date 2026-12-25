@@ -1,4 +1,5 @@
 -- What the contracts of src/ name, as `specs.NAME`.
+pub mod Allows
 pub mod Field
 pub mod Ladder
 pub mod Bytes

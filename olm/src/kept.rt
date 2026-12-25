@@ -1,0 +1,10 @@
+//! Lists that keep only their newest items.
+
+/// Drops the oldest items, which stand in front, until there are at most `most`.
+pub(crate) fn keep_last<T: Drop>(items: &mut Vec<T>, most: usize)
+    ensures { items.new ≡ specs.last most items.old }
+{
+    while items.len() > most {
+        items.remove(0);
+    }
+}

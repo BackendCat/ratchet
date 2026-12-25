@@ -19,6 +19,7 @@
 mod account;
 mod agreement;
 mod chain;
+mod kept;
 mod message;
 mod received;
 mod session;

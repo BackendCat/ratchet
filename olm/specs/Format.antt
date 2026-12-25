@@ -1,0 +1,47 @@
+-- The bytes of messages: section "Message Format" of the description.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.encoding.specs.Fields use field, number
+from Rattle.olm.types use message-Beginning as Beginning, message-Parts as Parts
+from Rattle.sha256.specs use sha256
+from native.List use get_or, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- A message as its sender wrote it, except for what the first ones of a session add.
+pub record Letter : Type 0 where
+  pub ratchet_key : List ℕ
+  pub index : ℕ
+  pub text : List ℕ
+  pub code : List ℕ
+
+-- What the authentication code is made of.
+abbrev pub body : (ratchet_key : List ℕ) (index : ℕ) (text : List ℕ) → List ℕ
+body ratchet_key index text = [ 3 ] ++ field 0x0a ratchet_key ++ [ 0x10 ] ++ number index ++ field 0x22 text
+
+abbrev pub body_of : Letter → List ℕ
+body_of letter = body letter.ratchet_key letter.index letter.text
+
+abbrev pub written : Letter → List ℕ
+written letter = body_of letter ++ letter.code
+
+abbrev pub IsLetter : Letter → Type 0
+IsLetter letter = (length letter.ratchet_key ≡ 32) × (letter.index < 2 ^ 32) × (length letter.code ≡ 8)
+
+abbrev pub letter_of : Parts → Letter
+letter_of it = record { ratchet_key = it.ratchet_key.now; index = it.index; text = it.text.now; code = it.code.now }
+
+-- ---- The first messages of a session
+
+abbrev pub first_message : (beginning : Beginning) (later : List ℕ) → List ℕ
+first_message beginning later =
+    [ 3 ] ++ field 0x0a beginning.one_time ++ field 0x12 beginning.base ++ field 0x1a beginning.identity ++ field 0x22 later
+
+-- The highest bit of the base key is 0, as in every public key.
+abbrev pub IsBeginning : Beginning → Type 0
+IsBeginning beginning =
+    (length beginning.identity ≡ 32) × (length beginning.base ≡ 32) × (length beginning.one_time ≡ 32)
+    × (get_or beginning.base 31 0 < 128)
+
+abbrev pub session_id : Beginning → List ℕ
+session_id beginning = sha256 (beginning.identity ++ beginning.base ++ beginning.one_time)

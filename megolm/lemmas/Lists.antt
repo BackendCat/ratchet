@@ -1,9 +1,13 @@
 -- Lists cut in two.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
-from native.List use drop, drop_left, length, length-append, lengths, take, take-append-drop, take_left
-from std.List use List, ◌++◌
-from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Numbers.Bits use big_endian
+from native.List use
+    drop, drop-take, drop_left, get_elem?, length, length-append, length-take, lengths, take, take-append-drop, take-take, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub cut-last : (all front back : List ℕ) (count : ℕ) → all ≡ front ++ back → length back ≡ count
     → (take (length all - count) all ≡ front) × (drop (length all - count) all ≡ back)
@@ -20,3 +24,51 @@ cut-front all front back count is size =
 pub whole-again : (all front back : List ℕ) (place : ℕ) → front ≡ take place all → back ≡ drop place all → all ≡ front ++ back
 whole-again all front back place is_front is_back =
     sym (take-append-drop place all) ∙ ap₂ (λ a b. a ++ b) (sym is_front) (sym is_back)
+
+least : (s e : ℕ) → s ≤ e → min s e ≡ s
+least s e low = omega
+
+-- What a write into the middle leaves in front of the end of the written part.
+pub put : (old new part : List ℕ) (start end : ℕ) → start ≤ end → end ≤ length old → length part ≡ end - start
+    → new ≡ (take start (take end old) ++ part) ++ drop end old
+    → take end new ≡ take start old ++ part
+put old new part start end order inside size is =
+    let kept : take start (take end old) ≡ take start old =
+      take-take start end old ∙ ap (λ n. take n old) (least start end order) in
+    let front : length (take start old ++ part) ≡ end =
+      length-append (take start old) part ∙ (let short = length-take start old in omega (short, size, order, inside)) in
+    (cut-front new (take start old ++ part) (drop end old) end
+      (is ∙ ap (λ l. (l ++ part) ++ drop end old) kept) front).0
+
+pub middle : (all front part back : List ℕ) (start end : ℕ) → all ≡ front ++ (part ++ back) → length front ≡ start
+    → start + length part ≡ end → drop start (take end all) ≡ part
+middle all front part back start end is size_front size =
+    let count : end - start ≡ length part = omega only size in
+    drop-take start end all
+    ∙ ap (take (end - start)) (cut-front all front (part ++ back) start is size_front).1
+    ∙ (cut-front (part ++ back) part back (end - start) refl (sym count)).0
+
+-- A list from its first item and three cuts.
+pub joined : (all : List ℕ) (first a b : ℕ) → get_elem? all 0 ≡ some first → 1 ≤ a → a ≤ b
+    → all ≡ first ∷ (drop 1 (take a all) ++ drop a (take b all) ++ drop b all)
+joined all first a b is_first from order =
+    let one : take 1 all ≡ [ first ] = take_next all 0 is_first in
+    let step : (s e : ℕ) → s ≤ e → take e all ≡ take s all ++ drop s (take e all) =
+      λ s e low.
+        sym (take-append-drop s (take e all))
+        ∙ ap (λ l. l ++ drop s (take e all)) (take-take s e all ∙ ap (λ n. take n all) (least s e low)) in
+    let x = drop 1 (take a all) in
+    let y = drop a (take b all) in
+    let z = drop b all in
+    let whole : all ≡ (([ first ] ++ x) ++ y) ++ z =
+      sym (take-append-drop b all)
+      ∙ ap (λ l. l ++ z) (step a b order ∙ ap (λ l. l ++ y) (step 1 a from ∙ ap (λ l. l ++ x) one)) in
+    whole ∙ ap (λ l. l ++ z) (append_assoc [ first ] x y) ∙ append_assoc [ first ] (x ++ y) z
+
+pub same-index : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → big_endian 4 a ≡ big_endian 4 b → a ≡ b
+same-index a b low_a low_b same =
+    let b3 : a / 2 ^ 24 % 256 ≡ b / 2 ^ 24 % 256 = cc only same in
+    let b2 : a / 2 ^ 16 % 256 ≡ b / 2 ^ 16 % 256 = cc only same in
+    let b1 : a / 2 ^ 8 % 256 ≡ b / 2 ^ 8 % 256 = cc only same in
+    let b0 : a / 2 ^ 0 % 256 ≡ b / 2 ^ 0 % 256 = cc only same in
+    omega only (low_a, low_b, b3, b2, b1, b0)

@@ -1,0 +1,164 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Shared ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.ed25519.specs use Accepts
+from Rattle.megolm.crate.needs use
+    shared-read-returns-goal, shared-read-returns-then-bytes-version-goal, shared-read_exported-returns-in_err-as_array-goal,
+    shared-read_signed-returns-goal, shared-read_signed-returns-in_err-as_array-goal, shared-shared-returns-goal
+from Rattle.megolm.specs use IsSessionKey, IsWhole, flat, session, shared
+from Rattle.megolm.specs.Lemmas.Lists use cut-last, joined, middle, put, same-index, whole-again
+from Rattle.megolm.specs.Lemmas.Ratchet use flat-length, same-parts
+from Rattle.megolm.types use ratchet-Ratchet as Ratchet
+from RattleGenerated.Prelude use None, Some, false, true
+from native.List use drop, get_elem?, length, length-append, lengths, replicate, set, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+shared-is : (version : ℕ) (index secret key : List ℕ)
+    → (([ version ] ++ index) ++ secret) ++ key ≡ version ∷ ((index ++ secret) ++ key)
+shared-is version index secret key =
+    ap (λ l. l ++ key) (append_assoc [ version ] index secret) ∙ append_assoc [ version ] (index ++ secret) key
+
+shared-length : (version : ℕ) (it : Ratchet × List ℕ) → IsWhole (session it.0 it.1)
+    → length (shared version it.0 it.1) ≡ 165
+shared-length version (ratchet, key) (four, sizes, _, size_key) =
+    let secret = flat-length ratchet.parts sizes in
+    grind (lengths, secret, four, size_key)
+
+pub shared-shared-returns {𝓁} : shared-shared-returns-goal {𝓁}
+unfolding replicate
+shared-shared-returns known =
+    let version = known.args.version in
+    let ratchet = known.args.ratchet.now in
+    let key = known.args.signing_key.now in
+    let index = big_endian 4 ratchet.index in
+    let secret = flat ratchet.parts in
+    let blank = set (replicate 165 0) 0 version in
+    let one = known.borrow-index.new in
+    let two = known.borrow-index-2.new in
+    let first : take 5 one ≡ [ version ] ++ index =
+      put blank one index 1 5 omega (let size : length blank ≡ 165 = grind lengths in omega only size) refl
+        (known.index.ensures.value.1
+          ∙ ap (λ l. (take 1 (take 5 blank) ++ l) ++ drop 5 blank)
+              (known.copy_from_slice.ensures.value ∙ known.to_be_bytes.ensures.value)) in
+    let size_secret : length secret ≡ 128 = sym (ap length known.secret.ensures.value) ∙ known.secret.range-length in
+    let second : take 133 two ≡ take 5 one ++ secret =
+      put one two secret 5 133 omega (let size : length one ≡ 165 = grind in omega only size) size_secret
+        (known.index-2.ensures.value.1
+          ∙ ap (λ l. (take 5 (take 133 one) ++ l) ++ drop 133 one)
+              (known.copy_from_slice-2.ensures.value ∙ known.secret.ensures.value)) in
+    known.index-3.ensures.value.1
+    ∙ ap₂ (λ a b. a ++ b) (second ∙ ap (λ l. l ++ secret) first) known.copy_from_slice-3.ensures.value
+    ∙ shared-is version index secret key
+
+pub shared-read-returns {𝓁} : shared-read-returns-goal {𝓁}
+shared-read-returns known it =
+    let bytes = known.args.bytes.now in
+    let version = known.args.version in
+    let ratchet = known.from_secret.result in
+    let key = known.borrow-copy_from_slice-3.new in
+    let size : length bytes ≡ 165 = grind in
+    let index_is : big_endian 4 ratchet.index ≡ drop 1 (take 5 bytes) =
+      ap (big_endian 4) known.from_secret.ensures.value.1
+      ∙ known.from_be_bytes.ensures.value.1
+      ∙ known.copy_from_slice.ensures.value
+      ∙ known.index.ensures.value in
+    let secret_is : flat ratchet.parts ≡ drop 5 (take 133 bytes) =
+      known.from_secret.ensures.value.0 ∙ known.copy_from_slice-2.ensures.value ∙ known.index-2.ensures.value in
+    let key_is : key ≡ drop 133 bytes = known.copy_from_slice-3.ensures.value ∙ known.index-3.ensures.value in
+    let first : get_elem? bytes 0 ≡ Some version = known.element-bytes.is ∙ ap Some known.if-bytes-version.is in
+    let all : bytes ≡ shared version ratchet key =
+      joined bytes version 5 133 first omega omega
+      ∙ λ i. version ∷ ((sym index_is i ++ sym secret_is i) ++ sym key_is i) in
+    let low : ratchet.index < 2 ^ 32 = omega (known.from_secret.ensures.value.1, known.from_be_bytes.range) in
+    let whole : IsWhole (session ratchet key) =
+      (known.from_secret.range-parts-length, known.from_secret.range-parts-items-length, low, grind) in
+    ( (λ found. subst (λ (it : Ratchet × List ℕ). IsWhole (session it.0 it.1) × (bytes ≡ shared version it.0 it.1)) (cc found) (whole, all))
+    , λ is.
+        let ((four, sizes, low_there, size_key), written) = is in
+        let there = it.0 in
+        let size_secret = flat-length there.parts sizes in
+        let index_there = big_endian 4 there.index in
+        let grouped : bytes ≡ [ version ] ++ (index_there ++ (flat there.parts ++ it.1)) =
+          written ∙ ap (λ l. version ∷ l) (append_assoc index_there (flat there.parts) it.1) in
+        let later : bytes ≡ ([ version ] ++ index_there) ++ (flat there.parts ++ it.1) =
+          grouped ∙ sym (append_assoc [ version ] index_there (flat there.parts ++ it.1)) in
+        let same_index : ratchet.index ≡ there.index =
+          same-index ratchet.index there.index low low_there
+            (index_is ∙ middle bytes [ version ] index_there (flat there.parts ++ it.1) 1 5 grouped refl refl) in
+        let same_secret : flat ratchet.parts ≡ flat there.parts =
+          secret_is
+          ∙ middle bytes ([ version ] ++ index_there) (flat there.parts) it.1 5 133 later refl omega in
+        let parts : ratchet.parts ≡ there.parts =
+          same-parts ratchet.parts there.parts (known.from_secret.range-parts-length ∙ sym four)
+            known.from_secret.range-parts-items-length sizes same_secret in
+        let place : length bytes - 32 ≡ 133 = omega only size in
+        let last = (cut-last bytes (version ∷ (index_there ++ flat there.parts)) it.1 32 written size_key).1 in
+        let same_key : key ≡ it.1 = key_is ∙ ap (λ n. drop n bytes) (sym place) ∙ last in
+        λ i. Some (record { parts = parts i; index = same_index i }, same_key i) )
+
+pub shared-read_exported-returns-in_err-as_array {𝓁} : shared-read_exported-returns-in_err-as_array-goal {𝓁}
+shared-read_exported-returns-in_err-as_array known it =
+    ( (λ never. absurd (cc never))
+    , λ is.
+        let size : length known.args.bytes.now ≡ 165 = ap length is.1 ∙ shared-length 1 it is.0 in
+        absurd (grind only (size, known.as_array.ensures.value, known.in_err-as_array.is)) )
+
+pub shared-read_signed-returns-in_err-as_array {𝓁} : shared-read_signed-returns-in_err-as_array-goal {𝓁}
+shared-read_signed-returns-in_err-as_array known it =
+    let bytes = known.args.bytes.now in
+    let (unsigned, signature) = known.in_ok-unsigned.field-0 in
+    let (_, is_unsigned, _) : (64 ≤ length bytes) × (unsigned.now ≡ take (length bytes - 64) bytes)
+        × (signature.now ≡ drop (length bytes - 64) bytes) =
+      grind only (known.split_last_chunk-unsigned.ensures.value, known.in_ok-unsigned.is) in
+    ( (λ never. absurd (cc never))
+    , λ is.
+        let (whole, end, size_end, split, _) = is in
+        let front : unsigned.now ≡ shared 2 it.0 it.1 =
+          is_unsigned ∙ (cut-last bytes (shared 2 it.0 it.1) end 64 split size_end).0 in
+        let size : length unsigned.now ≡ 165 = ap length front ∙ shared-length 2 it whole in
+        absurd (grind only (size, known.as_array.ensures.value, known.in_err-as_array.is)) )
+
+pub shared-read_signed-returns {𝓁} : shared-read_signed-returns-goal {𝓁}
+shared-read_signed-returns known it =
+    let bytes = known.args.bytes.now in
+    let (unsigned, signature) = known.in_ok-unsigned.field-0 in
+    let found = known.in_ok-ratchet.field-0 in
+    let (_, is_unsigned, is_signature) : (64 ≤ length bytes) × (unsigned.now ≡ take (length bytes - 64) bytes)
+        × (signature.now ≡ drop (length bytes - 64) bytes) =
+      grind only (known.split_last_chunk-unsigned.ensures.value, known.in_ok-unsigned.is) in
+    let array_is : known.in_ok-as_array.field-0.now ≡ unsigned.now =
+      grind only (known.as_array.ensures.value, known.in_ok-as_array.is) in
+    let (whole, written) = (known.read-ratchet.ensures.value found).0 known.in_ok-ratchet.is in
+    let unsigned_is : unsigned.now ≡ shared 2 found.0 found.1 = sym array_is ∙ written in
+    -- Any session with these bytes is the one that was read.
+    let only : IsSessionKey bytes (session it.0 it.1)
+        → (found ≡ it) × Accepts it.1 unsigned.now signature.now =
+      λ is.
+        let (whole_it, end, size_end, split, accepted) = is in
+        let (front, back) = cut-last bytes (shared 2 it.0 it.1) end 64 split size_end in
+        let same : unsigned.now ≡ shared 2 it.0 it.1 = is_unsigned ∙ front in
+        let some_same = (known.read-ratchet.ensures.value it).1 (whole_it, array_is ∙ same) in
+        ( cc only (some_same, known.in_ok-ratchet.is)
+        , subst (λ m. Accepts it.1 m signature.now) (sym same)
+            (subst (Accepts it.1 (shared 2 it.0 it.1)) (sym (is_signature ∙ back)) accepted) ) in
+    elim known.if-verify.branch [
+      | inl way ↦
+          let accepted : Accepts found.1 unsigned.now signature.now = known.verify.ensures.value.0 way.if-verify.is in
+          let here : IsSessionKey bytes (session found.0 found.1) =
+            ( whole, signature.now, grind
+            , whole-again bytes unsigned.now signature.now (length bytes - 64) is_unsigned is_signature
+              ∙ ap (λ l. l ++ signature.now) unsigned_is
+            , subst (λ m. Accepts found.1 m signature.now) unsigned_is accepted ) in
+          ( (λ is. subst (λ (it : Ratchet × List ℕ). IsSessionKey bytes (session it.0 it.1)) (cc only (sym way.value-is ∙ is)) here)
+          , λ is. way.value-is ∙ ap Some (only is).0 )
+      | inr way ↦
+          ( (λ is. absurd (cc only (sym way.value-is ∙ is)))
+          , λ is.
+              let (same, accepted) = only is in
+              let yes : known.verify.result ≡ true =
+                known.verify.ensures.value.1 (subst (λ key. Accepts key unsigned.now signature.now) (ap (λ it. it.1) (sym same)) accepted) in
+              absurd (cc only (yes, way.if-verify.is)) ) ]

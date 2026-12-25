@@ -6,7 +6,7 @@ from Rattle.kdf.specs.Hmac use hmac
 from Rattle.megolm.specs.Ratchet use changed, first_changed, flat, new_part, step, steps
 from Rattle.megolm.types use ratchet-Ratchet as Ratchet
 from native.Bool use ltb
-from native.List use elements, ext_get_or, get_elem?, get_or, length, length-append, lengths, take
+from native.List use drop, drop_left, elements, ext_get_or, get_elem?, get_or, length, length-append, lengths, take, take_left
 from std.Bool use cond
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -132,3 +132,25 @@ flat-next parts n part is =
     ap flat (take_next parts n is)
     ∙ flat-append (take n parts) [ part ]
     ∙ ap (λ l. flat (take n parts) ++ l) (append-nil part)
+
+pub flat-length : (parts : List (List ℕ)) → ((i : ℕ) (part : List ℕ) → get_elem? parts i ≡ some part → length part ≡ 32)
+    → length (flat parts) ≡ 32 * length parts
+flat-length [] sizes = refl
+flat-length (part ∷ rest) sizes =
+    let here : length part ≡ 32 = sizes 0 part refl in
+    let behind = flat-length rest (λ i. sizes (suc i)) in
+    length-append part (flat rest) ∙ omega only (here, behind)
+
+-- Parts of one size are known from what they are behind each other.
+pub same-parts : (p q : List (List ℕ)) → length p ≡ length q
+    → ((i : ℕ) (part : List ℕ) → get_elem? p i ≡ some part → length part ≡ 32)
+    → ((i : ℕ) (part : List ℕ) → get_elem? q i ≡ some part → length part ≡ 32)
+    → flat p ≡ flat q → p ≡ q
+same-parts [] [] count sizes_p sizes_q same = refl
+same-parts [] (_ ∷ _) count sizes_p sizes_q same = absurd omega
+same-parts (_ ∷ _) [] count sizes_p sizes_q same = absurd omega
+same-parts (a ∷ p) (b ∷ q) count sizes_p sizes_q same =
+    let size : length a ≡ length b = sizes_p 0 a refl ∙ sym (sizes_q 0 b refl) in
+    let first : a ≡ b = sym (take_left a (flat p)) ∙ ap₂ take size same ∙ take_left b (flat q) in
+    let rest : flat p ≡ flat q = sym (drop_left a (flat p)) ∙ ap₂ drop size same ∙ drop_left b (flat q) in
+    λ i. first i ∷ same-parts p q omega (λ i. sizes_p (suc i)) (λ i. sizes_q (suc i)) rest i

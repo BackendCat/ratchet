@@ -4,6 +4,7 @@ Usage: vectors.py PROGRAM
 """
 
 import base64
+import string
 import sys
 
 from driver import Driver
@@ -213,7 +214,7 @@ for place in range(128):
 
 # One wrong symbol, or two in the wrong order. The check of the storage notices each.
 symbols = RECOVERY_KEY.replace(" ", "")
-mistyped = {symbols[:at] + other + symbols[at + 1:] for at in range(48) for other in symbols + "0OIl"}
+mistyped = {symbols[:at] + other + symbols[at + 1:] for at in range(48) for other in string.ascii_letters + string.digits}
 mistyped |= {symbols[:at] + symbols[at + 1] + symbols[at] + symbols[at + 2:] for at in range(47)}
 for text in mistyped - {symbols}:
     check_refused(["Text", "OtherKey"], "mistyped key", "read_key", text.encode(), *(it.encode() for it in KEY_CHECK))

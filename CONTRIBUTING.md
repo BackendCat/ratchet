@@ -5,8 +5,8 @@
 - Open an issue first for a change of a promise: a clause in a `src/` folder, or a definition in a `specs/` folder. A weaker clause, or a
   precondition, breaks callers' proofs. A stronger clause breaks none.
 - What Matrix clients send is read. Anything else is refused, and the session is as before.
-- The README's list of what is proved is the list. Do not add a sentence that no clause, theorem or test backs, and none that suggests
-  that secrecy is proved.
+- Each promise has a row in [docs/guarantees.md](docs/guarantees.md), with what holds it. Hold a new feature against the rows that are there. Do not add a
+  sentence that no clause, theorem or test backs, and none that suggests that secrecy is proved. A row that gets weaker needs a line in the changelog.
 
 ## Setting up
 
@@ -33,9 +33,13 @@ python3 -m pip install --require-hashes -r tests/requirements.txt
 tests/run.sh
 ```
 
-- `tests/vectors.py` has published results of RFC 7748, RFC 8032 and libolm, and damages a few messages, keys and saves at every bit.
+- `tests/vectors.py` has published results of RFC 7748, RFC 8032, libolm, matrix-rust-sdk and mautrix, and damages a few messages, keys and saves at every bit.
+- `tests/states.py` reads what released versions saved. `tests/states.py DRIVER VERSION` writes the file of a new one, once before each release.
+  The older files are never changed.
+- `tests/drawn.py` looks for a secret that comes twice, and refuses random bytes to the calls that need them.
 - `tests/compare.py` writes to and reads from vodozemac 0.10.0, the newest version that its Python package has: long random conversations,
   crossed starts, fallback keys, and each limit on both of its sides. `tests/run.sh SEED` repeats the course of a run, but not its keys.
+- `tests/speed.py .scratch/unproved/driver` prints how long the calls take. Nothing compares the numbers.
 
 Never put a key or a message of a real account into a test or an issue.
 

@@ -1,0 +1,8 @@
+Refused: moved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -76 +76,3 @@
+-    change().abort();
++    let pending = change();
++    pending.abort();
++    pending.abort();

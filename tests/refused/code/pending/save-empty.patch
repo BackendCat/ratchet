@@ -1,0 +1,6 @@
+Refused: impl-Saving-S-T-file
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -48 +48 @@
+-        self.file.as_slice()
++        &[]

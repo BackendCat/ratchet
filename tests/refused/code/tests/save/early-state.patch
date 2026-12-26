@@ -1,0 +1,7 @@
+Refused: has no visible field `next`
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -76 +76,2 @@
+-    change().abort();
++    let write = change().saving();
++    let state = write.next;

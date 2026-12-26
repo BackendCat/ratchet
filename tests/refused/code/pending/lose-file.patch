@@ -1,0 +1,6 @@
+Refused: impl-Pending-S-T-new
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -24 +24 @@
+-        Pending { write: Saving { file, next, output } }
++        Pending { write: Saving { file: vec![], next, output } }

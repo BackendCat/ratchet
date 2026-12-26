@@ -1,0 +1,9 @@
+Refused: impl-Saving-S-T-saved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -53 +53 @@
+-    pub fn saved<E>(self, written: Result<(), E>) -> Result<(S, T), E>
++    pub fn saved<E: Drop>(self, written: Result<(), E>) -> Result<(S, T), E>
+@@ -58 +58 @@
+-            Err(error) => Err(error),
++            Err(_error) => Ok((self.next, self.output)),

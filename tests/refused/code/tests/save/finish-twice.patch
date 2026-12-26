@@ -1,0 +1,8 @@
+Refused: moved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -76 +76,3 @@
+-    change().abort();
++    let write = change().saving();
++    let _ = write.saved(Err(1u8));
++    let _ = write.saved(Err(2u8));

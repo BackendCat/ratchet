@@ -1,0 +1,77 @@
+//! One poll submits a write. The second reports whether it succeeded.
+#![targets("x86_64-linux")]
+
+use pending::{Pending, Saving};
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+#[derive(Drop)]
+struct Delay {
+    waited: bool,
+}
+
+impl Future for Delay {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.waited {
+            return Poll::Ready(());
+        }
+        self.waited = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+async fn replace(write: Saving<u8, u8>, disk: &mut Vec<u8>, answer: Result<(), u8>) -> Result<(u8, u8), u8> {
+    *disk = write.file().to_vec();
+    Delay { waited: false }.await;
+    write.saved(answer)
+}
+
+fn poll_twice<F: Future + Drop>(mut future: F, cancel: bool) -> Option<F::Output>
+    requires { F-Future.reaches future future Poll.Pending }
+{
+    let mut context = Context::from_waker(Waker::noop());
+    if let Poll::Ready(output) = F::poll(&pin mut future, &mut context) {
+        return Some(output);
+    }
+    if cancel {
+        return None;
+    }
+    match F::poll(&pin mut future, &mut context) {
+        Poll::Ready(output) => Some(output),
+        Poll::Pending => None,
+    }
+}
+
+fn change() -> Pending<u8, u8> {
+    Pending::new(vec![2, 7], 2, 7)
+}
+
+#[test]
+fn confirmed() {
+    let mut disk = vec![];
+    let saved = poll_twice(replace(change().saving(), &mut disk, Ok(())), false);
+    assert!(saved == Some(Ok((2, 7))) && disk == vec![2, 7]);
+}
+
+#[test]
+fn error_after_replace() {
+    let mut disk = vec![];
+    let failed = poll_twice(replace(change().saving(), &mut disk, Err(3)), false);
+    assert!(failed == Some(Err(3)) && disk == vec![2, 7]);
+}
+
+#[test]
+fn cancelled_after_replace() {
+    let mut disk = vec![];
+    let cancelled = poll_twice(replace(change().saving(), &mut disk, Ok(())), true);
+    assert!(cancelled.is_none() && disk == vec![2, 7]);
+}
+
+#[test]
+fn stopped_before_submit() {
+    change().abort();
+}

@@ -1,0 +1,6 @@
+Refused: Drop
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -76 +76 @@
+-    change().abort();
++    drop(change());

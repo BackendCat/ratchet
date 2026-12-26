@@ -16,33 +16,34 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 ## Example
 
-In [room](examples/room/src/main.rt) two devices write to each other, share a room and go on after a restart.
-The [bot](examples/bot/src/main.rt) gets a command before the key that reads it. Both use the same
-[locked file](examples/local/src/lib.rt). This is the only place that tells a pending change whether the save worked.
+A bot answers each command once, also if it stops in between:
 
-<!-- example: examples/local/src/lib.rt 93-99 -->
+<!-- example: examples/bot/src/main.rt 48-58 -->
 ```rust
-    #[unconfined]
-    fn save<T: Drop>(self, pending: Pending<Device, T>) -> Result<(Local, T), Trouble> {
-        let write = pending.saving();
-        let written = self.replace(write.file());
-        let (device, output) = write.saved(written).map_err(Trouble::Save)?;
-        Ok((Local { place: self, device }, output))
+/// Answers what is new. The event is done and its answer waits in one save, so a restart doesn't answer twice.
+#[unconfined]
+fn work(mut bot: Local) -> Result<Local, Trouble> {
+    while let Some(event) = bot.device().unhandled() {
+        let id = event.id;
+        let known = event.text.plain.as_slice() == b"!status";
+        let texts: &[&[u8]] = if known { &[b"online"] } else { &[] };
+        (bot, _) = bot.change(|d| d.answer(id, texts))?;
     }
+    Ok(bot)
+}
 ```
 
-A [Device](device/src/lib.rt) owns the account, the sessions with one peer and the rooms. Call
-`device.write(&[b"one", b"two"])?` to get a `Pending` for both messages. It owns the device.
-Save it or call `abort()`. Only a successful save gives back the device and the messages.
-An error leaves you with the error alone. Reopen the latest durable file before doing anything else.
+`Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Begin with a copy of it, and of the [bot](examples/bot/src/main.rt).
+A device has your account, one peer, and the rooms with that peer. Each change takes the device, and gives a `Pending`. It has the new state and what may be sent, and
+**gives neither out until you report that the file is written**. Code that sends first, or forgets the save, doesn't compile.
+After an error the device is gone from memory: open the file again.
 
-The store must write exactly what it was given and tell the truth. Its bytes are secret.
-[What to store, and when](docs/storing.md) covers asynchronous stores, uncertain writes and clients with their own file.
+It can't notice a save that you report though it failed, a second program with a copy of the file, or a backup that comes back. Each makes two messages with one key.
+[What to store, and when](docs/storing.md) covers them, asynchronous stores, and clients with more peers.
+
+In [room](examples/room/src/main.rt) two devices share a room over a bad network.
 
 ## Install
-
-The tag below installs 0.3.0. For the unreleased examples and `Pending`, replace the ratchet
-`git_override` with a `local_path_override` pointing at this checkout.
 
 You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. Copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256 and HMAC are, since Bazel ignores a dependency's own overrides:
 
@@ -51,7 +52,7 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v0.3.0",
+    tag = "v0.4.0",
 )
 
 bazel_dep(name = "passhash")
@@ -74,9 +75,20 @@ This skips Olm and its agreement proof.
 
 ## Calls
 
-Start with `ratchet::device::Device` for a pair or `ratchet::Pending` for a whole client.
-The **sharp calls** below stay available in 0.4 for existing clients and custom formats.
-They give immediate access to changed state and output. Mixing them with a second owner of the same state is unsafe.
+Start with `ratchet::device::Device`. It is for one peer:
+
+| `ratchet::device::Device` | |
+|---|---|
+| `new()`, `restore(file)` | A new device, or the one in the file. Begin anew only if there is no file. |
+| `offer()`, `was_published(keys)` | Your keys for the peer. It is the same offer until you say that it is published. |
+| `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` sends the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
+| `receive(identity, letter)` | The text of a letter, or `None` if it can't be read. A room key in it reads what waited for it. |
+| `write(texts)`, `read(id, message)` | Messages of the room. A message without its key waits. |
+| `unhandled()`, `answer(id, texts)`, `handled(id)` | The next message to act on. `answer` queues the answer and marks the message as done, in one save. |
+| `unsent()`, `was_sent(id)` | What to send, again and again with the same id and bytes, until the server confirms it. |
+
+For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-with-many-peers), and change it with the calls below. They stay as they were in 0.3.0.
+**These calls give the new state and the message at once, so nothing but your program keeps the order.** Never use them on state that another owner has too.
 
 | `ratchet::olm` | |
 |---|---|
@@ -148,8 +160,8 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 - With each other's public keys, [both sides of X25519 get the same bytes](curve/laws). Olm still refuses an all-zero result.
 - [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. A new public ratchet key must be absent from the reader's kept chains. [Reading in a room](megolm/lemmas/Conversations.antt) relies on Ed25519 accepting the writer's signature.
 - For individual accounts and sessions, `restore` accepts exactly the bytes that `save` can give.
-- In the [history model](specs/History.antt), a released sending position has one text, even across failed saves and restarts.
-  This assumes one latest, atomic store. The file system and the device file codec are outside that proof.
+- In [any history of saves, crashes and restarts](docs/history.md), a place in a sending chain is used for one text only. This takes a store for granted that is honest, whole
+  and the only one. That a device's file holds all of the device is tested, not proved.
 - A new room session comes with the reader that reads it from its first message on, if Ed25519 accepts its signatures.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
 - Each secret key comes from a request of its own to the kernel.

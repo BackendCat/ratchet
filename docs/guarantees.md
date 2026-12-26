@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows cover 0.4.0 (unreleased). *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
+The rows are for 0.4.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -100,13 +100,16 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | A pending change must be passed on, submitted or aborted. Cancelling a submitted write loses both private values. | types and tests | `pending/src/lib.rt`, `tests/save`, `tests/refused/code/tests` |
 | A reported error gives only that error. Success returns the staged owner and output. The store receives the staged bytes. | proof | `Pending::new`, `saving`, `Saving::file`, `saved` |
 | A successful room batch puts one ciphertext and id per text in order in the pending device. A letter uses its last session. Room creation includes the first reader and the letter. | proof | `Device::write`, `letter`, `begin_room`, [Batch, WroteLetter and Started](../device/specs/Lib.antt) |
-| Every accepted letter adds its text to the pending device and keeps the room writer and outbox. | proof for the in-memory result | `Device::receive` |
+| Every accepted letter adds its text to the pending device. | proof for the in-memory result | `Device::receive` |
+| No other change than `write`, `answer`, `letter`, `first_letter` and `begin_room` moves the room writer or the next id. Only these and `was_sent` change the queue. | proof for the in-memory result | `SameWriter` in `offer`, `was_published`, `receive`, `read`, `handled`; `was_sent` |
+| `answer` queues its texts and marks the event in one save, so a crash doesn't double an answer. | proof for the queue, tests for the mark | `Device::answer`; `tests/restart` (`answered_once`), `bot.py` |
+| Only the event, message or request that is named is done, and a false room key doesn't replace a good one. | tests | `tests/restart` (`only_what_was_named_is_done`, `false_key`) |
+| A device takes letters of one identity key and writes to that one only. | tests | `tests/restart` (`one_peer`) |
 | Restarts keep first-letter consumption, delayed events, replay checks and retries. The bot resumes pending work. | tests with a simulated store and example files | `tests/restart`, `room.py`, `bot.py` |
-| In one history a released position can have only one text. Distinct positions require key separation to speak about bytes. | proof in the [history model](design-0.4.md), with the store assumptions below | [one-text, one-text-per-key, spent, overlap, only-overlap and fork](../specs/History.antt) |
+| In one history a released position can have only one text. Distinct positions require key separation to speak about bytes. | proof in the [history model](history.md), with [what it takes for granted](history.md#what-is-taken-for-granted) | [one-text, one-text-per-key, spent, overlap, only-overlap and fork](../specs/History.antt) |
 
-The device file codec, selection of the latest state and physical durability are outside the proof.
-The history counts only released messages. A private encryption lost before commit can be repeated.
-Retrying the same committed bytes is allowed. The sharp calls do not enforce the order.
+**Nothing** holds that a save that you report has happened, that the file is the latest one, or that no copy is in use elsewhere.
+That the device's file holds the whole device is tested, not proved. The calls of `olm` and `megolm` don't enforce any order.
 
 ## Together
 

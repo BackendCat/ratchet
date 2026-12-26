@@ -8,57 +8,46 @@ ratchet has no files and no network. It changes a session in memory, and your pr
 
 ## One pending change
 
-In 0.4, [Device](../device/src/lib.rt) is the owner for one pair of peers.
-It holds their sessions in last-use order, one current room writer and all their readers.
-Its file contains unencrypted secrets. A change consumes the device. Preparation can fail.
-Then reopen the file. Otherwise you have a `Pending<Device, T>` without `Drop`.
+A [Device](../device/src/lib.rt) has the account, the sessions with one peer, the room that you write in, and the readers of all rooms.
+Each change takes the device, and gives an error or a `Pending`. After an error, open the file again.
 
-1. For a normal stop before writing, call `abort()`. It gives nothing back.
-2. To write, move the change into `saving()`. Only the store should handle the resulting
-   `Saving`. Borrow `file()` to replace the whole file. Flush the new file, rename and flush the directory.
-3. Pass the result of that very write to `saved(result)`. Only `Ok(())` releases the new owner and output.
-   Passing a made-up success or reading the candidate file as a committed one defeats the order.
-4. On error discard the write. Even a clean device must be dropped before unlocking.
-   A second owner could fork the same chain.
+1. `saving()` gives a `Saving`. Only the part that writes files should have it, since `file()` has all secrets in it, and the messages.
+2. Replace the whole file with `file()`: write a new one, flush it, rename it, and flush the folder. Flush the folder above too if you have just made this one.
+3. Call `saved` with the result of that write. Only after `Ok(())` it gives you the device and what may be sent.
 
-For an asynchronous store, call `saving()` before the first await. Rattle can cancel a future,
-so it cannot hold a value without Drop across an await. Cancelling the write drops both private values.
-[The test](../tests/save/src/lib.rt) suspends after replacement, then cancels or delivers an error.
-Cancelling a future does not cancel a write already on its way. Wait for the writer to finish or
-prevent it from installing any later result before releasing the lock.
+**`saved` believes you.** After an `Ok(())` for a write that failed, the next start uses the same key for another message. Pass on what the file system said, and nothing else.
+A backend that only puts writes into a queue has not saved yet.
 
-**An error after replacement can leave the new file in place.** Under the same exclusive lock, resolve
-the latest complete generation. Make it durable before using it. The [example](../examples/local/src/lib.rt)
-syncs the file and directory on open. This assumes atomic replacement, reliable sync and a durable directory.
-When creating a directory, sync its parent too.
-If an I/O failure calls the contents into question, stop until the store can establish what survived.
-An older file, an empty file and a missing file are different. Never silently replace any of them.
+To stop before the write, call `abort()`. It gives nothing back, so look whether you can send before you make the change, or open the file again.
 
-## Deliveries and restarts
+**In a struct** that you change by `&mut self`, keep an `Option<Local>`: `take()` it, call `change`, and put back what that gives. After an error it is `None`, and nothing can go on by mistake.
 
-- `offer`, `was_published`, `first_letter`, `letter` and `begin_room` each stage a whole change.
-  The room starts with the sender, the original reader and the letter to its one peer together.
-  `write` takes a slice of texts and stages the entire batch once. Resend from `unsent()` with the
-  same route, id and bytes. Save `was_sent(id)` only after confirmation.
-- `receive` stages a used one-time key, session and accepted text together. It keeps a key letter
-  with the reader and retries the waiting room messages. A refused letter gives `None` after save.
-  The letters remain available through `letters()`. A bot acting on letters needs its own action log.
-- `read` takes a stable event id. A different event at a known index is a conflict. A message
-  without a matching reader waits, including one that may never be readable. Bound incoming work
-  at the application. The example has no eviction policy. Use `unhandled()` after restart.
-  Save `handled(id)` after acting. If the bot dies between these two steps, the destination must
-  recognize that id on retry. Printing a line cannot guarantee exactly one effect.
-- The old room example stored no ids or routes. `Device::restore` reads its version 1 files.
-  Old heard indices remain spent and have no pending action. Old unsent bytes have route
-  `Unknown`. Reconcile them before sending. The next write uses version 2. Individual account
-  and session formats are unchanged.
+**With an asynchronous store** call `saving()` before the first `await`. Rattle can cancel a future there, so it lets no `Pending` stay across it. Cancelling the write drops
+the device and the messages. [The test](../tests/save/src/lib.rt) does that after the file was replaced. A write that is under way can still arrive: wait for it, or
+make sure that it can't replace the file any more, before you open the file again or let go of the lock.
 
-For many peers use one private owner for the entire transaction. Build the candidate inside that owner,
-including any changed sessions, reader keys, server cursor, pending events, outgoing requests and ids.
-Return `Pending::new(file, owner, output)` once for the whole batch. Keep that constructor and the sharp
-calls below inside the implementation. Its author is responsible for including every change in the file.
-A database may commit that file and its indexes in one transaction. Wait for the transaction's durable
-commit before reporting success. Never save one session at a time during a single sync.
+**After an error the new file can be there or not.** Keep the lock, open the file, flush it and its folder, and go on from what it says, as [the example](../examples/local/src/lib.rt)
+does. If the disk itself fails, stop. No file, an empty file and an old file are three different things: never write a new device over one of them.
+
+What a device does for you, and what it doesn't:
+
+- `answer(id, texts)` queues the answer and marks the message as done in one save, so a crash neither loses the answer nor doubles it. If you act somewhere else than in the room,
+  do it first and call `handled(id)` then. After a crash in between it comes again, so the other place has to know the `id`.
+- Send what `unsent()` has with the same id and bytes each time. A server that says no changes nothing: try again later. Call `was_sent(id)` when it says yes.
+- `read` wants an id that belongs to this message alone. Another message with a known index is a `Conflict`. One without its key waits, also a forged one that never
+  gets a key. `waiting()` shows them, and `handled(id)` gives one up. Do that when there are too many.
+- `letters()` has all letters ever read, also those with keys. There is no call to forget one. A bot that acts on letters notes by itself which ones are done.
+- The text of a message goes when it is done. Its index and id stay, some 20 bytes for each. The whole file is written with each change.
+- For a second peer `first_letter` gives `OtherPeer`, and `receive` gives `None`.
+
+## A client with many peers
+
+Keep one owner for everything, and save it as a whole. Put all that a step changes into its file: sessions, readers, how far you have read what the server sent, events, and what is
+to be sent with its ids. Then return `Pending::new(file, owner, output)`, once for the step. Two rooms, or the letters of one sync, are one step or one after the other,
+never two at once. A database can write that file and its tables in one transaction. Report success when the commit is durable.
+
+`Pending` can't see whether the file has everything in it. What you forget there is lost, or used twice, after the next start. An outbox in another place than the sessions
+is the usual way to do that. If there is no other way, save the session first and the outbox after it: a message can then be lost, but no key is used twice.
 
 ## What there is to keep
 
@@ -79,7 +68,7 @@ A "letter" is a message between two devices (Olm) here, and a "message" is one i
 
 ## Step by step
 
-These are the sharp calls. A crash can come between any two of these lines. [tests/storing.py](../tests/storing.py) tries that for each list.
+For programs that use the calls of `olm` and `megolm` themselves. A crash can come between any two of these lines. [tests/storing.py](../tests/storing.py) tries that for each list.
 
 **Give out keys**
 

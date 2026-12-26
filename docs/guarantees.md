@@ -73,7 +73,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 
 | Promise | Held by | Where |
 |---|---|---|
-| A recovery key by another program is read, with any white space of Unicode in it | proof that each text of the specified form is; tests with published keys and those of mautrix | `from_text` (`complete`); `vectors.py` (`RECOVERY_KEY`), `compare.py: compare_storage` |
+| Recovery keys allow Unicode whitespace | proof that each text of the specified form is; matrix-rust-sdk keys, secrets from mautrix 0.21.2 and Python comparisons of `seal` | `from_text` (`complete`); `vectors.py` (`RECOVERY_KEY`), `compare.py: compare_storage` |
 | Invalid recovery text gives `Text`. A typo can still encode another key. Without a stored check, that key passes | proof of what is taken, tests with every single wrong symbol of one key | `from_text` (`read`, `failed`); `vectors.py` (`mistyped`) |
 | For a parsed key, malformed check fields give `Check` and a well-formed mismatch gives `OtherKey`. A match returns the same key | proof, tests | `from_bytes`, `checked_by` (`read`, `complete`, `failed`, `IsRefused`), `vectors.py`, `stable.py` |
 | What another program sealed is opened, and what `seal` writes others open | tests with secrets of mautrix, and with the same steps out of OpenSSL's parts; **nothing** for Element itself | `vectors.py` (`SEALED`), `compare.py: compare_storage` |

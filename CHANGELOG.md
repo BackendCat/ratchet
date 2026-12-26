@@ -1,19 +1,22 @@
 # Changelog
 
-## 0.4.0 - unreleased
+## 0.4.0 - 2026-12-26
 
-- A [Device](device/src/lib.rt) takes its account, sessions and queues through one save.
-  A successful change returns a `Pending` without Drop. Abort it or call `saving()`.
-  Only `saved(Ok(()))` after a durable write gives the device and output back.
-  If the outcome is uncertain, [reopen under the lock](docs/storing.md#one-pending-change).
-- [Room](examples/room/src/main.rt) writes a batch and retries the original ids and ciphertexts.
-  [Bot](examples/bot/src/main.rt) handles a command whose key arrives later, across restarts.
-  A client with more peers can use `Pending` with its own file.
-- The [history theorem](docs/design-0.4.md) covers repeated saves, failure and restart from the
-  latest copy. It assumes an honest store. Restoring an old writer can still reuse keys.
-- The immediate Olm and Megolm calls remain available as sharp calls for migration.
-  The bytes of accounts, sessions and exported readers from 0.1 through 0.3 are unchanged.
-  The example device reads its earlier file and writes version 2 with transaction and event ids.
+**The new room example cannot open the device files of the 0.3.0 example.** Use the old code to read them.
+One file could hold sessions with several peers, with no address on a letter that still had to go out.
+The new `Device` gives `OtherVersion`. [How to keep the old data](docs/storing.md#files-of-older-versions).
+
+The calls of `olm` and `megolm` stay the same. The individual accounts, sessions and readers saved by 0.1.0 through 0.3.0 still open.
+
+- `ratchet::device::Device` holds the sessions with one peer. A change takes the device. A successful save report
+  gives back the device and the result. Retry unconfirmed messages with their original bytes and transaction ids.
+- `answer(id, texts)` queues the replies and marks one pending event in the same save. A handled event keeps a receipt
+  without the text. A late key can unlock waiting messages. A contradictory key leaves the reader in place and a warning in `letters()`.
+- `ratchet::Pending` gives a client with its own store the same order of calls. The [room](examples/room) and
+  [bot](examples/bot) examples share a [file store](examples/local).
+- In [one history](docs/history.md), each sending position released after a commit has just one text.
+  This assumes a single honest store and private preparations. [What to store, and when](docs/storing.md)
+  covers failed writes, copies, backups and cancelled saves.
 
 ## 0.3.0 - 2026-12-26
 

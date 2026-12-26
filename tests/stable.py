@@ -1,0 +1,76 @@
+"""Check historical writes with the current driver and the read-only archive example."""
+import json
+import resource
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from driver import Driver
+
+driver = Driver(str(Path(sys.argv[1]).resolve()))
+archive = Path(sys.argv[2]).resolve()
+tests = Path(__file__).parent
+key = bytes(range(32))
+other = driver.call("key_text", bytes(32)).encode()
+for version in ("0.2.0", "0.3.0", "0.4.0", "0.4.1"):
+    row = json.loads((tests / "history" / f"ratchet-v{version}.json").read_text())
+    text = row["text"].encode()
+    iv, mac = (value.encode() for value in row["check"])
+    sealed = [value.encode() for value in row["sealed"]]
+    assert driver.call("key_text", key) == row["text"]
+    assert driver.call("read_key", text) == row["text"]
+    assert driver.call("read_key", other) == other.decode()
+    assert driver.refusal("read_key", b"bad!", b"", b"") == "Text"
+    for method in ("read_key", "check_parsed"):
+        assert driver.refusal(method, text, b"!", mac) == "Check"
+        assert driver.refusal(method, other, iv, mac) == "OtherKey"
+        assert driver.call(method, text, iv, mac) == row["text"]
+    assert driver.call("seal_with_iv", key, b"demo", b"sample", bytes(range(16))).split() == row["sealed"]
+    assert driver.bytes("open", key, b"demo", *sealed) == b"sample"
+    assert driver.refusal("open", key, b"other", *sealed) == "Code"
+    assert driver.refusal("open", key, b"demo", b"!", *sealed[1:]) == "Malformed"
+    print(version, "recovery and storage")
+
+for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"):
+    row = json.loads((tests / "states" / f"{version}.json").read_text())
+    for kind, saved in [("account", row["account"]["saved"]), ("sender", row["room"]["sender"]),
+                        *(("session", it["saved"]) for it in row["sessions"])]:
+        handle = driver.call("restore_" + kind, saved)
+        assert driver.call("save_" + kind, handle) == saved, (version, kind)
+    reader = row["room"]["reader"]
+    handle = driver.call("import", reader)
+    assert driver.call("export", handle, 300) == reader
+    if version.startswith("0.4."):
+        saved = row["device"]["saved"]
+        assert driver.call("resave", saved) == saved
+        assert driver.refusal("resave", saved[:-8]) == "Damaged"
+    print(version, "saved bytes")
+
+for who in ("alice", "bob"):
+    path = tests / "history" / f"ratchet-{who}.room"
+    data = path.read_bytes()
+    assert driver.refusal("resave", data) == "OtherVersion"
+    lines = [line for line in data.splitlines(keepends=True)
+             if line.startswith((b"reader ", b"heard-", b"letter ", b"unsent "))]
+    result = subprocess.check_output([archive, "--history", path])
+    assert result == b"ratchet-history 1\n" + b"".join(lines) + b"end\n"
+    assert data == path.read_bytes()
+    with tempfile.TemporaryDirectory() as folder:
+        cut = Path(folder) / who
+        for bad, reason in [(data[:-4], b"incomplete"), (b"other 2\n", b"header"),
+                            (data.replace(b"account ", b"account !", 1), b"invalid")]:
+            cut.write_bytes(bad)
+            run = subprocess.run([archive, "--history", cut], capture_output=True, timeout=10)
+            assert run.returncode == 1 and not run.stdout and reason in run.stderr
+            assert cut.read_bytes() == bad
+
+        def short_write():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (20, 20))
+
+        with (Path(folder) / "short").open("xb") as target:
+            run = subprocess.run([archive, "--history", path], stdout=target, stderr=subprocess.PIPE,
+                                 preexec_fn=short_write, timeout=10)
+            assert run.returncode != 0
+        assert path.read_bytes() == data
+    print(who, "history only", len(lines), "rows")

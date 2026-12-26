@@ -47,8 +47,8 @@ After a save error, wait for the write to finish. Reopen the stored file under t
 Keep `Saving::file()` private to the store. Its bytes include the messages and the keys. Sending from them, reporting a save that failed,
 using two copies or restoring an old one can reuse a key. See [what to store, and when](docs/storing.md).
 
-**Upgrading from 0.3.0.** The old room example's files need [its own reader](docs/storing.md#files-of-older-versions).
-The individual account and session formats stay the same.
+**Upgrading.** From 0.4.1, rebuild with the new tag. [Calls and saved bytes](docs/stable.md) stay compatible.
+Use the [read-only archive example](docs/storing.md#files-of-older-versions) for 0.3.0 room files. They lack destinations for pending letters.
 
 In [room](examples/room/src/main.rt) two devices share a room over a bad network.
 
@@ -57,8 +57,8 @@ In [room](examples/room/src/main.rt) two devices share a room over a bad network
 Start in an empty directory on x86-64 Linux with AVX2. You need Bash, Git, GCC, Python 3, curl, GNU tar, zstd, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
 
 ```sh
-curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.1.tar.gz | tar -xz &&
-  cd ratchet-0.4.1 && mkdir -p .cache/upstream &&
+curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v1.0.0.tar.gz | tar -xz &&
+  cd ratchet-1.0.0 && mkdir -p .cache/upstream &&
   curl -fL https://github.com/BackendCat/rattle-prebuilt/releases/download/rattle-3237c1496/rattle-3237c1496-linux-x86_64.tar.zst |
   tar --zstd -xC .cache/upstream &&
   bazel run //examples/bot -- "$PWD/devices"
@@ -73,7 +73,7 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v0.4.1",
+    tag = "v1.0.0",
 )
 
 bazel_dep(name = "passhash")
@@ -102,14 +102,16 @@ Start with `ratchet::device::Device`. It is for one peer:
 |---|---|
 | `new()`, `restore(file)` | A new device, or the one in the file. Begin anew only if there is no file. |
 | `offer()`, `was_published(keys)` | Your keys for the peer. It is the same offer until you say that it is published. |
-| `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` sends the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
+| `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` queues the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
 | `receive(identity, letter)`, `letters()` | `None` for a refused letter. Accepted letters stay as `Received::Text` or `Received::ConflictingKey`. [Report a conflict](docs/storing.md#one-peer) after saving. |
 | `write(texts)`, `read(id, message)` | Messages of the room. A message without its key waits. |
 | `waiting()`, `give_up(id)` | Inspect waiting messages or discard one. |
 | `unhandled()`, `answer(id, texts)`, `handled(id)` | Act on a pending event once. `answer` queues the answer and marks the event in one save. Both ways of marking drop the text and keep the receipt. |
 | `unsent()`, `was_sent(id)` | What to send, again with the same id and bytes, until the server confirms it. |
 
-Authenticate the peer first. After the first accepted or sent letter, `first_letter` for another identity gives `OtherPeer` and `receive` from it gives `None`.
+Authenticate the peer first. After the first accepted or queued letter, `first_letter` for another identity gives `OtherPeer` and `receive` from it gives `None`.
+
+A `Device` retains letters and may accept an earlier room reader automatically. For a [limit on readable history](docs/storing.md#keeping-only-part-of-a-room), use the individual calls.
 
 For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-with-many-peers), and change it with the calls below. They stay as they were in 0.3.0.
 **These calls give the new state and the message at once, so nothing but your program keeps the order.** Never use them on state that another owner has too.
@@ -137,6 +139,7 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 | `ratchet::secret_storage` | |
 |---|---|
 | `StorageKey::from_text(text, check)` | Parse the recovery key. With `None` this checks only its encoding. Supply the stored key check when both `iv` and `mac` are present. Use `open` on each secret before changing keys. |
+| `key.checked_by(&check)` | Check a previously parsed key against the stored fields. [Recovery errors](docs/stable.md). |
 | `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. A key goes in as `to_base64` of its bytes. |
 | `SigningKey::from_secret(secret)` | A key for cross-signing. Compare `public_key()` with the published one, then `sign` the keys of your own device. |
 | `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. It makes no keys for cross-signing: each is 32 random bytes. |

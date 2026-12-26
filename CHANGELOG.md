@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0 - 2026-12-26
+
+The [1.x contract](docs/stable.md) keeps public calls, types, errors,
+named proof imports, saved bytes and messages compatible. From 0.4.1,
+change the tag and rebuild. Keep passhash at v0.3.0.
+
+- `StorageKey::checked_by` checks an already parsed key against stored fields.
+  `from_text` still accepts an optional check in one call.
+- The [archive example](docs/storing.md#files-of-older-versions) reads a copy
+  of a 0.3.0 room file. The live reader refuses it because pending letters
+  have no destination. Keep the original and review outstanding items.
+- The [storage guide](docs/storing.md#keeping-only-part-of-a-room) explains
+  how an earlier reader can restore discarded history. A Device can install
+  one automatically. Use individual calls for a retention limit.
+
 ## 0.4.1 - 2026-12-26
 
 No call, no saved state and no message changes.

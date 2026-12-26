@@ -319,3 +319,19 @@ fn late_conflict() {
     let (bob, ()) = save(bob.give_up(12), &mut b);
     assert!(bob.waiting().is_empty() && bob.unhandled().unwrap().id == 11);
 }
+
+#[test]
+#[unconfined]
+fn recovery_steps() {
+    use ratchet::secret_storage::{KeyCheck, KeyError, StorageKey};
+    let Ok(key) = StorageKey::from_bytes([1; 32], None) else { panic!("key") };
+    let text = key.to_text();
+    let invalid = KeyCheck { iv: String::new(), mac: String::new() };
+    assert!(matches!(StorageKey::from_text("!", Some(&invalid)), Err(KeyError::Text)));
+    let Ok(parsed) = StorageKey::from_text(&text, None) else { panic!("parse") };
+    assert!(matches!(parsed.checked_by(&invalid), Err(KeyError::Check)));
+    let Ok(check) = key.check() else { panic!("randomness") };
+    let Ok(other) = StorageKey::from_bytes([2; 32], None) else { panic!("key") };
+    assert!(matches!(other.checked_by(&check), Err(KeyError::OtherKey)));
+    assert!(key.checked_by(&check).is_ok());
+}

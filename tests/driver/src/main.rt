@@ -75,6 +75,16 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
             return Ok(format!("{before};{after};{}", told(&it)));
         }
 
+        ("resave", [file]) => {
+            let device = match Device::restore(&bytes(file)) {
+                Ok(it) => it,
+                Err(error) => return Err(format!("{error:?}")),
+            };
+            let write = device.write(&[]).unwrap().saving();
+            let copy = write.file().to_vec();
+            let _ = write.saved(Err::<(), u8>(1));
+            copy
+        }
         ("old_device", [file]) => {
             let Ok(it) = Device::restore(&bytes(file)) else { return Err(String::from("Refused")) };
             let mut texts: Vec<String> = vec![];
@@ -271,6 +281,11 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
             };
         }
         // What comes back is the text as this library writes it.
+        ("check_parsed", [text, iv, mac]) => {
+            let check = KeyCheck { iv: string(iv), mac: string(mac) };
+            let key = StorageKey::from_text(&string(text), None).unwrap();
+            return checked(key.checked_by(&check));
+        }
         ("read_key", [text]) => return checked(StorageKey::from_text(&string(text), None)),
         ("read_key", [text, iv, mac]) => {
             let check = KeyCheck { iv: string(iv), mac: string(mac) };

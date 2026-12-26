@@ -2,7 +2,7 @@
 
 module(
     name = "ratchet",
-    version = "0.4.1",
+    version = "1.0.0",
 )
 
 bazel_dep(name = "rattle")

@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are for 0.4.1. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
+The rows are for 1.0.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -66,15 +66,16 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | `restore(save())` gives the same account or session, with the kept secrets | proof, tests | `save`, `restore`, `Invariants.antt`; `compare.py: again` |
 | Any other bytes give `None`: cut, longer, of another kind, or a state with more keys, chains or missing messages than are kept, with a chain twice, the missing ones out of order, or a one-time key whose halves don't belong together. That a state is old, or was put together by somebody, it can't tell | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
 | An Olm session takes at most 7,949 bytes, an account 66,199, a room 165 | proof of the limits, sizes counted by hand | `IsSession`, `IsAccount` |
-| A state of a released version is read by each later one, and so are the messages that it still waited for | tests with states that each release saved | `states.py`, `states/` |
+| Individual states and waiting messages from 0.1 onward and device files from 0.4 onward still read back | tests with states that each release saved | `states.py`, `states/`, `stable.py` |
+| A 0.3 room file gives `OtherVersion` in the live reader. The archive example exports readers, receipts with their texts, letters and pending items in order | tests on both historical files | `stable.py`, `history/` |
 
 **Read and write the secret storage**
 
 | Promise | Held by | Where |
 |---|---|---|
 | A recovery key by another program is read, with any white space of Unicode in it | proof that each text of the specified form is; tests with published keys and those of mautrix | `from_text` (`complete`); `vectors.py` (`RECOVERY_KEY`), `compare.py: compare_storage` |
-| A mistyped one is `Text`, or `OtherKey` if the storage says something about its key. Without that, one wrong symbol in 256 can pass | proof of what is taken, tests with every single wrong symbol of one key | `from_text` (`read`, `failed`); `vectors.py` (`mistyped`) |
-| A key that is not the storage's is `OtherKey`, and a check that is none is `Check` | proof, tests | `from_bytes` (`IsRefused`); `vectors.py` |
+| Invalid recovery text gives `Text`. A typo can still encode another key. Without a stored check, that key passes | proof of what is taken, tests with every single wrong symbol of one key | `from_text` (`read`, `failed`); `vectors.py` (`mistyped`) |
+| For a parsed key, malformed check fields give `Check` and a well-formed mismatch gives `OtherKey`. A match returns the same key | proof, tests | `from_bytes`, `checked_by` (`read`, `complete`, `failed`, `IsRefused`), `vectors.py`, `stable.py` |
 | What another program sealed is opened, and what `seal` writes others open | tests with secrets of mautrix, and with the same steps out of OpenSSL's parts; **nothing** for Element itself | `vectors.py` (`SEALED`), `compare.py: compare_storage` |
 | `open` gives back what `seal` got, with the same key and name | proof | `seal` (`opens`), `open` (`complete`) |
 | Malformed fields give `Malformed`. Well-formed fields that fail the code check give `Code`. Neither error returns a secret. Only the vector, `iv`, can be changed [without an error](#what-we-do-not-promise) | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
@@ -159,6 +160,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 - **Which session to write with.** Take the one that read last, as `examples/room` does.
 - **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.
+- **That forgotten history stays forgotten.** A Device keeps letters and can install earlier readers. Use [individual calls with an independent cutoff](storing.md#keeping-only-part-of-a-room) if this matters.
 - **Who made an imported key.** `import` proves nothing, also if the session's id is right: a false one can't show you a false message, but can keep you from reading the
   true ones. [Limit both readers to permitted history](storing.md#keeping-only-part-of-a-room) first. Let it replace yours only if `continues` is true **and** its `first_known_index()` is still lower. Else keep
   yours, since one that starts later can't read what is before. For the messages that only the imported one reads, a source that you trust is all there is.
@@ -167,7 +169,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
 - **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
-- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 0.4.1. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 1.0.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.
@@ -178,7 +180,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 
 ## Using another release
 
-The [caller](first-use.md) pins v0.4.1. Within 0.x, public types, error cases
-and proof imports may change between minor releases. Rebuild the caller
-and its proofs before upgrading. Check any file compatibility promises
-separately.
+The [caller](first-use.md) pins v1.0.0. See the [1.x contract](stable.md) for
+public types, calls, errors, proof imports and byte formats. From 0.4.1
+rebuild with the same passhash pin. Read a 0.3.0 room file only as
+[history](storing.md#files-of-older-versions).

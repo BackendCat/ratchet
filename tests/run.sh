@@ -7,9 +7,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/unproved.sh tests/driver
 tools/unproved.sh examples/room
+tools/unproved.sh examples/archive
 tools/unproved.sh examples/bot
 "${PYTHON:-python3}" tests/vectors.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/states.py .scratch/unproved/driver
+"${PYTHON:-python3}" tests/stable.py .scratch/unproved/driver .scratch/unproved/archive
 "${PYTHON:-python3}" tests/drawn.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/storing.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/lives.py .scratch/unproved/driver

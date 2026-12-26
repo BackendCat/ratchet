@@ -1,0 +1,87 @@
+//! Read a trusted copy of a 0.3.0 room file. Never resume a writer or send a letter.
+#![targets("x86_64-linux")]
+
+use ratchet::from_base64;
+use ratchet::megolm::{GroupSession, InboundGroupSession};
+use ratchet::olm::{Account, Session};
+use std::{env, fs};
+use std::io::{self, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = env::args().skip(1);
+    let (Some(flag), Some(path), None) = (args.next(), args.next(), args.next()) else {
+        eprintln!("usage: archive --history COPY");
+        return 2;
+    };
+    if flag != "--history" {
+        eprintln!("usage: archive --history COPY");
+        return 2;
+    }
+    let file = match fs::read_to_string(path) {
+        Ok(file) => file,
+        Err(why) => {
+            eprintln!("could not read the room file: {why}");
+            return 1;
+        }
+    };
+    if file.lines().next() != Some("ratchet-room 1") {
+        eprintln!("expected a 0.3.0 room file with header ratchet-room 1");
+        return 1;
+    }
+    let Some(history) = read(&file) else {
+        eprintln!("incomplete or invalid 0.3.0 room file. Keep the original");
+        return 1;
+    };
+    let mut output = io::stdout();
+    if output.write_all(history.as_bytes()).is_err() || output.flush().is_err() {
+        eprintln!("could not finish writing the history. Discard the partial export");
+        return 1;
+    }
+    0
+}
+
+// Buffer the export until the last line and every nested record have been checked.
+#[unconfined]
+fn read(file: &str) -> Option<String> {
+    let mut lines = file.lines();
+    if lines.next()? != "ratchet-room 1" { return None; }
+    let mut lines: Vec<&str> = lines.collect();
+    if lines.pop()? != "end" { return None; }
+    let mut output = String::from("ratchet-history 1\n");
+    let (mut account, mut sender, mut reader) = (false, false, false);
+    for line in lines {
+        let (tag, encoded) = line.split_once(' ')?;
+        let bytes = from_base64(encoded)?;
+        match tag {
+            "account" if !account => {
+                Account::restore(&bytes)?;
+                account = true;
+                continue;
+            }
+            "session" => {
+                Session::restore(&bytes)?;
+                continue;
+            }
+            "sender" if !sender => {
+                GroupSession::restore(&bytes)?;
+                sender = true;
+                continue;
+            }
+            "reader" => {
+                InboundGroupSession::import(&bytes).ok()?;
+                reader = true;
+            }
+            "letter" | "unsent" => {}
+            _ => {
+                if !reader { return None; }
+                tag.strip_prefix("heard-")?.parse::<u32>().ok()?;
+            }
+        }
+        output.push_str(line);
+        output.push('\n');
+    }
+    if !account { return None; }
+    output.push_str("end\n");
+    Some(output)
+}

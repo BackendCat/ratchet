@@ -191,9 +191,9 @@ If a request fails, you don't know what the storage has. That is not the same as
 Without the waiting messages and the place, whatever came while a key was missing or after the backup is never shown, and nothing says so. Without the
 indexes, an old message that somebody sends again looks new.
 
-Only if all its history may be kept, use [Device](../device/src/lib.rt) to `restore` the backup, and never send from it or save it. `letters()`, `waiting()` and `unhandled()` show what it has.
-Of `unsent()`, give what goes to a room to `read` under an id that is not in use, and its text is there. A new `Device` can't take the old readers, so
-keep the old file as long as you want to read old messages, each time from a fresh `restore`. Check the same limit before opening a 0.3.0 room file.
+If retention allows, `restore` a fresh [Device](../device/src/lib.rt) from the backup for inspection only. Use `letters()`, `waiting()`, `unhandled()` and `unsent()`.
+Never save or send. `Device::read` requires a commit. Reading an unsent room message without writing needs a separately retained room reader.
+Check retention before opening a 0.3.0 room file too.
 
 **Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [the example store](../examples/local/src/lib.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
 

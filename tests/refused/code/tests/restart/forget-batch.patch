@@ -1,0 +1,8 @@
+Refused: Drop
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -56,3 +56,3 @@
+     let (alice, (_, key)) = save(alice.begin_room(), &mut a);
+-    alice.write(&[b"cancelled"]).unwrap().abort();
++    alice.write(&[b"cancelled"]).unwrap();
+     let alice = Device::restore(&a).unwrap();

@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "restart",
+    deps = ["//:ratchet", "@rattle//library/std"],
+)
+
+rattle_test(name = "test", size = "small", crate = ":restart")

@@ -1,0 +1,7 @@
+Refused: moved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -37,2 +37,3 @@
+     fail(bob.receive(&from.identity, &letter), &mut b, false);
++    let _ = bob.unsent();
+     let bob = Device::restore(&b).unwrap();

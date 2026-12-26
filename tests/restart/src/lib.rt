@@ -1,0 +1,105 @@
+//! A store may lose the acknowledgement even when the write landed.
+#![targets("x86_64-linux")]
+
+use ratchet::device::{Change, Device, Error, Reading, Route};
+use ratchet::olm::{Account, Kind};
+use ratchet::to_base64;
+
+fn save<T: Drop>(change: Change<T>, disk: &mut Vec<u8>) -> (Device, T) {
+    let write = change.unwrap().saving();
+    *disk = write.file().to_vec();
+    write.saved(Ok::<(), u8>(())).unwrap()
+}
+
+fn fail<T: Drop>(change: Change<T>, disk: &mut Vec<u8>, landed: bool) {
+    let write = change.unwrap().saving();
+    if landed {
+        *disk = write.file().to_vec();
+    }
+    assert!(write.saved(Err(1u8)).is_err());
+}
+
+#[test]
+#[unconfined]
+fn first_letter() {
+    let (mut a, mut b) = (vec![], vec![]);
+    let (alice, ()) = save(Device::new(), &mut a);
+    let (bob, ()) = save(Device::new(), &mut b);
+    let (alice, from) = save(alice.offer(), &mut a);
+    let (bob, offer) = save(bob.offer(), &mut b);
+    drop(bob);
+    let (bob, again) = save(Device::restore(&b).unwrap().offer(), &mut b);
+    assert!(again.one_time == offer.one_time);
+    let (bob, ()) = save(bob.was_published(&offer), &mut b);
+    let (alice, (id, letter)) = save(alice.first_letter(&offer, b"one"), &mut a);
+    let outgoing = alice.unsent().first().unwrap();
+    assert!(outgoing.route == Route::Letter(Kind::First) && outgoing.id == id);
+    fail(bob.receive(&from.identity, &letter), &mut b, false);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.letters().is_empty());
+    fail(bob.receive(&from.identity, &letter), &mut b, true);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.letters().first().unwrap().as_slice() == b"one");
+    let (bob, repeat) = save(bob.receive(&from.identity, &letter), &mut b);
+    assert!(repeat.is_none() && bob.letters().len() == 1);
+}
+
+#[test]
+#[unconfined]
+fn batch_and_late_key() {
+    let (mut a, mut b) = (vec![], vec![]);
+    let (alice, ()) = save(Device::new(), &mut a);
+    let (bob, ()) = save(Device::new(), &mut b);
+    let (alice, from) = save(alice.offer(), &mut a);
+    let (bob, offer) = save(bob.offer(), &mut b);
+    let (alice, (_, _)) = save(alice.first_letter(&offer, b"first"), &mut a);
+    let (alice, (_, key)) = save(alice.begin_room(), &mut a);
+    alice.write(&[b"cancelled"]).unwrap().abort();
+    let alice = Device::restore(&a).unwrap();
+    fail(alice.write(&[b"not sent"]), &mut a, false);
+    let alice = Device::restore(&a).unwrap();
+    assert!(alice.unsent().len() == 2);
+    fail(alice.write(&[b"alpha", b"beta"]), &mut a, true);
+    let alice = Device::restore(&a).unwrap();
+    assert!(alice.unsent().len() == 4);
+    let first = alice.unsent().get(2).unwrap();
+    let second = alice.unsent().get(3).unwrap();
+    assert!(first.id < second.id && second.route == Route::Room);
+    let (bob, waiting) = save(bob.read(7, &first.bytes), &mut b);
+    assert!(matches!(waiting, Reading::Waiting));
+    let (bob, conflict) = save(bob.read(7, &second.bytes), &mut b);
+    assert!(matches!(conflict, Reading::Conflict) && bob.waiting().len() == 1);
+    fail(bob.receive(&from.identity, &key), &mut b, true);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.waiting().is_empty());
+    let work = bob.unhandled().unwrap();
+    assert!(work.id == Some(7) && work.text.index == 0 && work.text.plain.as_slice() == b"alpha");
+    let (bob, conflict) = save(bob.read(8, &first.bytes), &mut b);
+    assert!(matches!(conflict, Reading::Conflict));
+    let (bob, repeat) = save(bob.read(7, &first.bytes), &mut b);
+    assert!(matches!(repeat, Reading::Repeat(0)));
+    let (bob, ()) = save(bob.handled(7), &mut b);
+    assert!(bob.unhandled().is_none());
+    let (bob, fresh) = save(bob.read(8, &second.bytes), &mut b);
+    assert!(matches!(fresh, Reading::Fresh(_)) && bob.unhandled().unwrap().text.index == 1);
+    let id = first.id;
+    fail(alice.was_sent(id), &mut a, false);
+    assert!(Device::restore(&a).unwrap().unsent().len() == 4);
+}
+
+#[test]
+#[unconfined]
+fn old_room_file() {
+    let account = to_base64(&Account::new().unwrap().save());
+    let old = format!("ratchet-room 1\naccount {account}\nletter YQ\nunsent Yg\nend\n");
+    let device = Device::restore(old.as_bytes()).unwrap();
+    let mut disk = vec![];
+    save(device.offer(), &mut disk);
+    let device = Device::restore(&disk).unwrap();
+    assert!(device.letters().first().unwrap().as_slice() == b"a");
+    let item = device.unsent().first().unwrap();
+    assert!(item.route == Route::Unknown && item.bytes.as_slice() == b"b");
+    assert!(matches!(Device::restore(b"ratchet-room 3\n"), Err(Error::OtherVersion)));
+    assert!(matches!(Device::restore(b"ratchet-room 2\n"), Err(Error::Damaged)));
+    assert!(matches!(Device::restore(b""), Err(Error::Damaged)));
+}

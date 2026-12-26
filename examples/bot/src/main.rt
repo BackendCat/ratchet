@@ -1,8 +1,8 @@
-//! The command comes before its key. Restart after each arrives.
+//! The command comes before its key, and the answer goes out after a restart.
 #![targets("x86_64-linux")]
 
 use local::{Local, Trouble};
-use ratchet::device::Reading;
+use ratchet::device::{Reading, Route};
 use std::{env, fs};
 
 #[unconfined]
@@ -22,7 +22,7 @@ fn run(folder: &str) -> Result<(), Trouble> {
     let (bot, text) = bot.change(|d| d.receive(&a.identity, &hello))?;
     text.ok_or(Trouble::NotRead)?;
     let (alice, (_, key)) = alice.change(|d| d.begin_room())?;
-    let (_, batch) = alice.change(|d| d.write(&[b"!status"]))?;
+    let (alice, batch) = alice.change(|d| d.write(&[b"!status"]))?;
     let (_, command) = batch.first().ok_or(Trouble::NotRead)?;
     let (bot, reading) = bot.change(|d| d.read(7, command))?;
     assert!(matches!(reading, Reading::Waiting));
@@ -31,20 +31,42 @@ fn run(folder: &str) -> Result<(), Trouble> {
     let bot = Local::open(folder, "bot")?;
     let (bot, text) = bot.change(|d| d.receive(&a.identity, &key))?;
     text.ok_or(Trouble::NotRead)?;
+    let (bot, (_, own)) = bot.change(|d| d.begin_room())?;
     drop(bot);
-    deliver(Local::open(folder, "bot")?)?;
-    deliver(Local::open(folder, "bot")?)
-}
-
-#[unconfined]
-fn deliver(mut bot: Local) -> Result<(), Trouble> {
-    while let Some(event) = bot.device().unhandled() {
-        let id = event.id.ok_or(Trouble::NotRead)?;
-        if event.text.plain.as_slice() == b"!status" {
-            // A real destination must deduplicate this id if the bot dies here.
-            println!("event-{id}: online");
+    let (mut alice, _) = alice.change(|d| d.receive(&b.identity, &own))?;
+    drop(work(Local::open(folder, "bot")?)?);
+    for (id, bytes) in deliver(work(Local::open(folder, "bot")?)?)? {
+        let (next, reading) = alice.change(|d| d.read(id, &bytes))?;
+        alice = next;
+        if let Reading::Fresh(it) = reading {
+            println!("to Alice: {}", String::from_utf8_lossy(&it.plain));
         }
-        (bot, ()) = bot.change(|d| d.handled(id))?;
     }
     Ok(())
+}
+
+/// Answers what is new. The event is done and its answer waits in one save, so a restart doesn't answer twice.
+#[unconfined]
+fn work(mut bot: Local) -> Result<Local, Trouble> {
+    while let Some(event) = bot.device().unhandled() {
+        let id = event.id;
+        let known = event.text.plain.as_slice() == b"!status";
+        let texts: &[&[u8]] = if known { &[b"online"] } else { &[] };
+        (bot, _) = bot.change(|d| d.answer(id, texts))?;
+    }
+    Ok(bot)
+}
+
+/// Sends what waits, with the same id and bytes each time, until the server confirms it.
+#[unconfined]
+fn deliver(mut bot: Local) -> Result<Vec<(u64, Vec<u8>)>, Trouble> {
+    let mut server = vec![];
+    while let Some(it) = bot.device().unsent().first() {
+        let id = it.id;
+        if it.route == Route::Room {
+            server.push((id, it.bytes.clone()));
+        }
+        (bot, ()) = bot.change(|d| d.was_sent(id))?;
+    }
+    Ok(server)
 }

@@ -6,10 +6,8 @@
 
 #![targets("x86_64-linux")]
 
-mod device;
-mod place;
-
-use device::{Device, Trouble};
+use local::{Local, Trouble};
+use ratchet::device::{Error, Reading};
 use std::env;
 use std::fs;
 use std::process;
@@ -31,11 +29,12 @@ fn main() -> u8 {
             return 0;
         }
         Err(Trouble::File(error)) => eprintln!("{folder}: {error}"),
+        Err(Trouble::Save(error)) => eprintln!("can't save, so nothing more is sent: {error}"),
         Err(Trouble::NotEmpty) => eprintln!("there is a device in {folder} already"),
         Err(Trouble::InUse) => eprintln!("another program uses the files in {folder}"),
-        Err(Trouble::OtherVersion) => eprintln!("another version of this program wrote the files in {folder}: use that one"),
-        Err(Trouble::Damaged) => eprintln!("a file in {folder} is damaged"),
-        Err(Trouble::NoResult) => eprintln!("a key or a message could not be made"),
+        Err(Trouble::Device(Error::OtherVersion)) => eprintln!("another version of this program wrote the files in {folder}: use that one"),
+        Err(Trouble::Device(Error::Damaged)) => eprintln!("a file in {folder} is damaged"),
+        Err(Trouble::Device(Error::NoResult)) => eprintln!("a key or a message could not be made"),
         Err(Trouble::NotRead) => eprintln!("a letter could not be read"),
     }
     1
@@ -43,70 +42,69 @@ fn main() -> u8 {
 
 #[unconfined]
 fn conversation(folder: &str) -> Result<(), Trouble> {
-    let (mut alice, mut bob) = (Device::create(folder, "alice")?, Device::create(folder, "bob")?);
-    let (alices, bobs) = (alice.offer()?, bob.offer()?);
-    alice.was_published(&alices);
-    bob.was_published(&bobs);
+    let (alice, a) = Local::create(folder, "alice")?.change(|d| d.offer())?;
+    let (bob, b) = Local::create(folder, "bob")?.change(|d| d.offer())?;
+    let (alice, ()) = alice.change(|d| d.was_published(&a))?;
+    let (bob, ()) = bob.change(|d| d.was_published(&b))?;
 
-    // Both write before they have read anything, and Alice twice.
-    let hello = alice.first_letter(&bobs, b"hello")?;
-    let key = alice.begin_room()?;
-    let greeting = bob.first_letter(&alices, b"hi there")?;
+    // Both write before they have read anything. Alice's key overtakes her first letter.
+    let (alice, (first, hello)) = alice.change(|d| d.first_letter(&b, b"hello"))?;
+    let (alice, (second, key)) = alice.change(|d| d.begin_room())?;
+    let (bob, (_, greeting)) = bob.change(|d| d.first_letter(&a, b"hi there"))?;
+    let (bob, text) = bob.change(|d| d.receive(&a.identity, &key))?;
+    text.ok_or(Trouble::NotRead)?;
+    let (bob, text) = bob.change(|d| d.receive(&a.identity, &hello))?;
+    println!("to Bob: {}", String::from_utf8_lossy(&text.ok_or(Trouble::NotRead)?));
+    let (alice, text) = alice.change(|d| d.receive(&b.identity, &greeting))?;
+    println!("to Alice: {}", String::from_utf8_lossy(&text.ok_or(Trouble::NotRead)?));
+    let (alice, ()) = alice.change(|d| d.was_sent(first))?;
+    let (alice, ()) = alice.change(|d| d.was_sent(second))?;
 
-    // Her second letter overtakes the first.
-    bob.receive(&alices.identity, &key)?;
-    println!("to Bob: {}", String::from_utf8_lossy(&bob.receive(&alices.identity, &hello)?));
-    println!("to Alice: {}", String::from_utf8_lossy(&alice.receive(&bobs.identity, &greeting)?));
-    for letter in [&hello, &key] {
-        alice.was_sent(&letter.bytes);
-    }
-
-    let mut sent = Vec::new();
-    for text in ["first", "late", "third", "lost", "twice", "changed"] {
-        sent.push(alice.write(text.as_bytes())?);
-    }
+    let texts: &[&[u8]] = &[b"first", b"late", b"third", b"lost", b"twice", b"changed"];
+    let (alice, mut sent) = alice.change(|d| d.write(texts))?;
+    let mut bob = bob;
     for at in [0, 2, 1, 4] {
-        if let Some(message) = sent.get(at) {
-            show("Bob", &mut bob, message)?;
+        if let Some((id, message)) = sent.get(at) {
+            bob = show("Bob", bob, *id, message)?;
         }
     }
-
-    if let Err(Trouble::InUse) = Device::open(folder, "alice") {
+    if let Err(Trouble::InUse) = Local::open(folder, "alice") {
         println!("a second program for Alice: refused, since the first still runs");
     }
     println!("both programs end, and start again");
     drop((alice, bob));
-    let (mut alice, mut bob) = (Device::open(folder, "alice")?, Device::open(folder, "bob")?);
-    let again = alice.receive(&bobs.identity, &greeting);
-    println!("again to Alice: {}", if again.is_ok() { "read" } else { "refused" });
-    if let Some(message) = sent.get(4) {
-        show("Bob", &mut bob, message)?;
+    let alice = Local::open(folder, "alice")?;
+    let bob = Local::open(folder, "bob")?;
+    let (mut alice, again) = alice.change(|d| d.receive(&b.identity, &greeting))?;
+    println!("again to Alice: {}", if again.is_some() { "read" } else { "refused" });
+    let (id, message) = sent.get(4).ok_or(Trouble::NotRead)?;
+    let bob = show("Bob", bob, *id, message)?;
+    println!("{} messages of Alice wait for the server's answer, and go out again", alice.device().unsent().len());
+    for (id, message) in &sent {
+        let retry = alice.device().unsent().first().ok_or(Trouble::NotRead)?;
+        assert!(retry.id == *id && retry.bytes == *message);
+        (alice, ()) = alice.change(|d| d.was_sent(*id))?;
     }
-    println!("{} messages of Alice wait for the server's answer, and go out again", alice.unsent().len());
-    for message in &sent {
-        alice.was_sent(message);
+    if let Some((id, message)) = sent.first() {
+        show("Alice", alice, *id, message)?;
     }
-    // What she wrote herself she reads with the reader that she kept from before the first message.
-    if let Some(message) = sent.first() {
-        show("Alice", &mut alice, message)?;
-    }
-
-    if let Some(byte) = sent.last_mut().and_then(|message| message.get_mut(20)) {
-        *byte ^= 1;
-    }
-    if let Some(changed) = sent.last() {
-        show("Bob", &mut bob, changed)?;
+    if let Some((id, changed)) = sent.last_mut() {
+        if let Some(byte) = changed.get_mut(20) {
+            *byte ^= 1;
+        }
+        show("Bob", bob, *id, changed)?;
     }
     Ok(())
 }
 
 #[unconfined]
-fn show(name: &str, device: &mut Device, message: &[u8]) -> Result<(), Trouble> {
-    match device.read(message) {
-        Ok((it, true)) => println!("{name} reads {}: {}", it.index, String::from_utf8_lossy(&it.plain)),
-        Ok((it, false)) => println!("{name} has seen {} already", it.index),
-        Err(Trouble::NotRead) => println!("{name} can't read a message"),
-        Err(trouble) => return Err(trouble),
+fn show(name: &str, local: Local, id: u64, message: &[u8]) -> Result<Local, Trouble> {
+    let (local, reading) = local.change(|d| d.read(id, message))?;
+    match reading {
+        Reading::Fresh(it) => println!("{name} reads {}: {}", it.index, String::from_utf8_lossy(&it.plain)),
+        Reading::Repeat(index) => println!("{name} has seen {index} already"),
+        Reading::Conflict => return Err(Trouble::NotRead),
+        Reading::Waiting => println!("{name} can't read a message"),
     }
-    Ok(())
+    Ok(local)
 }

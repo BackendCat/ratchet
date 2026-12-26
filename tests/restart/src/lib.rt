@@ -2,8 +2,8 @@
 #![targets("x86_64-linux")]
 
 use ratchet::device::{Change, Device, Error, Reading, Route};
-use ratchet::olm::{Account, Kind};
-use ratchet::to_base64;
+use ratchet::megolm::GroupSession;
+use ratchet::olm::Kind;
 
 fn save<T: Drop>(change: Change<T>, disk: &mut Vec<u8>) -> (Device, T) {
     let write = change.unwrap().saving();
@@ -73,7 +73,7 @@ fn batch_and_late_key() {
     let bob = Device::restore(&b).unwrap();
     assert!(bob.waiting().is_empty());
     let work = bob.unhandled().unwrap();
-    assert!(work.id == Some(7) && work.text.index == 0 && work.text.plain.as_slice() == b"alpha");
+    assert!(work.id == 7 && work.text.index == 0 && work.text.plain.as_slice() == b"alpha");
     let (bob, conflict) = save(bob.read(8, &first.bytes), &mut b);
     assert!(matches!(conflict, Reading::Conflict));
     let (bob, repeat) = save(bob.read(7, &first.bytes), &mut b);
@@ -87,19 +87,123 @@ fn batch_and_late_key() {
     assert!(Device::restore(&a).unwrap().unsent().len() == 4);
 }
 
+/// Two devices that know each other. Both have written a first letter, and Alice's room is known to Bob.
+#[unconfined]
+fn pair() -> (Vec<u8>, Vec<u8>, [u8; 32], [u8; 32]) {
+    let (mut a, mut b) = (vec![], vec![]);
+    let (alice, ()) = save(Device::new(), &mut a);
+    let (bob, ()) = save(Device::new(), &mut b);
+    let (alice, from) = save(alice.offer(), &mut a);
+    let (bob, offer) = save(bob.offer(), &mut b);
+    let (alice, (_, hello)) = save(alice.first_letter(&offer, b"hello"), &mut a);
+    let (bob, (_, hi)) = save(bob.first_letter(&from, b"hi"), &mut b);
+    let (alice, (_, key)) = save(alice.begin_room(), &mut a);
+    let (bob, _) = save(bob.receive(&from.identity, &hello), &mut b);
+    save(alice.receive(&offer.identity, &hi), &mut a);
+    save(bob.receive(&from.identity, &key), &mut b);
+    (a, b, from.identity, offer.identity)
+}
+
 #[test]
 #[unconfined]
-fn old_room_file() {
-    let account = to_base64(&Account::new().unwrap().save());
-    let old = format!("ratchet-room 1\naccount {account}\nletter YQ\nunsent Yg\nend\n");
-    let device = Device::restore(old.as_bytes()).unwrap();
-    let mut disk = vec![];
-    save(device.offer(), &mut disk);
-    let device = Device::restore(&disk).unwrap();
-    assert!(device.letters().first().unwrap().as_slice() == b"a");
-    let item = device.unsent().first().unwrap();
-    assert!(item.route == Route::Unknown && item.bytes.as_slice() == b"b");
-    assert!(matches!(Device::restore(b"ratchet-room 3\n"), Err(Error::OtherVersion)));
-    assert!(matches!(Device::restore(b"ratchet-room 2\n"), Err(Error::Damaged)));
+fn only_what_was_named_is_done() {
+    let (mut a, mut b, from, _) = pair();
+    let (alice, sent) = save(Device::restore(&a).unwrap().write(&[b"one", b"two", b"three"]), &mut a);
+    let second = sent.get(1).unwrap().0;
+    save(alice.was_sent(second), &mut a);
+    let alice = Device::restore(&a).unwrap();
+    assert!(alice.unsent().iter().any(|it| it.id < second) && alice.unsent().iter().any(|it| it.id > second));
+    assert!(alice.unsent().iter().all(|it| it.id != second));
+
+    // Bob hears two, and one of a room whose key he lacks.
+    let mut bob = Device::restore(&b).unwrap();
+    (bob, _) = save(bob.read(10, &sent.first().unwrap().1), &mut b);
+    (bob, _) = save(bob.read(11, &sent.get(1).unwrap().1), &mut b);
+    let (alice, (_, key)) = save(alice.begin_room(), &mut a);
+    let (alice, other) = save(alice.write(&[b"elsewhere"]), &mut a);
+    (bob, _) = save(bob.read(20, &other.first().unwrap().1), &mut b);
+    let (_, (_, third)) = save(alice.begin_room(), &mut a);
+    // The key of a third room is no reason to forget the message of the second.
+    (bob, _) = save(bob.receive(&from, &third), &mut b);
+    assert!(bob.waiting().len() == 1);
+
+    // The later one is done first. The other is still to do.
+    (bob, ()) = save(bob.handled(11), &mut b);
+    assert!(bob.unhandled().unwrap().id == 10);
+    let (mut bob, repeat) = save(bob.read(11, &sent.get(1).unwrap().1), &mut b);
+    assert!(matches!(repeat, Reading::Repeat(1)));
+    (bob, ()) = save(bob.handled(10), &mut b);
+    assert!(bob.unhandled().is_none() && bob.waiting().len() == 1);
+    (bob, _) = save(bob.receive(&from, &key), &mut b);
+    assert!(bob.waiting().is_empty() && bob.unhandled().unwrap().id == 20);
+}
+
+#[test]
+#[unconfined]
+fn answered_once() {
+    let (mut a, mut b, from, to) = pair();
+    let (alice, sent) = save(Device::restore(&a).unwrap().write(&[b"!status"]), &mut a);
+    let (bob, _) = save(Device::restore(&b).unwrap().read(7, &sent.first().unwrap().1), &mut b);
+    let (bob, (_, key)) = save(bob.begin_room(), &mut b);
+    let before = bob.unsent().len();
+    fail(bob.answer(7, &[b"online"]), &mut b, false);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.unhandled().unwrap().id == 7 && bob.unsent().len() == before);
+    fail(bob.answer(7, &[b"online"]), &mut b, true);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.unhandled().is_none() && bob.unsent().len() > before);
+    let (alice, _) = save(alice.receive(&to, &key), &mut a);
+    let (_, answer) = save(alice.read(8, &bob.unsent().last().unwrap().bytes), &mut a);
+    assert!(matches!(answer, Reading::Fresh(it) if it.plain.as_slice() == b"online"));
+}
+
+/// Each side wrote first, so it has two sessions, and the one that read last has to write after a restart too.
+#[test]
+#[unconfined]
+fn order_of_sessions() {
+    let (mut a, mut b, from, to) = pair();
+    let (_, (_, letter)) = save(Device::restore(&a).unwrap().letter(b"to Bob"), &mut a);
+    assert!(letter.kind == Kind::Later);
+    let (_, (_, answer)) = {
+        let (bob, text) = save(Device::restore(&b).unwrap().receive(&from, &letter), &mut b);
+        assert!(text.unwrap().as_slice() == b"to Bob");
+        drop(bob);
+        save(Device::restore(&b).unwrap().letter(b"to Alice"), &mut b)
+    };
+    let (_, text) = save(Device::restore(&a).unwrap().receive(&to, &answer), &mut a);
+    assert!(answer.kind == Kind::Later && text.unwrap().as_slice() == b"to Alice");
+}
+
+/// The writer of a room signs a key that doesn't continue what the reader has. Bob keeps his reader, and goes on.
+#[test]
+#[unconfined]
+fn false_key() {
+    let (mut a, mut b, from, _) = pair();
+    let (mut sender, _) = GroupSession::new().unwrap();
+    let mut forged = sender.save();
+    // The first part of the ratchet, behind the version and the index.
+    *forged.get_mut(5).unwrap() ^= 1;
+    let forged = GroupSession::restore(&forged).unwrap();
+    // Bob's reader begins at 1, so the false one would seem to know more.
+    sender.encrypt(b"before").unwrap();
+    assert!(forged.session_id() == sender.session_id());
+    let mut alice = Device::restore(&a).unwrap();
+    let mut bob = Device::restore(&b).unwrap();
+    for key in [sender.session_key(), forged.session_key()] {
+        let (next, (_, letter)) = save(alice.letter(&key), &mut a);
+        alice = next;
+        let (next, text) = save(bob.receive(&from, &letter), &mut b);
+        bob = next;
+        assert!(text.is_some());
+    }
+    let (_, reading) = save(bob.read(1, &sender.encrypt(b"still read").unwrap()), &mut b);
+    assert!(matches!(reading, Reading::Fresh(_)));
+}
+
+#[test]
+fn other_files() {
+    assert!(matches!(Device::restore(b"ratchet-room 1\n"), Err(Error::OtherVersion)));
+    assert!(matches!(Device::restore(b"ratchet-device 2\n"), Err(Error::OtherVersion)));
+    assert!(matches!(Device::restore(b"ratchet-device 1\n"), Err(Error::Damaged)));
     assert!(matches!(Device::restore(b""), Err(Error::Damaged)));
 }

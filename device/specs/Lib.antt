@@ -1,7 +1,11 @@
-from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.device.types use Device, Route, Room
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.device.types use Device, Route, Room, Letter
 from Rattle.megolm.types use sent-GroupSession as GroupSession
 from Rattle.megolm.specs.Sessions use IsSent
+from Rattle.olm.specs.Sessions use IsWrittenNow
+from Rattle.olm.types use session-Session as Session, message-Message as Message
+from Rattle.core.specs.Sequences.Slice use HasAt
+from native.List use length, set
 from RattleGenerated.Prelude use Some
 from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -27,3 +31,9 @@ pub data Batch : Device → Device → Texts → Texts → List (ℕ × List ℕ
       (sent : List (ℕ × List ℕ)) (id : ℕ) (bytes : List ℕ)
       → Batch first old texts (text ∷ rest) sent → Wrote old new text.now id bytes
       → Batch first new texts rest (sent ++ [ (id, bytes) ])
+
+abbrev pub WroteLetter : Device → Device → List ℕ → ℕ → Message → Type 0
+WroteLetter old new plain id message =
+    let at = length old.sessions - 1 in
+    (before after : Session) × HasAt old.sessions at before × IsWrittenNow before plain message after
+    × Queued (record old { sessions = set old.sessions at after }) new (Letter message.kind) message.bytes id

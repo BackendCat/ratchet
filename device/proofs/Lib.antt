@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from Rattle.device.crate.needs use impl-Device-write-loop-text-init-goal, impl-Device-write-loop-text-preserved-goal
+from Rattle.device.crate.needs use impl-Device-encrypted-returns-goal, impl-Device-write-loop-text-init-goal, impl-Device-write-loop-text-preserved-goal
 from Rattle.device.specs use Batch
 from Rattle.device.specs.Batch use empty, more
 from std.List use ◌∷◌
@@ -24,3 +24,11 @@ impl-Device-write-loop-text-preserved known =
         known.borrow-next.new text loop.batch pair.0 pair.1 prior wrote in
     subst (Batch known.args.self known.borrow-room_message.new known.args.texts.now known.borrow-next.new)
         (sym known.push.ensures.value) now
+
+pub impl-Device-encrypted-returns {𝓁} : impl-Device-encrypted-returns-goal {𝓁}
+impl-Device-encrypted-returns known id message result =
+    let loan = known.in_ok-session.field-0 in
+    let written = known.encrypt.ensures.written message
+        (grind only (known.ok.ensures.value, known.ok_or-message.ensures.value, known.in_ok-message.is, result)) in
+    let queued = known.queue-id.ensures.value known.in_ok-id.field-0 known.in_ok-id.is in
+    (loan.old, loan.new, grind, written, grind)

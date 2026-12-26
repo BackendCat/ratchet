@@ -114,7 +114,11 @@ impl Device {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn letter(mut self, plain: &[u8]) -> Change<(u64, Message)> {
+    pub fn letter(mut self, plain: &[u8]) -> Change<(u64, Message)>
+        ensures {
+            (p : _) → result ≡ Ok p → specs.WroteLetter self p.write.next plain.now p.write.output.0 p.write.output.1
+        }
+    {
         let letter = self.encrypted(plain)?;
         self.stage(letter)
     }
@@ -122,7 +126,9 @@ impl Device {
     #[partial]
     #[unconfined]
     #[never_panics]
-    fn encrypted(&mut self, plain: &[u8]) -> Result<(u64, Message), Error> {
+    fn encrypted(&mut self, plain: &[u8]) -> Result<(u64, Message), Error>
+        ensures { (id message : _) → result ≡ Ok (id, message) → specs.WroteLetter self.old self.new plain.now id message }
+    {
         let session = self.sessions.last_mut().ok_or(Error::NoResult)?;
         let message = session.encrypt(plain).ok().ok_or(Error::NoResult)?;
         let id = self.queue(Route::Letter(message.kind), &message.bytes)?;

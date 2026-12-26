@@ -26,8 +26,8 @@ To stop before the write, call `abort()`. It gives nothing back, so look whether
 the device and the messages. [The test](../tests/save/src/lib.rt) does that after the file was replaced. A write that is under way can still arrive: wait for it, or
 make sure that it can't replace the file any more, before you open the file again or let go of the lock.
 
-**After an error the new file can be there or not.** Keep the lock, open the file, flush it and its folder, and go on from what it says, as [the example](../examples/local/src/lib.rt)
-does. If the disk itself fails, stop. No file, an empty file and an old file are three different things: never write a new device over one of them.
+**A failed change releases the [example store](../examples/local/src/lib.rt) lock.** `Local::open` locks again and reads the current file. Stop if busy or the disk failed.
+Keep a separate lock across recovery for continuous ownership. Never replace unreadable state with a new device.
 
 ## One peer
 
@@ -196,7 +196,8 @@ If retention allows, `restore` a fresh [Device](../device/src/lib.rt) from the b
 Never save or send. `Device::read` requires a commit. Reading an unsent room message without writing needs a separately retained room reader.
 Check retention before opening a 0.3.0 room file too.
 
-**Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [the example store](../examples/local/src/lib.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
+**Two programs use one state.** Each acts like a restored copy. Lock before reading and keep exclusive access through recovery.
+A copy on another computer needs its own login as a separate device.
 
 **`decrypt` gives `Gone`.** The secret for this letter is not there any more. Most often you have read it, and the server has sent it again. But it can also have come too late: a session keeps the secrets of only the 40 newest letters that are missing in a chain. Then **you have never seen it**. The session can't tell, and a forged letter can give this answer too. Check your own delivery records. If the text is missing, treat it as lost and request any missing room key again.
 

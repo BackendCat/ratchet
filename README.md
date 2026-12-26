@@ -42,7 +42,7 @@ In the [whole example](examples/bot/src/main.rt), Alice's `!status` comes before
 `Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Copy the source files for it and the [bot](examples/bot/src/main.rt). Create a new file only for a new device.
 A device has your account, one peer and the rooms with that peer. Each successful change takes the device and gives a `Pending`.
 The compiler requires you to pass it on, submit it for saving or abort it. You get the device and the result back only by reporting a successful save.
-After a save error, wait for the write to finish. Reopen the stored file under the lock before continuing.
+After a save error, wait for the write and call `Local::open` again. Stop if the lock is busy.
 
 Keep `Saving::file()` private to the store. Its bytes include the messages and the keys. Sending from them, reporting a save that failed,
 using two copies or restoring an old one can reuse a key. See [what to store, and when](docs/storing.md).

@@ -11,6 +11,8 @@ To use it in your own Rattle project, copy the [complete example](docs/first-use
 
 > [!WARNING]
 > This is an experiment. Nobody has audited it, and Rattle is a research preview. It is **not proved that anything stays secret**. Read [what it does not promise](docs/guarantees.md#what-we-do-not-promise), and don't protect real conversations with it.
+>
+> Device files are unencrypted. Keys can remain in memory and affect conversion times. Keep one writer and never resume sending from an old copy. It can reuse keys. A device keeps room keys and can recover messages you meant to forget. See [what a backup can bring back](docs/storing.md#keeping-only-part-of-a-room).
 
 It is for you if you write a Matrix client or a bot in Rattle. It turns texts into Matrix's messages, and back. The network, JSON, logins, lists of devices, and the decision whose keys to trust are your program's part.
 
@@ -18,7 +20,7 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 ## Example
 
-A bot answers each command once, also if it stops in between:
+A bot queues one answer to `!status` across restarts. If delivery is retried, the server must recognize the same transaction id to avoid a second delivery.
 
 <!-- example: examples/bot/src/main.rt 49-59 -->
 ```rust
@@ -37,10 +39,10 @@ fn work(mut bot: Local) -> Result<Local, Trouble> {
 
 In the [whole example](examples/bot/src/main.rt), Alice's `!status` comes before the key that opens it, and the bot is stopped and started again three times. Alice gets one answer.
 
-`Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Begin with a copy of it, and of the [bot](examples/bot/src/main.rt).
+`Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Copy the source files for it and the [bot](examples/bot/src/main.rt). Create a new file only for a new device.
 A device has your account, one peer and the rooms with that peer. Each successful change takes the device and gives a `Pending`.
 The compiler requires you to pass it on, submit it for saving or abort it. You get the device and the result back only by reporting a successful save.
-After an error, open the file again.
+After a save error, wait for the write to finish. Reopen the stored file under the lock before continuing.
 
 Keep `Saving::file()` private to the store. Its bytes include the messages and the keys. Sending from them, reporting a save that failed,
 using two copies or restoring an old one can reuse a key. See [what to store, and when](docs/storing.md).
@@ -52,7 +54,7 @@ In [room](examples/room/src/main.rt) two devices share a room over a bad network
 
 ## Install
 
-You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
+Start in an empty directory on x86-64 Linux with AVX2. You need Bash, Git, GCC, Python 3, curl, GNU tar, zstd, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
 
 ```sh
 curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.1.tar.gz | tar -xz &&
@@ -64,7 +66,7 @@ curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.1.tar.gz |
 
 It says `to Alice: online`, once. The files of both devices are then in `devices`, which has to be new for each run. The first run also checks Rattle's library. With empty caches and the older `room` example that took 7 minutes, and it takes up to 14 GiB of memory.
 
-For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256, SHA-512 and HMAC are, since Bazel ignores a dependency's own overrides. An older passhash than 0.3.0 has no SHA-512:
+For a program of your own, copy `.bazelversion`, `.bazelrc` and `.bazelignore` from the unpacked release to your project root. Add this to the root `MODULE.bazel`. Replace the example path with the absolute path to the unpacked `.cache/upstream/rattle`. The root module has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256, SHA-512 and HMAC are, since Bazel ignores a dependency's own overrides. An older passhash than 0.3.0 has no SHA-512:
 
 ```starlark
 bazel_dep(name = "ratchet")
@@ -90,7 +92,7 @@ local_path_override(
 
 Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 For Megolm alone, depend on `"@ratchet//megolm"` and use `megolm` directly.
-This skips Olm and its agreement proof.
+This leaves out Olm and the proof that the two devices can read each other's letters.
 
 ## Calls
 
@@ -129,12 +131,12 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 | `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it by Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |
 | `decrypt(message)` | The text and its index, **as often as the message comes**. Remember the indices that you have seen. If you have no reader for a message, keep it: its key can come later. |
-| `advance_to(index)`, `export_at(index)`, `import(exported)` | Forget what is before an index, or pass the session on from there. `import` can't check who made the bytes. |
-| `continues(other)` | Whether both read the same, from the higher of their first indices on. Replace yours by an imported one only if this is true **and** the imported `first_known_index()` is lower. |
+| `advance_to(index)`, `export_at(index)`, `import(exported)` | Advance this reader alone, or pass the session on from an index. Old exports still work. `import` can't check who made the bytes. |
+| `continues(other)` | Whether both read the same, from the higher of their first indices on. First [limit both readers](docs/storing.md#keeping-only-part-of-a-room) to permitted history. Replace yours only if they agree and the trusted import still starts earlier. |
 
 | `ratchet::secret_storage` | |
 |---|---|
-| `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. That it fits says nothing of the secrets: `open` them. `check` is what the storage says about its key, or `None` if `iv` or `mac` is missing there. |
+| `StorageKey::from_text(text, check)` | Parse the recovery key. With `None` this checks only its encoding. Supply the stored key check when both `iv` and `mac` are present. Use `open` on each secret before changing keys. |
 | `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. A key goes in as `to_base64` of its bytes. |
 | `SigningKey::from_secret(secret)` | A key for cross-signing. Compare `public_key()` with the published one, then `sign` the keys of your own device. |
 | `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. It makes no keys for cross-signing: each is 32 random bytes. |
@@ -159,9 +161,9 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 
 ## Limits
 
-- An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains. What comes later than that is `Gone` or `UnknownChain`, even if it was never read.
+- Olm accepts a gap of up to 2000 messages in one chain. A new chain begins when the direction changes. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains. What comes later than that is `Gone` or `UnknownChain`, even if it was never read.
 - `encrypt` of Olm gives `Exhausted` after 2^32 - 1 messages without answer.
-- Only messages of version 3, with a code of 8 bytes, as Matrix sends them.
+- Only version 3 messages with an 8-byte authentication code are supported.
 - No saved sessions of other libraries, and no passphrases: ask for the recovery key.
 
 [Measured](tests/speed.py) on an Intel Core Ultra 9 285H, for 100 bytes of text:

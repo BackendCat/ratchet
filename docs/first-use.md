@@ -78,5 +78,5 @@ bazel build //:check
 "$PWD/bazel-bin/check"
 ```
 
-Expect `retype recovery text` and exit status 0. A nonzero exit means a check or
+Expect `retype recovery text` and exit status 0. The program takes no input. It accepted the generated text and rejected the bad input. A nonzero exit means a check or
 setup step failed.

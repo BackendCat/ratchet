@@ -160,7 +160,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 - **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.
 - **Who made an imported key.** `import` proves nothing, also if the session's id is right: a false one can't show you a false message, but can keep you from reading the
-  true ones. Let it replace yours only if `continues` is true **and** its `first_known_index()` is lower. Else keep
+  true ones. [Limit both readers to permitted history](storing.md#keeping-only-part-of-a-room) first. Let it replace yours only if `continues` is true **and** its `first_known_index()` is still lower. Else keep
   yours, since one that starts later can't read what is before. For the messages that only the imported one reads, a source that you trust is all there is.
 - **That a secret storage is complete.** The check of a recovery key is about the key alone. [Open each secret](storing.md#step-by-step) before you remove an older storage.
 - **That a secret is the one that was stored.** Matrix's code does not cover `iv`, so whoever can write to the account data can turn the secret into another one, though not
@@ -171,10 +171,10 @@ That the device's file holds the whole device is tested, not proved. The calls o
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.
-- **To tell a newer version's state from a broken one.** Both are `None`. Put a version of your own in front, and never begin anew because of a `None`.
+- **To tell a newer version's state from a broken one.** For individual accounts and sessions both can give `None`. Add your own version header. `Device::restore` can report `OtherVersion`. Keep the file on either error.
 - **That nothing stays in memory.** Nothing is wiped, and it can get into the swap or a core file. Your program can switch the latter off: `prctl_set_dumpable(4, 0)`.
   Saved bytes are not encrypted.
-- **That no time depends on a key.** Reading and writing the text of a recovery key does. For the rest, nobody has looked at the machine code.
+- **That no time depends on a key.** The timing of recovery key text conversion can depend on the key. Do not assume constant time for Base64 conversion of saved state either.
 
 ## Using another release
 

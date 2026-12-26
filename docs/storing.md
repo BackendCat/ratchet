@@ -45,6 +45,16 @@ the device. Only restore a file your store wrote. A file with sessions must name
 Both kinds stay in the file, including the keys. A bot that acts on letters keeps its own record of which ones it has used.
 This example protocol treats any valid room key as such. A Matrix client also checks the authenticated event type, room and sender.
 
+## Keeping only part of a room
+
+`advance_to(10)` stops one reader from reading messages 0 through 9. An old export starting at 0 can still agree with it from 10 on. Replacing the reader with that copy would bring those messages back.
+
+If history must stay forgotten, keep the earliest permitted index for each room, sender and session outside the state that a restore can roll back. Raise it before discarding history. Never lower it on restore.
+
+For every reader, including your own, a late key or an import into an empty store, check that limit before use or storage. Do this even if there is no other reader. If the limit is unknown, leave the reader out. If it starts too early, call `advance_to` with the limit or reject it. Only then compare it with a reader you already have. Replace that reader only for a trusted import that passes `continues` and still has a lower `first_known_index()`. Check stored texts and pending messages separately. Advancing a reader leaves other copies and old files untouched.
+
+`Device` cannot enforce this rule. It keeps the letters with their keys and accepts compatible earlier readers automatically. Use the individual calls if you need this limit.
+
 ## A room message
 
 - Give `read` a stable id unique across the device. A second id for the same position, or different bytes under a known id, give `Conflict`.
@@ -84,8 +94,8 @@ Putting the outbox in a separate transaction can lose a message or use a key twi
 | The account | `Account::save` | The device is gone. Log in as a new one. | Letters to one-time keys that were made since can't be read. |
 | Each session with a device, with whose it is, and which one read last | `Session::save` | What the other side writes in it can't be read, until one of you begins a new one. | It writes with keys that were used already, and the other side reads only one letter for each. |
 | Your session for writing in a room, with its age, and whether its key is on the way to everybody | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. | Two messages have one index and one key. |
-| **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It is good. A reader does not change by reading. |
-| The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | They are good, but newer ones are missing. |
+| **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It can bring back forgotten messages. [Check the limit](#keeping-only-part-of-a-room). |
+| The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | Check the same limit. Newer readers are missing. |
 | The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
 | Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. Reading the room again from there fills it. |
 | What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. | From the same device it goes out again, and the server knows it by its id, if it still remembers. From a new one it would be there twice. |
@@ -155,14 +165,14 @@ If a request fails, you don't know what the storage has. That is not the same as
 
 ## When something goes wrong
 
-**The file can't be used.** `restore` gives `None` for damaged bytes and for those of a newer version. So put a line with a version of your own in front, and look at that first. A program that takes "can't be read" for "nothing there" and begins anew writes over the only copy. Begin anew only if there is no file.
+**The file can't be used.** `Device::restore` returns an error. For individual accounts and sessions, `restore` gives `None` for damaged bytes and for those of a newer version. So put a line with a version of your own in front, and look at that first. A program that takes "can't be read" for "nothing there" and begins anew writes over the only copy. Begin anew only if there is no file.
 
 **An old copy comes back**, from a backup or a snapshot. Its account and its sessions are of no use any more, as the table says, and no byte in them tells that they are old. So a program can't find out by itself, and whoever restores a backup has to say so:
 
 1. Log in as a new device, with a new `Account`.
-2. Take out of the backup the readers, the texts, which index of a room was which event, the messages that wait for a key, and how far you had read each
-   room. Save all of it as the first file of the new device. `import` each reader. If there is one for its session already, put it in the place of that one
-   only if `continues` is true and its `first_known_index()` is lower. Leave the account, the sessions with devices and your sessions for writing.
+2. Recover only permitted history. [Check each reader](#keeping-only-part-of-a-room) before saving or using it. An earlier reader can undo deliberate forgetting even when `continues` is true.
+   Save the allowed readers and texts, the event id at each index, messages waiting for a key and the last position read in each room together.
+   Leave the account, the sessions with devices and your sessions for writing.
 3. Log the old device out, so that nobody writes to it any more, and nothing that it sent is still under way. A letter that it has not read, or that it read
    after the backup, is lost: say so.
 4. Read on in each room from the place that you took over, not from now. What came after the backup comes once more, and what you have no key for waits.
@@ -173,9 +183,9 @@ If a request fails, you don't know what the storage has. That is not the same as
 Without the waiting messages and the place, whatever came while a key was missing or after the backup is never shown, and nothing says so. Without the
 indexes, an old message that somebody sends again looks new.
 
-With a [Device](../device/src/lib.rt), `restore` the backup, and never send from it or save it. `letters()`, `waiting()` and `unhandled()` show what it has.
+Only if all its history may be kept, use [Device](../device/src/lib.rt) to `restore` the backup, and never send from it or save it. `letters()`, `waiting()` and `unhandled()` show what it has.
 Of `unsent()`, give what goes to a room to `read` under an id that is not in use, and its text is there. A new `Device` can't take the old readers, so
-keep the old file as long as you want to read old messages, each time from a fresh `restore`.
+keep the old file as long as you want to read old messages, each time from a fresh `restore`. Check the same limit before opening a 0.3.0 room file.
 
 **Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [the example store](../examples/local/src/lib.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
 

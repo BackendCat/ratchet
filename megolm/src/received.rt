@@ -83,8 +83,8 @@ impl InboundGroupSession {
     }
 
     /// Whether both sessions read the same messages, from the higher of their first indices on. An imported session with the
-    /// `session_id` of the one that you have can still be a false one, or start later and read less. Put it in the place of yours only
-    /// if this is true and its `first_known_index()` is lower. Else keep yours. The time tells nothing about where the ratchets differ.
+    /// `session_id` of the one that you have can still be a false one, or start later and read less. First limit both readers to permitted history.
+    /// Replace yours only if the import is trusted, this is true and its `first_known_index()` is still lower. The time tells nothing about where the ratchets differ.
     pub fn continues(&self, other: &InboundGroupSession) -> bool
         ensures { result ≡ true ↔ specs.IsSameFrom (max self.now.first.index other.now.first.index) self.now other.now }
     {

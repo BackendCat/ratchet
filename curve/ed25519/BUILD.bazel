@@ -7,7 +7,7 @@ rattle_library(
     deps = [
         "//curve/little_endian",
         "//curve/third_party/rattle-x25519/rfc7748",
-        "//hashing/sha2_512",
+        "@passhash//hashing/sha2_512",
         "@rattle//library/std",
     ],
 )

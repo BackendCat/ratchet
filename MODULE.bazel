@@ -11,10 +11,10 @@ local_path_override(
     path = ".cache/upstream/rattle",  # .bazelrc has this path too.
 )
 
-# SHA-256 and HMAC.
+# SHA-256, SHA-512 and HMAC.
 bazel_dep(name = "passhash")
 git_override(
     module_name = "passhash",
     remote = "https://github.com/BackendCat/passhash.git",
-    tag = "v0.2.0",
+    tag = "v0.3.0",
 )

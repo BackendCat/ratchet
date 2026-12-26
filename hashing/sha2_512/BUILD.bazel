@@ -1,8 +1,6 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-package(default_visibility = ["//visibility:public"])
-
-rattle_library(
+# Earlier users name this target in their Ed25519 proofs.
+alias(
     name = "sha2_512",
-    deps = ["@rattle//library/std"],
+    actual = "@passhash//hashing/sha2_512",
+    visibility = ["//visibility:public"],
 )

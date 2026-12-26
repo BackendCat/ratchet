@@ -62,7 +62,7 @@ curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.0.tar.gz |
 
 It says `to Alice: online`, once. The files of both devices are then in `devices`, which has to be new for each run. The first run also checks Rattle's library. With empty caches and the older `room` example that took 7 minutes, and it takes up to 14 GiB of memory.
 
-For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256 and HMAC are, since Bazel ignores a dependency's own overrides:
+For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256, SHA-512 and HMAC are, since Bazel ignores a dependency's own overrides:
 
 ```starlark
 bazel_dep(name = "ratchet")
@@ -76,7 +76,7 @@ bazel_dep(name = "passhash")
 git_override(
     module_name = "passhash",
     remote = "https://github.com/BackendCat/passhash.git",
-    tag = "v0.2.0",
+    tag = "v0.3.0",
 )
 
 bazel_dep(name = "rattle")

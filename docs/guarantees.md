@@ -25,7 +25,7 @@ does not keep them, and that good messages of others are taken is tested.
 | Promise | Held by | Where |
 |---|---|---|
 | What vodozemac writes is read, in any order within [these limits](../README.md#limits), each once | tests | `compare.py: compare_conversations` |
-| An Olm message that fails the format or code check is refused without giving out its text | proof that a text comes only with the right code; tests with every bit of three messages | `decrypt` (`read`); `vectors.py: damaged` |
+| An Olm message that fails the format or code check is refused without giving out its text | proof that a text comes only with the right code; tests changing each bit in a first letter and an answer. A separate test covers Megolm | `decrypt` (`read`); `vectors.py: damaged` |
 | After an error, the session or account is as before, so a forged message does no harm to the next good one | proof, tests | `decrypt`, `accept_session` (`failed`); `vectors.py` (`unchanged`) |
 | A message that was read is refused when it comes again, with `Gone` as long as its chain is kept. `Gone` does not say that it was read: one that came too late gives it as well | proof that it is refused, tests for the name | `Once.antt` (`read-once`, `stays-refused`); `compare.py: compare_conversations`; `storing.py: gone` |
 | In each chain the newest 40 missing messages can still be read, and the last five chains are kept | proof for a single late message, tests | `Receiving.antt`; `compare.py: compare_limits`, `compare_chains` |

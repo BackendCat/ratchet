@@ -20,6 +20,10 @@ Wrote old new plain id bytes = (before after : GroupSession) × (old.sender ≡ 
     × IsSent before plain (Some bytes) after
     × Queued (record old { sender = Some after }) new Room bytes id
 
+-- For the history of a room writer, such a change does nothing.
+abbrev pub SameWriter : Device → Device → Type 0
+SameWriter old new = (new.sender ≡ old.sender) × (new.unsent ≡ old.unsent) × (new.next ≡ old.next)
+
 -- Each step consumes the head of the remaining input and appends its
 -- own id and ciphertext. An empty remainder means the batch is complete.
 abbrev pub Texts : Type 0
@@ -31,6 +35,9 @@ pub data Batch : Device → Device → Texts → Texts → List (ℕ × List ℕ
       (sent : List (ℕ × List ℕ)) (id : ℕ) (bytes : List ℕ)
       → Batch first old texts (text ∷ rest) sent → Wrote old new text.now id bytes
       → Batch first new texts rest (sent ++ [ (id, bytes) ])
+
+abbrev pub Answered : Device → Device → Texts → List (ℕ × List ℕ) → Type 0
+Answered old new texts sent = (done : Device) × SameWriter old done × Batch done new texts [] sent
 
 abbrev pub WroteLetter : Device → Device → List ℕ → ℕ → Message → Type 0
 WroteLetter old new plain id message =

@@ -1,5 +1,5 @@
 //! Remembering a message and acting on it are separate commits.
-use crate::{Change, Device, Error};
+use crate::{Change, Device};
 use megolm::{Decrypted, InboundGroupSession};
 
 #[derive(Drop)]
@@ -10,8 +10,7 @@ pub(crate) struct Room {
 
 #[derive(Drop)]
 pub struct Event {
-    /// Only the old example files lack event ids.
-    pub id: Option<u64>,
+    pub id: u64,
     pub text: Decrypted,
     pub(crate) handled: bool,
 }
@@ -27,12 +26,10 @@ pub enum Reading {
 impl Device {
     pub(crate) fn install(
         rooms: &mut Vec<Room>, waiting: &mut Vec<(u64, Vec<u8>)>, reader: InboundGroupSession,
-    ) -> Result<(), Error> {
+    ) {
         if let Some(room) = rooms.iter_mut().find(|room| room.reader.session_id() == reader.session_id()) {
-            if !reader.continues(&room.reader) {
-                return Err(Error::NoResult);
-            }
-            if reader.first_known_index() < room.reader.first_known_index() {
+            // A key that contradicts the kept one is ignored. An error would come back at every restart.
+            if reader.continues(&room.reader) && reader.first_known_index() < room.reader.first_known_index() {
                 room.reader = reader;
             }
         } else {
@@ -44,11 +41,12 @@ impl Device {
                 waiting.push((id, bytes));
             }
         }
-        Ok(())
     }
 
     /// The event id must be stable and unique across the device.
-    pub fn read(mut self, id: u64, bytes: &[u8]) -> Change<Reading> {
+    pub fn read(mut self, id: u64, bytes: &[u8]) -> Change<Reading>
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+    {
         if let Some((_, old)) = self.waiting.iter().find(|(event, _)| *event == id) {
             let same = old.as_slice() == bytes;
             return self.stage(if same { Reading::Waiting } else { Reading::Conflict });
@@ -61,11 +59,11 @@ impl Device {
     }
 
     fn record(rooms: &mut [Room], id: u64, bytes: &[u8]) -> Reading {
-        let known = rooms.iter().any(|room| room.heard.iter().any(|it| it.id == Some(id)));
+        let known = rooms.iter().any(|room| room.heard.iter().any(|it| it.id == id));
         for room in rooms {
             let Ok(text) = room.reader.decrypt(bytes) else { continue };
             if let Some(old) = room.heard.iter().find(|it| it.text.index == text.index) {
-                if old.id == Some(id) && old.text.plain == text.plain {
+                if old.id == id && (old.handled || old.text.plain == text.plain) {
                     return Reading::Repeat(text.index);
                 }
                 return Reading::Conflict;
@@ -74,7 +72,7 @@ impl Device {
                 return Reading::Conflict;
             }
             let copy = Decrypted { plain: text.plain.clone(), index: text.index };
-            room.heard.push(Event { id: Some(id), text: copy, handled: false });
+            room.heard.push(Event { id, text: copy, handled: false });
             return Reading::Fresh(text);
         }
         if known { Reading::Conflict } else { Reading::Waiting }
@@ -93,15 +91,26 @@ impl Device {
         None
     }
 
-    /// Confirm only after an idempotent effect under this id.
-    pub fn handled(mut self, id: u64) -> Change<()> {
+    /// Confirm only after an idempotent effect under this id. It also gives up a waiting message.
+    pub fn handled(self, id: u64) -> Change<()>
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+    {
+        self.done(id).stage(())
+    }
+
+    /// The index stays, to know a repeat. The text goes.
+    pub(crate) fn done(mut self, id: u64) -> Device
+        ensures { specs.SameWriter self result }
+    {
+        self.waiting.retain(|(event, _)| *event != id);
         for room in &mut self.rooms {
             for event in &mut room.heard {
-                if event.id == Some(id) {
+                if event.id == id {
                     event.handled = true;
+                    event.text.plain.clear();
                 }
             }
         }
-        self.stage(())
+        self
     }
 }

@@ -6,8 +6,7 @@ use matrix_encoding::{from_base64, to_base64};
 use megolm::{Decrypted, GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Session};
 
-const VERSION: &str = "ratchet-room 2";
-const OLD: &str = "ratchet-room 1";
+const VERSION: &str = "ratchet-device 1";
 
 impl Device {
     pub(crate) fn file(&self) -> Option<Vec<u8>> {
@@ -24,12 +23,8 @@ impl Device {
             for it in &room.heard {
                 let index = it.text.index;
                 let plain = to_base64(&it.text.plain);
-                if let Some(id) = it.id {
-                    let state = if it.handled { "done" } else { "new" };
-                    text.push_str(&format!("{state}-{id}-{index} {plain}\n"));
-                } else {
-                    text.push_str(&format!("heard-{index} {plain}\n"));
-                }
+                let state = if it.handled { "done" } else { "new" };
+                text.push_str(&format!("{state}-{}-{index} {plain}\n", it.id));
             }
         }
         for letter in &self.letters {
@@ -43,7 +38,6 @@ impl Device {
                 Route::Letter(Kind::First) => "first",
                 Route::Letter(Kind::Later) => "later",
                 Route::Room => "room",
-                Route::Unknown => "unknown",
             };
             text.push_str(&format!("{route}-{} {}\n", item.id, to_base64(&item.bytes)));
         }
@@ -55,25 +49,25 @@ impl Device {
         let text = str::from_utf8(bytes).ok().ok_or(Error::Damaged)?;
         let mut lines = text.lines();
         let version = lines.next().ok_or(Error::Damaged)?;
-        if version != VERSION && version != OLD {
+        if version != VERSION {
             return Err(Error::OtherVersion);
         }
-        let device = restored(lines.collect(), version == OLD).ok_or(Error::Damaged)?;
+        let device = restored(lines.collect()).ok_or(Error::Damaged)?;
         Ok(device)
     }
 }
 
-fn restored(mut lines: Vec<&str>, old: bool) -> Option<Device> {
+fn restored(mut lines: Vec<&str>) -> Option<Device> {
     if lines.pop()? != "end" {
         return None;
     }
     let (mut account, mut sessions, mut rooms) = (None, vec![], vec![]);
-    let (mut sender, mut letters, mut unsent) = (None, vec![], vec![]);
+    let (mut sender, mut letters) = (None, vec![]);
+    let mut unsent: Vec<Outgoing> = vec![];
     let (mut next, mut waiting) = (None, vec![]);
-    let mut legacy = 0u64;
     for line in lines {
         let (name, value) = line.split_once(' ')?;
-        if name == "next" && !old && next.is_none() {
+        if name == "next" && next.is_none() {
             next = Some(value.parse().ok()?);
             continue;
         }
@@ -84,21 +78,12 @@ fn restored(mut lines: Vec<&str>, old: bool) -> Option<Device> {
             "sender" if sender.is_none() => sender = Some(GroupSession::restore(&bytes)?),
             "reader" => rooms.push(Room { reader: InboundGroupSession::import(&bytes).ok()?, heard: vec![] }),
             "letter" => letters.push(bytes),
-            "unsent" if old => {
-                unsent.push(Outgoing { id: legacy, route: Route::Unknown, bytes });
-                legacy = legacy.checked_add(1)?;
-            }
             _ => {
                 let (tag, rest) = name.split_once('-')?;
-                if tag == "heard" {
-                    let text = Decrypted { plain: bytes, index: rest.parse().ok()? };
-                    rooms.last_mut()?.heard.push(Event { id: None, text, handled: true });
-                } else if old {
-                    return None;
-                } else if tag == "new" || tag == "done" {
+                if tag == "new" || tag == "done" {
                     let (id, index) = rest.split_once('-')?;
                     let text = Decrypted { plain: bytes, index: index.parse().ok()? };
-                    rooms.last_mut()?.heard.push(Event { id: Some(id.parse().ok()?), text, handled: tag == "done" });
+                    rooms.last_mut()?.heard.push(Event { id: id.parse().ok()?, text, handled: tag == "done" });
                 } else if tag == "waiting" {
                     waiting.push((rest.parse().ok()?, bytes));
                 } else {
@@ -106,7 +91,6 @@ fn restored(mut lines: Vec<&str>, old: bool) -> Option<Device> {
                         "first" => Route::Letter(Kind::First),
                         "later" => Route::Letter(Kind::Later),
                         "room" => Route::Room,
-                        "unknown" => Route::Unknown,
                         _ => return None,
                     };
                     let id = rest.parse().ok()?;
@@ -118,6 +102,5 @@ fn restored(mut lines: Vec<&str>, old: bool) -> Option<Device> {
             }
         }
     }
-    let next = if old { legacy } else { next? };
-    Some(Device { account: account?, sessions, sender, rooms, letters, waiting, next, unsent })
+    Some(Device { account: account?, sessions, sender, rooms, letters, waiting, next: next?, unsent })
 }

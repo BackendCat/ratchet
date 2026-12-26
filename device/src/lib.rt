@@ -34,8 +34,6 @@ pub struct Published {
 pub enum Route {
     Letter(Kind),
     Room,
-    /// The old room example did not keep the destination.
-    Unknown,
 }
 
 #[derive(Drop)]
@@ -84,7 +82,9 @@ impl Device {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn offer(mut self) -> Change<Published> {
+    pub fn offer(mut self) -> Change<Published>
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+    {
         if self.account.one_time_keys().is_empty() {
             self.account.generate_one_time_key().ok().ok_or(Error::NoResult)?;
         }
@@ -95,7 +95,9 @@ impl Device {
         self.stage(Published { identity, one_time, signing, signature })
     }
 
-    pub fn was_published(mut self, keys: &Published) -> Change<()> {
+    pub fn was_published(mut self, keys: &Published) -> Change<()>
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+    {
         self.account.mark_keys_as_published(&[keys.one_time]);
         self.stage(())
     }
@@ -165,6 +167,13 @@ impl Device {
         self.stage(batch)
     }
 
+    /// The event is done and its answer waits to be sent, in one save.
+    pub fn answer(self, id: u64, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>>
+        ensures { (p : _) → result ≡ Ok p → specs.Answered self p.write.next texts.now p.write.output }
+    {
+        self.done(id).write(texts)
+    }
+
     fn room_message(&mut self, text: &[u8]) -> Result<(u64, Vec<u8>), Error>
         ensures { (id bytes : _) → result ≡ Ok (id, bytes) → specs.Wrote self.old self.new text.now id bytes }
     {
@@ -183,7 +192,11 @@ impl Device {
         Ok(id)
     }
 
-    pub fn was_sent(mut self, id: u64) -> Change<()> {
+    pub fn was_sent(mut self, id: u64) -> Change<()>
+        ensures {
+            (p : _) → result ≡ Ok p → (p.write.next.sender ≡ self.sender) × (p.write.next.next ≡ self.next)
+        }
+    {
         self.unsent.retain(|it| it.id != id);
         self.stage(())
     }
@@ -204,8 +217,7 @@ impl Device {
                 → p.write.next.letters ≡ self.letters ++ [ text ]
         }
         ensures sending {
-            (p : _) → result ≡ Ok p → (p.write.next.sender ≡ self.sender)
-                × (p.write.next.unsent ≡ self.unsent) × (p.write.next.next ≡ self.next)
+            (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next
         }
     {
         let plain = Self::decrypt(&mut self.account, &mut self.sessions, from, message);
@@ -213,7 +225,7 @@ impl Device {
             self.letters.push(text.clone());
             // A Matrix client checks the authenticated JSON type and room here.
             if let Ok(reader) = InboundGroupSession::new(text) {
-                Self::install(&mut self.rooms, &mut self.waiting, reader)?;
+                Self::install(&mut self.rooms, &mut self.waiting, reader);
             }
         }
         self.stage(plain)

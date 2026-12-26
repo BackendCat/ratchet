@@ -157,7 +157,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 - **That you hear of a lost message.** `Gone` and `UnknownChain` come for one that was read and for one that never was. Keep the ids of what you have read.
 - **That a session heals.** After `Gap`, retry the letter on that session when earlier letters arrive. If no session works, begin a new one at most once per hour per device. It cannot recover old letters.
 - **Which session to write with.** Take the one that read last, as `examples/room` does.
-- **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
+- **When a room needs a new key.** Follow room limits (defaults 100 messages or one week). Rotate on departures or visibility changes affecting `shared_history`.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.
 - **That forgotten history stays forgotten.** A Device keeps letters and can install earlier readers. Use [individual calls with an independent cutoff](storing.md#keeping-only-part-of-a-room) if this matters.
 - **Who made an imported key.** `import` proves nothing, also if the session's id is right: a false one can't show you a false message, but can keep you from reading the

@@ -102,7 +102,7 @@ Start with `ratchet::device::Device`. It is for one peer:
 |---|---|
 | `new()`, `restore(file)` | A new device, or the one in the file. Begin anew only if there is no file. |
 | `offer()`, `was_published(keys)` | An unused, unpublished key repeats. A first letter can consume it before upload confirmation. |
-| `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` queues the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
+| `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` queues the key of a new room, for `write` from then on. Follow the room's rotation limits. |
 | `receive(identity, letter)`, `letters()` | `None` for a refused letter. Accepted letters stay as `Received::Text` or `Received::ConflictingKey`. [Report a conflict](docs/storing.md#one-peer) after saving. |
 | `write(texts)`, `read(id, message)` | Messages of the room. A message without its key waits. |
 | `waiting()`, `give_up(id)` | Inspect waiting messages or discard one. |
@@ -128,7 +128,7 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 
 | `ratchet::megolm` | |
 |---|---|
-| `GroupSession::new()` | The sender's session, one for each device and room, and **your own reader of it**. Save both before you write: later nobody can make a reader for the first messages. Take a new session after 100 messages, a week, or when somebody left. |
+| `GroupSession::new()` | The sender's session, one for each device and room, and **your own reader of it**. Save both before you write: later nobody can make a reader for the first messages. Rotate at the room limits (defaults 100 messages or a week), on departures or when visibility changes `shared_history`. |
 | `encrypt(plain)` | The next message. `None` after 2^32 - 1 of them. |
 | `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it by Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |

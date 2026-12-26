@@ -58,7 +58,7 @@ Start in an empty directory on x86-64 Linux with AVX2. You need Bash, Git, GCC, 
 
 ```sh
 curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v1.0.0.tar.gz | tar -xz &&
-  cd ratchet-1.0.0 && mkdir -p .cache/upstream &&
+  cd ./ratchet-1.0.0 && mkdir -p .cache/upstream &&
   curl -fL https://github.com/BackendCat/rattle-prebuilt/releases/download/rattle-3237c1496/rattle-3237c1496-linux-x86_64.tar.zst |
   tar --zstd -xC .cache/upstream &&
   bazel run //examples/bot -- "$PWD/devices"

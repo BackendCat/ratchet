@@ -76,3 +76,38 @@ consumption of one-time keys and possibly the only copy of a text.
 
 Keep the low level calls for migration. They give immediate results.
 They are sharp. Never mix both interfaces for the same live state.
+
+## What the checker connects
+
+- In 0.3, Olm IsWritten describes one send. Together concerns the next
+  read and Once concerns repeated input. Neither says what comes out
+  after a failed save. Megolm IsSent advances one position. Conversations
+  shows that the initial reader remains useful. The save contracts are
+  about values and bytes. None rules out restoring the same writer twice.
+- In 0.4, Queued in device/specs/Lib.antt appends the actual output and
+  advances its id. WroteLetter uses IsWrittenNow on the last session.
+  Started keeps the original reader and that letter together. Batch
+  relates every input, in order, to its IsSent and its output. The
+  receive contract retains accepted text and keeps the outbound room
+  state. The device file round trip is tested. Only the individual
+  codecs have round trip proofs.
+- In specs/History.antt, from-batch projects the checked batch into
+  writes before commit. from-olm takes IsWritten to a position change.
+  read-keeps-or-retires handles both sorts of successful Olm reads.
+  This is a sending theorem. It does not prove the incoming router,
+  how chains are named, file completeness, atomicity or delivery.
+- Start with an empty log at a known counter, or include the prefix
+  that produced the first saved outbox. A commit copies the whole
+  candidate. A failure before it, abort or ordinary crash restarts
+  from disk. A lost reply may have a commit before that restart.
+  A send can choose any previously committed item, even one since
+  confirmed. This includes retry after a second crash during delivery.
+  A client must keep prepared bytes private and report a commit only
+  after durable success. A second writer violates the premise.
+- For the same chain continued from a stale copy at b, let the two
+  next counters be n and m. overlap proves every position from b up
+  to but excluding min(n,m) was spent on both branches. only-overlap
+  bounds positions actually released on both. Some may never leave
+  the file. fork shows how two different texts at the same position
+  can occur on separate branches and cannot occur in one Run.
+  A new independent Olm answer can instead start a different chain.

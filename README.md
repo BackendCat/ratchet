@@ -16,36 +16,33 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 ## Example
 
-From [examples/room](examples/room/src/main.rt), where two devices write to each other, share a room, and go on after a restart:
+In [room](examples/room/src/main.rt) two devices write to each other, share a room and go on after a restart.
+The [bot](examples/bot/src/main.rt) gets a command before the key that reads it. Both use the same
+[locked file](examples/local/src/lib.rt). This is the only place that tells a pending change whether the save worked.
 
-<!-- example: examples/room/src/device.rt 176-196 -->
+<!-- example: examples/local/src/lib.rt 91-97 -->
 ```rust
-    /// Begins a room, and gives the letter with its key. The session, its own reader and that letter are saved in one step: later nobody
-    /// can make this reader, and what is written before the key is on its way can't be read by the others.
     #[unconfined]
-    pub fn begin_room(&mut self) -> Result<Message, Trouble> {
-        let (sender, reader) = GroupSession::new().ok().ok_or(Trouble::NoResult)?;
-        let letter = self.encrypted(&sender.session_key())?;
-        self.sender = Some(sender);
-        self.rooms.push(Room { reader, heard: vec![] });
-        self.save();
-        Ok(letter)
-    }
-
-    /// Writes in the room. Whoever sends before saving writes two messages with one key after a crash.
-    #[unconfined]
-    pub fn write(&mut self, text: &[u8]) -> Result<Vec<u8>, Trouble> {
-        let sender = self.sender.as_mut().ok_or(Trouble::NoResult)?;
-        let message = sender.encrypt(text).ok_or(Trouble::NoResult)?;
-        self.unsent.push(message.clone());
-        self.save();
-        Ok(message)
+    fn save<T: Drop>(self, pending: Pending<Device, T>) -> Result<(Local, T), Trouble> {
+        let write = pending.saving();
+        let written = self.replace(write.file());
+        let (device, output) = write.saved(written).map_err(Trouble::Save)?;
+        Ok((Local { place: self, device }, output))
     }
 ```
 
-`save` puts everything that the device has into one file. **Your program has to save after each change and before it sends:** [what to store, and when](docs/storing.md) says why, and what to do after a crash. [`Device`](examples/room/src/device.rt) shows what else is easy to get wrong: a first message can belong to a session that is there already, and two devices that begin at once have two sessions.
+A [Device](device/src/lib.rt) owns the account, the sessions with one peer and the rooms. Call
+`device.write(&[b"one", b"two"])?` to get a `Pending` for both messages. It owns the device.
+Save it or call `abort()`. Only a successful save gives back the device and the messages.
+An error leaves you with the error alone. Reopen the latest durable file before doing anything else.
+
+The store must write exactly what it was given and tell the truth. Its bytes are secret.
+[What to store, and when](docs/storing.md) covers asynchronous stores, uncertain writes and clients with their own file.
 
 ## Install
+
+The tag below installs 0.3.0. For the unreleased examples and `Pending`, replace the ratchet
+`git_override` with a `local_path_override` pointing at this checkout.
 
 You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. Copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256 and HMAC are, since Bazel ignores a dependency's own overrides:
 
@@ -76,6 +73,10 @@ For Megolm alone, depend on `"@ratchet//megolm"` and use `megolm` directly.
 This skips Olm and its agreement proof.
 
 ## Calls
+
+Start with `ratchet::device::Device` for a pair or `ratchet::Pending` for a whole client.
+The **sharp calls** below stay available in 0.4 for existing clients and custom formats.
+They give immediate access to changed state and output. Mixing them with a second owner of the same state is unsafe.
 
 | `ratchet::olm` | |
 |---|---|
@@ -146,7 +147,9 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 - `encrypt` gives the message that the description prescribes, and `decrypt` a text if and only if the description lets this session read it. After an error, nothing has changed.
 - With each other's public keys, [both sides of X25519 get the same bytes](curve/laws). Olm still refuses an all-zero result.
 - [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. A new public ratchet key must be absent from the reader's kept chains. [Reading in a room](megolm/lemmas/Conversations.antt) relies on Ed25519 accepting the writer's signature.
-- `restore` accepts exactly the bytes that `save` can give.
+- For individual accounts and sessions, `restore` accepts exactly the bytes that `save` can give.
+- In the [history model](specs/History.antt), a released sending position has one text, even across failed saves and restarts.
+  This assumes one latest, atomic store. The file system and the device file codec are outside that proof.
 - A new room session comes with the reader that reads it from its first message on, if Ed25519 accepts its signatures.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
 - Each secret key comes from a request of its own to the kernel.

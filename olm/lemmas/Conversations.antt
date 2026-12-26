@@ -4,6 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop
 from Rattle.keys.specs use AreBytes
 from Rattle.keys.specs.Lemmas.Lengths use code-length
+from Rattle.laws.specs.Lemmas.Agreement use x25519_agreement
 from Rattle.olm.specs.Agreement use agreed, is_zero, next_fork, public_key
 from Rattle.olm.specs.Chains use after, last, message_keys, message_secret, missing, new_chain, next_chain, waiting
 from Rattle.olm.specs.Format use IsLetter, Letter
@@ -17,7 +18,6 @@ from Rattle.olm.types use
     agreement-Fork as Fork, chain-Chain as Chain, message-Beginning as Beginning, received-Received as Received,
     session-Session as Session
 from Rattle.olm.types.session-Sending use Answer
-use Rattle.rfc7748.specs.Rfc7748 as rfc
 from native.List use drop, drop-drop, get_elem?, length, length-append
 from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -25,14 +25,9 @@ from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- Both sides compute the same secret. That X25519 does this for every two secret keys is a fact about the curve, which is not
--- proved here.
-abbrev pub Agree : (mine theirs : List ℕ) → Type 0
-Agree mine theirs = rfc.x25519 mine (public_key theirs) ≡ rfc.x25519 theirs (public_key mine)
-
-pub agrees : (mine theirs shared : List ℕ) → Agree mine theirs → agreed mine (public_key theirs) ≡ some shared
+pub agrees : (mine theirs shared : List ℕ) → agreed mine (public_key theirs) ≡ some shared
     → agreed theirs (public_key mine) ≡ some shared
-agrees mine theirs shared same is = sym (ap secret_or_none same) ∙ is
+agrees mine theirs shared is = sym (ap secret_or_none (x25519_agreement mine theirs)) ∙ is
   where
     secret_or_none : List ℕ → Option (List ℕ)
     secret_or_none = λ s. cond (is_zero s) none (some s)

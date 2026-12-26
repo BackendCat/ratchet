@@ -17,7 +17,8 @@ abbrev pub is_zero : List ℕ → Bool
 is_zero [] = true
 is_zero (byte ∷ rest) = eqb byte 0 && is_zero rest
 
--- There is no agreement with a key that makes the result zero for every secret.
+-- Conversations.agrees proves that both sides get the same bytes for matching keys.
+-- This includes the all-zero case, which both sides must refuse.
 abbrev pub agreed : (secret theirs : List ℕ) → Option (List ℕ)
 agreed secret theirs = let shared = rfc.x25519 secret theirs in cond (is_zero shared) none (some shared)
 

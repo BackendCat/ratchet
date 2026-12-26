@@ -5,6 +5,7 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "olm",
     deps = [
+        "//curve/laws",
         "//curve/ed25519",
         "//curve/third_party/rattle-x25519/rfc7748",
         "//curve/third_party/rattle-x25519/x25519",

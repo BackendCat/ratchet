@@ -152,7 +152,7 @@ After a crash or without an answer, go on at 3 with the same bytes and the same 
 3. Save together: the session, the account if `accept_session` was called, the text or the reader, and how far you have read what the server sent.
 4. Show the text, or act on it. After a crash, begin with what is stored and was not shown yet.
 
-If your texts are kept in another place than the sessions, save the text first. A crash in between then brings the letter once more, so store it under the id of its event: then it is not there twice. A bot that acts on a letter does so from what is stored, and notes that it has done it.
+Save text, session and sync position in one transaction. Separate stores need a stable delivery identifier across retries. Matrix to-device events need no `event_id`. Act from stored text and record the action.
 
 **Read a message in a room**
 
@@ -197,6 +197,6 @@ Check retention before opening a 0.3.0 room file too.
 
 **Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [the example store](../examples/local/src/lib.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
 
-**`decrypt` gives `Gone`.** The secret for this letter is not there any more. Most often you have read it, and the server has sent it again. But it can also have come too late: a session keeps the secrets of only the 40 newest letters that are missing in a chain. Then **you have never seen it**. The session can't tell, and a forged letter can give this answer too. So look whether you have the id of its event. If not, treat it as lost: if you lack the key of a room, ask for it again.
+**`decrypt` gives `Gone`.** The secret for this letter is not there any more. Most often you have read it, and the server has sent it again. But it can also have come too late: a session keeps the secrets of only the 40 newest letters that are missing in a chain. Then **you have never seen it**. The session can't tell, and a forged letter can give this answer too. Check your own delivery records. If the text is missing, treat it as lost and request any missing room key again.
 
 **`UnknownKey` or no matching session.** Keep a letter that gave `Gap`. Retry on that session after earlier letters arrive. A new session can help future messages only. Start at most one per device per hour. Ask again for missing room keys.

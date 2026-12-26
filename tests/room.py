@@ -12,6 +12,7 @@ Bob reads 0: first
 Bob reads 2: third
 Bob reads 1: late
 Bob reads 4: twice
+a second program for Alice: refused, since the first still runs
 both programs end, and start again
 again to Alice: refused
 Bob has seen 4 already

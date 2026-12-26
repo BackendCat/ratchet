@@ -72,6 +72,9 @@ fn conversation(folder: &str) -> Result<(), Trouble> {
         }
     }
 
+    if let Err(Trouble::InUse) = Device::open(folder, "alice") {
+        println!("a second program for Alice: refused, since the first still runs");
+    }
     println!("both programs end, and start again");
     drop((alice, bob));
     let (mut alice, mut bob) = (Device::open(folder, "alice")?, Device::open(folder, "bob")?);

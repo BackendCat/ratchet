@@ -2,7 +2,7 @@
 //! the last save has finished, including on the recovery path.
 #![targets("x86_64-linux")]
 
-use ratchet::device::{Change, Device, Error};
+use ratchet::device::{Change, Device, Error, Received};
 use ratchet::Pending;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -15,7 +15,16 @@ pub enum Trouble {
     InUse,
     NotEmpty,
     NotRead,
+    ConflictingKey,
     Device(Error),
+}
+
+pub fn letter(received: Option<Received>) -> Result<Vec<u8>, Trouble> {
+    match received {
+        Some(Received::Text(bytes)) => Ok(bytes),
+        Some(Received::ConflictingKey(_)) => Err(Trouble::ConflictingKey),
+        None => Err(Trouble::NotRead),
+    }
 }
 
 impl From<io::Error> for Trouble {

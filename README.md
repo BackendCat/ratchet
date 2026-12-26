@@ -18,7 +18,7 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 A bot answers each command once, also if it stops in between:
 
-<!-- example: examples/bot/src/main.rt 48-58 -->
+<!-- example: examples/bot/src/main.rt 49-59 -->
 ```rust
 /// Answers what is new. The event is done and its answer waits in one save, so a restart doesn't answer twice.
 #[unconfined]

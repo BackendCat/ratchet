@@ -48,6 +48,13 @@ pub struct Outgoing {
 }
 
 #[derive(Drop)]
+pub enum Received {
+    Text(Vec<u8>),
+    /// This letter carries a room key that contradicts the one on file.
+    ConflictingKey(Vec<u8>),
+}
+
+#[derive(Drop)]
 pub struct Device {
     account: Account,
     // Whose identity key all the sessions have.
@@ -56,7 +63,7 @@ pub struct Device {
     sessions: Vec<Session>,
     sender: Option<GroupSession>,
     rooms: Vec<Room>,
-    letters: Vec<Vec<u8>>,
+    letters: Vec<Received>,
     waiting: Vec<(u64, Vec<u8>)>,
     next: u64,
     unsent: Vec<Outgoing>,
@@ -224,7 +231,7 @@ impl Device {
         &self.unsent
     }
 
-    pub fn letters(&self) -> &[Vec<u8>] {
+    pub fn letters(&self) -> &[Received] {
         &self.letters
     }
 
@@ -239,7 +246,7 @@ impl Device {
 
     /// None means the letter was refused. An accepted first letter spends
     /// the one-time key and keeps the session and its text in the same file.
-    pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>>
+    pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Received>>
         ensures peer {
             (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
                 → ((self.peer ≡ None) ⊎ (self.peer ≡ Some from.now)) × (p.write.next.peer ≡ Some from.now)
@@ -252,6 +259,10 @@ impl Device {
             (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
                 → p.write.next.letters ≡ self.letters ++ [ text ]
         }
+        ensures conflict {
+            (p text : _) → result ≡ Ok p → p.write.output ≡ Some (types.ConflictingKey text)
+                → (p.write.next.rooms ≡ self.rooms) × (p.write.next.waiting ≡ self.waiting)
+        }
         ensures sending {
             (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next
         }
@@ -259,16 +270,19 @@ impl Device {
         if self.is_of_another(from) {
             return self.stage(None);
         }
-        let plain = Self::decrypt(&mut self.account, &mut self.sessions, from, message);
-        if let Some(text) = &plain {
-            self.peer = Some(*from);
-            self.letters.push(text.clone());
-            // A Matrix client checks the authenticated JSON type and room here.
-            if let Ok(reader) = InboundGroupSession::new(text) {
-                Self::install(&mut self.rooms, &mut self.waiting, reader);
+        let Some(text) = Self::decrypt(&mut self.account, &mut self.sessions, from, message) else {
+            return self.stage(None);
+        };
+        self.peer = Some(*from);
+        // A Matrix client checks the authenticated JSON type and room here.
+        if let Ok(reader) = InboundGroupSession::new(&text) {
+            if !Self::install(&mut self.rooms, &mut self.waiting, reader) {
+                self.letters.push(Received::ConflictingKey(text.clone()));
+                return self.stage(Some(Received::ConflictingKey(text)));
             }
         }
-        self.stage(plain)
+        self.letters.push(Received::Text(text.clone()));
+        self.stage(Some(Received::Text(text)))
     }
 
     /// A first message can belong to a session that is there already, since the other side writes only such until it has an answer.

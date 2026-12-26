@@ -1,7 +1,7 @@
 //! A store may lose the acknowledgement even when the write landed.
 #![targets("x86_64-linux")]
 
-use ratchet::device::{Change, Device, Error, Reading, Route};
+use ratchet::device::{Change, Device, Error, Reading, Received, Route};
 use ratchet::megolm::GroupSession;
 use ratchet::olm::Kind;
 
@@ -39,7 +39,8 @@ fn first_letter() {
     assert!(bob.letters().is_empty());
     fail(bob.receive(&from.identity, &letter), &mut b, true);
     let bob = Device::restore(&b).unwrap();
-    assert!(bob.letters().first().unwrap().as_slice() == b"one");
+    let Received::Text(one) = bob.letters().first().unwrap() else { panic!() };
+    assert!(one.as_slice() == b"one");
     let (bob, repeat) = save(bob.receive(&from.identity, &letter), &mut b);
     assert!(repeat.is_none() && bob.letters().len() == 1);
 }
@@ -166,12 +167,14 @@ fn order_of_sessions() {
     assert!(letter.kind == Kind::Later);
     let (_, (_, answer)) = {
         let (bob, text) = save(Device::restore(&b).unwrap().receive(&from, &letter), &mut b);
-        assert!(text.unwrap().as_slice() == b"to Bob");
+        let Some(Received::Text(text)) = text else { panic!() };
+        assert!(text.as_slice() == b"to Bob");
         drop(bob);
         save(Device::restore(&b).unwrap().letter(b"to Alice"), &mut b)
     };
     let (_, text) = save(Device::restore(&a).unwrap().receive(&to, &answer), &mut a);
-    assert!(answer.kind == Kind::Later && text.unwrap().as_slice() == b"to Alice");
+    let Some(Received::Text(text)) = text else { panic!() };
+    assert!(answer.kind == Kind::Later && text.as_slice() == b"to Alice");
 }
 
 /// The writer of a room signs a key that doesn't continue what the reader has. Bob keeps his reader, and goes on.
@@ -187,15 +190,25 @@ fn false_key() {
     // Bob's reader begins at 1, so the false one would seem to know more.
     sender.encrypt(b"before").unwrap();
     assert!(forged.session_id() == sender.session_id());
-    let mut alice = Device::restore(&a).unwrap();
-    let mut bob = Device::restore(&b).unwrap();
-    for key in [sender.session_key(), forged.session_key()] {
-        let (next, (_, letter)) = save(alice.letter(&key), &mut a);
-        alice = next;
-        let (next, text) = save(bob.receive(&from, &letter), &mut b);
-        bob = next;
-        assert!(text.is_some());
-    }
+    let alice = Device::restore(&a).unwrap();
+    let bob = Device::restore(&b).unwrap();
+    let (alice, (_, key)) = save(alice.letter(&sender.session_key()), &mut a);
+    let (bob, text) = save(bob.receive(&from, &key), &mut b);
+    assert!(matches!(text, Some(Received::Text(_))));
+    let (bob, _) = save(bob.read(9, b"waiting"), &mut b);
+    let (alice, (_, bad)) = save(alice.letter(&forged.session_key()), &mut a);
+    let (trial, warning) = save(Device::restore(&b).unwrap().receive(&from, &bad), &mut vec![]);
+    let Some(Received::ConflictingKey(bytes)) = warning else { panic!() };
+    assert!(bytes == forged.session_key() && trial.waiting().len() == 1);
+    fail(bob.receive(&from, &bad), &mut b, true);
+    let bob = Device::restore(&b).unwrap();
+    let Received::ConflictingKey(bytes) = bob.letters().last().unwrap() else { panic!() };
+    assert!(*bytes == forged.session_key() && bob.waiting().len() == 1);
+    let (bob, again) = save(bob.receive(&from, &bad), &mut b);
+    assert!(again.is_none());
+    let (_, (_, next)) = save(alice.letter(b"after"), &mut a);
+    let (bob, text) = save(bob.receive(&from, &next), &mut b);
+    assert!(matches!(text, Some(Received::Text(_))));
     let (_, reading) = save(bob.read(1, &sender.encrypt(b"still read").unwrap()), &mut b);
     assert!(matches!(reading, Reading::Fresh(_)));
 }

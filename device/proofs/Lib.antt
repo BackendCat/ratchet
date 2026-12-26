@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.device.crate.needs use inbox-impl-Device-install-returns-then-not-merge-goal
+from Rattle.olm.specs.Lemmas.Lists use set-same
 from Rattle.device.crate.needs use inbox-impl-Device-give_up-returns-goal
 from Rattle.device.crate.needs use impl-Device-encrypted-returns-goal, impl-Device-write-loop-text-init-goal, impl-Device-write-loop-text-preserved-goal
 from Rattle.device.specs use Batch
@@ -39,3 +41,10 @@ inbox-impl-Device-give_up-returns known p ok =
     (known.in_ok-at.field-0, known.remove-event.result.1,
      grind only (known.remove-event.ensures.value, known.if-event-id.is),
      grind only (known.stage.ensures.value p ok, known.remove-event.ensures.rest))
+
+pub inbox-impl-Device-install-returns-then-not-merge {𝓁} : inbox-impl-Device-install-returns-then-not-merge-goal {𝓁}
+inbox-impl-Device-install-returns-then-not-merge known refused =
+    let room = known.in-Some-get_mut.field-0 in
+    let same = known.merge.ensures.unchanged known.if-not-merge.is in
+    let kept = set-same known.args.rooms.old known.in-Some.field-0 room.old (grind) in
+    (grind, known.end-waiting)

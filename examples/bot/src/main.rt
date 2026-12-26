@@ -1,7 +1,7 @@
 //! The command comes before its key, and the answer goes out after a restart.
 #![targets("x86_64-linux")]
 
-use local::{Local, Trouble};
+use local::{Local, Trouble, letter};
 use ratchet::device::{Reading, Route};
 use std::{env, fs};
 
@@ -20,7 +20,7 @@ fn run(folder: &str) -> Result<(), Trouble> {
     let (bot, ()) = bot.change(|d| d.was_published(&b))?;
     let (alice, (_, hello)) = alice.change(|d| d.first_letter(&b, b"hello"))?;
     let (bot, text) = bot.change(|d| d.receive(&a.identity, &hello))?;
-    text.ok_or(Trouble::NotRead)?;
+    letter(text)?;
     let (alice, (_, key)) = alice.change(|d| d.begin_room())?;
     let (alice, batch) = alice.change(|d| d.write(&[b"!status"]))?;
     let (_, command) = batch.first().ok_or(Trouble::NotRead)?;
@@ -30,10 +30,11 @@ fn run(folder: &str) -> Result<(), Trouble> {
 
     let bot = Local::open(folder, "bot")?;
     let (bot, text) = bot.change(|d| d.receive(&a.identity, &key))?;
-    text.ok_or(Trouble::NotRead)?;
+    letter(text)?;
     let (bot, (_, own)) = bot.change(|d| d.begin_room())?;
     drop(bot);
-    let (mut alice, _) = alice.change(|d| d.receive(&b.identity, &own))?;
+    let (mut alice, text) = alice.change(|d| d.receive(&b.identity, &own))?;
+    letter(text)?;
     drop(work(Local::open(folder, "bot")?)?);
     for (id, bytes) in deliver(work(Local::open(folder, "bot")?)?)? {
         let (next, reading) = alice.change(|d| d.read(id, &bytes))?;

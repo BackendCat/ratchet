@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use local::{Local, Trouble};
+use local::{Local, Trouble, letter};
 use ratchet::device::{Error, Reading};
 use std::env;
 use std::fs;
@@ -37,6 +37,7 @@ fn main() -> u8 {
         Err(Trouble::Device(Error::NoEvent)) => eprintln!("no such event to handle"),
         Err(Trouble::Device(Error::OtherPeer)) => eprintln!("a device writes with one peer"),
         Err(Trouble::Device(Error::NoResult)) => eprintln!("a key or a message could not be made"),
+        Err(Trouble::ConflictingKey) => eprintln!("a room key contradicts the one on file"),
         Err(Trouble::NotRead) => eprintln!("a letter could not be read"),
     }
     1
@@ -54,11 +55,11 @@ fn conversation(folder: &str) -> Result<(), Trouble> {
     let (alice, (second, key)) = alice.change(|d| d.begin_room())?;
     let (bob, (_, greeting)) = bob.change(|d| d.first_letter(&a, b"hi there"))?;
     let (bob, text) = bob.change(|d| d.receive(&a.identity, &key))?;
-    text.ok_or(Trouble::NotRead)?;
+    letter(text)?;
     let (bob, text) = bob.change(|d| d.receive(&a.identity, &hello))?;
-    println!("to Bob: {}", String::from_utf8_lossy(&text.ok_or(Trouble::NotRead)?));
+    println!("to Bob: {}", String::from_utf8_lossy(&letter(text)?));
     let (alice, text) = alice.change(|d| d.receive(&b.identity, &greeting))?;
-    println!("to Alice: {}", String::from_utf8_lossy(&text.ok_or(Trouble::NotRead)?));
+    println!("to Alice: {}", String::from_utf8_lossy(&letter(text)?));
     let (alice, ()) = alice.change(|d| d.was_sent(first))?;
     let (alice, ()) = alice.change(|d| d.was_sent(second))?;
 

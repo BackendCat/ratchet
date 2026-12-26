@@ -23,14 +23,35 @@ pub enum Reading {
     Waiting,
 }
 
+impl Room {
+    fn merge(&mut self, reader: InboundGroupSession) -> bool
+        ensures { result ≡ true ↔ specs.Compatible reader self.old.reader }
+        ensures unchanged { result ≡ false → self.new ≡ self.old }
+        ensures earlier {
+            self.new ≢ self.old → (reader.first.index < self.old.reader.first.index)
+                × (self.new ≡ record self.old { reader = reader })
+        }
+    {
+        if !reader.continues(&self.reader) {
+            return false;
+        }
+        if reader.first_known_index() < self.reader.first_known_index() {
+            self.reader = reader;
+        }
+        true
+    }
+}
+
 impl Device {
     pub(crate) fn install(
         rooms: &mut Vec<Room>, waiting: &mut Vec<(u64, Vec<u8>)>, reader: InboundGroupSession,
-    ) {
-        if let Some(room) = rooms.iter_mut().find(|room| room.reader.session_id() == reader.session_id()) {
-            // A key that contradicts the kept one is ignored. An error would come back at every restart.
-            if reader.continues(&room.reader) && reader.first_known_index() < room.reader.first_known_index() {
-                room.reader = reader;
+    ) -> bool
+        ensures { result ≡ false → (rooms.new ≡ rooms.old) × (waiting.new ≡ waiting.old) }
+    {
+        if let Some(at) = rooms.iter().position(|room| room.reader.session_id() == reader.session_id()) {
+            let Some(room) = rooms.get_mut(at) else { return false };
+            if !room.merge(reader) {
+                return false;
             }
         } else {
             rooms.push(Room { reader, heard: vec![] });
@@ -41,6 +62,7 @@ impl Device {
                 waiting.push((id, bytes));
             }
         }
+        true
     }
 
     /// The event id must be stable and unique across the device.

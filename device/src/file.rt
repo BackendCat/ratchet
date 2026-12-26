@@ -1,7 +1,7 @@
 //! Secret, like the individual session files. Only restore the latest
 //! committed generation from a trusted store, while holding its lock.
 use crate::inbox::{Event, Room};
-use crate::{Device, Error, Outgoing, Route};
+use crate::{Device, Error, Outgoing, Received, Route};
 use matrix_encoding::{from_base64, to_base64};
 use megolm::{Decrypted, GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Session};
@@ -31,7 +31,11 @@ impl Device {
             }
         }
         for letter in &self.letters {
-            text.push_str(&format!("letter {}\n", to_base64(letter)));
+            let (tag, bytes) = match letter {
+                Received::Text(bytes) => ("letter", bytes),
+                Received::ConflictingKey(bytes) => ("conflict", bytes),
+            };
+            text.push_str(&format!("{tag} {}\n", to_base64(bytes)));
         }
         for (id, bytes) in &self.waiting {
             text.push_str(&format!("waiting-{id} {}\n", to_base64(bytes)));
@@ -81,7 +85,8 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
             "session" => sessions.push(Session::restore(&bytes)?),
             "sender" if sender.is_none() => sender = Some(GroupSession::restore(&bytes)?),
             "reader" => rooms.push(Room { reader: InboundGroupSession::import(&bytes).ok()?, heard: vec![] }),
-            "letter" => letters.push(bytes),
+            "letter" => letters.push(Received::Text(bytes)),
+            "conflict" => letters.push(Received::ConflictingKey(bytes)),
             _ => {
                 let (tag, rest) = name.split_once('-')?;
                 if tag == "new" || tag == "done" {

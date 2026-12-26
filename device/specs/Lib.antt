@@ -1,15 +1,18 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.device.types use Device, Route, Room, Letter, inbox-Room as Inbox, inbox-Event as Event
-from Rattle.megolm.types use sent-GroupSession as GroupSession
-from Rattle.megolm.specs.Sessions use IsNew, IsSent, own_reader, session_key
+from Rattle.megolm.types use sent-GroupSession as GroupSession, received-InboundGroupSession as Reader
+from Rattle.megolm.specs.Sessions use IsSameFrom, IsNew, IsSent, own_reader, session_key
 from Rattle.olm.specs.Sessions use IsWrittenNow
 from Rattle.olm.types use session-Session as Session, message-Message as Message
 from Rattle.core.specs.Sequences.Slice use HasAt
 from native.List use length, set
-from RattleGenerated.Prelude use Some, false, true
+from RattleGenerated.Prelude use max, Some, false, true
 from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
+
+abbrev pub Compatible : Reader → Reader → Type 0
+Compatible candidate kept = IsSameFrom (max candidate.first.index kept.first.index) candidate kept
 
 abbrev pub Queued : Device → Device → Route → List ℕ → ℕ → Type 0
 Queued old new route bytes id = (id ≡ old.next) × (new ≡ record old {

@@ -33,6 +33,8 @@ fn work(mut bot: Local) -> Result<Local, Trouble> {
 }
 ```
 
+In the [whole example](examples/bot/src/main.rt), Alice's `!status` comes before the key that opens it, and the bot is stopped and started again three times. Alice gets one answer.
+
 `Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Begin with a copy of it, and of the [bot](examples/bot/src/main.rt).
 A device has your account, one peer and the rooms with that peer. Each successful change takes the device and gives a `Pending`.
 The compiler requires you to pass it on, submit it for saving or abort it. You get the device and the result back only by reporting a successful save.
@@ -48,7 +50,19 @@ In [room](examples/room/src/main.rt) two devices share a room over a bad network
 
 ## Install
 
-You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. Copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256 and HMAC are, since Bazel ignores a dependency's own overrides:
+You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
+
+```sh
+curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.0.tar.gz | tar -xz &&
+  cd ratchet-0.4.0 && mkdir -p .cache/upstream &&
+  curl -fL https://github.com/BackendCat/rattle-prebuilt/releases/download/rattle-3237c1496/rattle-3237c1496-linux-x86_64.tar.zst |
+  tar --zstd -xC .cache/upstream &&
+  bazel run //examples/bot -- "$PWD/devices"
+```
+
+It says `to Alice: online`, once. The files of both devices are then in `devices`, which has to be new for each run. The first run also checks Rattle's library. With empty caches and the older `room` example that took 7 minutes, and it takes up to 14 GiB of memory.
+
+For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256 and HMAC are, since Bazel ignores a dependency's own overrides:
 
 ```starlark
 bazel_dep(name = "ratchet")

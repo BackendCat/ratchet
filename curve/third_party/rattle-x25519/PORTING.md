@@ -1,7 +1,7 @@
 # Porting notes: HACL*'s Curve25519_51, as libcrux ships it, to Rattle
 
 The port follows libcrux's `curve25519_51.rs` and `bignum25519_51.rs` (commit `ba253df469d8`,
-in [third_party/libcrux/](../third_party/libcrux/)), which KaRaMeL generated from HACL*'s
+in [third_party/libcrux/](https://github.com/mikekelly/rattle-x25519/tree/ea26aec2742b2e7912277d69ffac4de0197cc6a7/third_party/libcrux/)), which KaRaMeL generated from HACL*'s
 verified F*. It keeps their functions, names, field operations and the order in which the
 field operations run, so that the two can be read side by side. Here is what changed, and why.
 
@@ -19,7 +19,7 @@ field operations run, so that the two can be read side by side. Here is what cha
 | `fstar::uint128::shift_right(x, y)`, which is `x.wrapping_shr(y)` and so shifts by y mod 128 | `x >> y`, with `requires { y < 128 }` and `ensures { result ≡ x / 2 ^ y }` | A checked shift: the helper's domain is now shifts below 128, where the two agree. Every caller shifts by 51, and the precondition is proved at each call. |
 | `fstar::uint128::uint128_to_uint64(x)`, which is `x as u64` | `(x & 0xffff_ffff_ffff_ffff) as u64`, with the contract `result ≡ x % 2 ^ 64` | In Rattle `as` must not lose bits. The mask makes the truncation explicit, and gives the same value. The machine code was not compared. In the field code it truncates a wide sum before masking it to 51 bits, as in libcrux, and it takes the carries, which fit in 64 bits (proved). |
 | `fstar::uint128::add_mod`, `shift_left` and the other `lowstar::endianness` functions | Not ported | The X25519 code does not call them. |
-| `fstar::uint8::eq_mask`, which `ecdh` calls | Ported from libcrux's `fstar/uint8.rs` at the same commit ([third_party/libcrux/fstar-uint8.rs](../third_party/libcrux/fstar-uint8.rs)) | It was missing from the files first fetched. |
+| `fstar::uint8::eq_mask`, which `ecdh` calls | Ported from libcrux's `fstar/uint8.rs` at the same commit ([third_party/libcrux/fstar-uint8.rs](https://github.com/mikekelly/rattle-x25519/blob/ea26aec2742b2e7912277d69ffac4de0197cc6a7/third_party/libcrux/fstar-uint8.rs)) | It was missing from the files first fetched. |
 | Identifiers such as `l·`, `l·0`, `tmp0·` and `f0·` | `l_`, `l_0`, `tmp0_`, `f0_` | `·` is not part of a Rattle identifier. |
 | Parameters `r#priv` and `r#pub` | `scalar` and `point` in `scalarmult`, `secret` and `public` in `secret_to_public` and `ecdh` | Rattle has no raw identifiers. These are the API's names. |
 | `lowstar::endianness::load64_le(bytes)`: `u64::from_le_bytes(bytes[0..8].try_into().unwrap())` | `u64::from_le_bytes([bytes[0], …, bytes[7]])`, with `requires { 8 ≤ length bytes.now }` | `try_into().unwrap()` would need a proof that it never fails; the array literal is the same bytes. |

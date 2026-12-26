@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1 - unreleased
+
+No call, no saved state and no message changes.
+
+- **It needs [passhash](https://github.com/BackendCat/passhash) 0.3.0.** Name `tag = "v0.3.0"` for it in your own `MODULE.bazel`: your program's choice wins over
+  ours. With an older one the build stops, since `hashing/sha2_512` is missing there.
+- SHA-512, which signs and checks for Ed25519, comes from there. `@ratchet//hashing/sha2_512` still names it. Before, a program with the SHA-512 of
+  both libraries did not link.
+- `InboundGroupSession::decrypt` promises one thing more: a well-formed message of an earlier index whose signature is right gives `TooEarly`. The code did that before.
+- [What ratchet promises](docs/guarantees.md) says that a damaged secret gives `Malformed` if its fields are no Base64 or of a wrong length, and `Code` otherwise, and that
+  `Saving::file` only shows the bytes: your program writes them.
+
 ## 0.4.0 - 2026-12-26
 
 **The new room example cannot open the device files of the 0.3.0 example.** Use the old code to read them.

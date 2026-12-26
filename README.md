@@ -53,8 +53,8 @@ In [room](examples/room/src/main.rt) two devices share a room over a bad network
 You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
 
 ```sh
-curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.0.tar.gz | tar -xz &&
-  cd ratchet-0.4.0 && mkdir -p .cache/upstream &&
+curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.1.tar.gz | tar -xz &&
+  cd ratchet-0.4.1 && mkdir -p .cache/upstream &&
   curl -fL https://github.com/BackendCat/rattle-prebuilt/releases/download/rattle-3237c1496/rattle-3237c1496-linux-x86_64.tar.zst |
   tar --zstd -xC .cache/upstream &&
   bazel run //examples/bot -- "$PWD/devices"
@@ -62,14 +62,14 @@ curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v0.4.0.tar.gz |
 
 It says `to Alice: online`, once. The files of both devices are then in `devices`, which has to be new for each run. The first run also checks Rattle's library. With empty caches and the older `room` example that took 7 minutes, and it takes up to 14 GiB of memory.
 
-For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256, SHA-512 and HMAC are, since Bazel ignores a dependency's own overrides:
+For a program of your own, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`. It has to name [passhash](https://github.com/BackendCat/passhash) too, where SHA-256, SHA-512 and HMAC are, since Bazel ignores a dependency's own overrides. An older passhash than 0.3.0 has no SHA-512:
 
 ```starlark
 bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v0.4.0",
+    tag = "v0.4.1",
 )
 
 bazel_dep(name = "passhash")
@@ -210,6 +210,6 @@ What is ours is under MIT, see [LICENSE](LICENSE). What is ported keeps its lice
 | `curve/ed25519` | Apache-2.0, ported from [rattle-crypto](https://github.com/safdafang/rattle-crypto): [licence](curve/licenses) |
 | `curve/laws` | MIT, with parts adapted from Mike Kelly's rattle-ed448 and from vintage. [Sources and licences](curve/third_party/README.md) |
 | `curve/third_party` | MIT, and Apache-2.0 in parts, copied from [rattle-x25519](https://github.com/mikekelly/rattle-x25519): [notices](curve/third_party/README.md) |
-| `hashing`, `sealing/aes_cbc` | MIT, with parts ported from RustCrypto and BearSSL: `licenses` in both |
+| `sealing/aes_cbc` | MIT, with parts ported from RustCrypto and BearSSL: [notices](sealing/licenses) |
 | `tests/vectors.py` | Apache-2.0 for the recovery keys, from [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) |
 | `sealing/third_party` | MIT, copied from [rattle-tls](https://github.com/mikekelly/rattle-tls): [notices](sealing/third_party/README.md) |

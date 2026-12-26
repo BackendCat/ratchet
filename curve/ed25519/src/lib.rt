@@ -4,7 +4,7 @@
 //! `ed25519/src/scalar.rt` and `x25519/src/fe.rt`, Apache-2.0.
 //!
 //! What differs, and why:
-//! - The messages are hashed as one slice by the SHA-512 of this repository, which is proved.
+//! - The messages are hashed as one slice by the SHA-512 of passhash, which is proved.
 //! - Contracts say what each call computes. The original has them for the field only.
 //! - Only the strict check is kept, since it is the one of vodozemac.
 //! - A scalar is reduced and multiplied by doubling and adding modulo the order, not in a long product and a long division.

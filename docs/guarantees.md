@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are for 0.4.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
+The rows are for 0.4.1. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -166,7 +166,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
 - **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
-- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 0.4.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 0.4.1. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.

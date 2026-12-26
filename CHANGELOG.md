@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 - unreleased
+
+- A [Device](device/src/lib.rt) takes its account, sessions and queues through one save.
+  A successful change returns a `Pending` without Drop. Abort it or call `saving()`.
+  Only `saved(Ok(()))` after a durable write gives the device and output back.
+  If the outcome is uncertain, [reopen under the lock](docs/storing.md#one-pending-change).
+- [Room](examples/room/src/main.rt) writes a batch and retries the original ids and ciphertexts.
+  [Bot](examples/bot/src/main.rt) handles a command whose key arrives later, across restarts.
+  A client with more peers can use `Pending` with its own file.
+- The [history theorem](docs/design-0.4.md) covers repeated saves, failure and restart from the
+  latest copy. It assumes an honest store. Restoring an old writer can still reuse keys.
+- The immediate Olm and Megolm calls remain available as sharp calls for migration.
+  The bytes of accounts, sessions and exported readers from 0.1 through 0.3 are unchanged.
+  The example device reads its earlier file and writes version 2 with transaction and event ids.
+
 ## 0.3.0 - 2026-12-26
 
 A program that followed the README could lose the history of a room that it wrote itself. Two changes break the build of a program for 0.2.0, on purpose. States

@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are about version 0.3.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Tests* run the same code,
+The rows cover 0.4.0 (unreleased). *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -93,6 +93,21 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | Accounts, sessions and keys can't be printed with `{:?}`, and errors hold no secret. `Decrypted` can, and shows the text | by their types | |
 | The time says nothing about where codes or ratchets differ, and signing takes the same steps for each key | **nothing**: by reading `are_equal` and `times` | |
 
+## Between saves
+
+| Promise | Held by | Where |
+|---|---|---|
+| A pending change must be passed on, submitted or aborted. Cancelling a submitted write loses both private values. | types and tests | `pending/src/lib.rt`, `tests/save`, `tests/refused/code/tests` |
+| A reported error gives only that error. Success returns the staged owner and output. The store receives the staged bytes. | proof | `Pending::new`, `saving`, `Saving::file`, `saved` |
+| A successful room batch puts one ciphertext and id per text in order in the pending device. A letter uses its last session. Room creation includes the first reader and the letter. | proof | `Device::write`, `letter`, `begin_room`, [Batch, WroteLetter and Started](../device/specs/Lib.antt) |
+| Every accepted letter adds its text to the pending device and keeps the room writer and outbox. | proof for the in-memory result | `Device::receive` |
+| Restarts keep first-letter consumption, delayed events, replay checks and retries. The bot resumes pending work. | tests with a simulated store and example files | `tests/restart`, `room.py`, `bot.py` |
+| In one history a released position can have only one text. Distinct positions require key separation to speak about bytes. | proof in the [history model](design-0.4.md), with the store assumptions below | [one-text, one-text-per-key, spent, overlap, only-overlap and fork](../specs/History.antt) |
+
+The device file codec, selection of the latest state and physical durability are outside the proof.
+The history counts only released messages. A private encryption lost before commit can be repeated.
+Retrying the same committed bytes is allowed. The sharp calls do not enforce the order.
+
 ## Together
 
 | Promise | Held by | Where |
@@ -109,6 +124,11 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 
 ## What we rely on
 
+- **One honest store per device.** A single owner, whole atomic commits, private preparations and
+  restart from the latest durable generation. A client with its own format must keep the entire
+  change and all retry data. The history assumes a fresh identity per sending chain and no key
+  collisions between released positions. See [the storage guide](storing.md).
+
 - **The design of Olm, Megolm and the secret storage**, X25519, Ed25519, AES, SHA-2 and HMAC. A message's code has eight bytes. Nothing here withstands a quantum
   computer.
 - **Olm needs a fresh public key** when the writer starts a chain. The reader must have no chain left with that public key (`IsFresh`).
@@ -122,7 +142,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 
 - **That the device belongs to the person.** Check the signature of its keys with `verify` before `begin_session`, and let people compare. For the sender of a room key,
   compare the keys inside the Olm message as Matrix wants it.
-- **Safety with old bytes.** After `restore` of an older state, a key is used twice: both texts are weakly protected, and the other side reads only one. **Save after
+- **Safety with old bytes.** Continuing the same sending chain from old bytes can reuse a key and lose messages. **Save after
   `encrypt`, before you send**, and never go on from a backup. Nothing in the bytes says that they are old.
 - **That a message can be read a second time.** Once Olm read it, its key is gone. **Store the text before the session**, or in one step with it: a room key that is lost
   there makes the room unreadable.
@@ -142,7 +162,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
 - **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
-- **Comparing emoji, backups of room keys, new keys for cross-signing.** Not in 0.3.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 0.4.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.

@@ -317,12 +317,15 @@ def read_in_a_room():
     device.end()
 
 
+TEXTS = [b"first", b"second", b"after the key"]
+
+
 def new_timeline():
-    """A message is there before the key of its room, and one after it."""
+    """Two messages are there before the key of their room, one comes again, and one is new after it."""
     sender = other("new_sender")
     key = other("session_key", sender)
-    first, second = (other("write", sender, text) for text in (b"before the key", b"after it"))
-    return {"waiting": [], "place": 0}, {"sent": [("a", first), ("key", key), ("a", first), ("b", second)], "acts": []}
+    first, second, third = (other("write", sender, text) for text in TEXTS)
+    return {"waiting": [], "place": 0}, {"sent": [("a", first), ("b", second), ("key", key), ("a", first), ("c", third)], "acts": []}
 
 
 def read_waiting(device):
@@ -361,9 +364,9 @@ def read_messages(device, server):
 
 
 def each_is_shown(device, server, what):
-    check(list(dict.fromkeys(server["acts"])), [b"before the key".hex(), b"after it".hex()], f"{what}: each message is shown")
-    check(len(server["acts"]) <= 3, True, f"{what}: only the one at the crash is shown again")
-    check(device.disk["events"], {"0": "a", "1": "b"}, f"{what}: each index has its event")
+    check(list(dict.fromkeys(server["acts"])), [text.hex() for text in TEXTS], f"{what}: each message is shown")
+    check(len(server["acts"]) <= len(TEXTS) + 1, True, f"{what}: only the one at the crash is shown again")
+    check(device.disk["events"], {"0": "a", "1": "b", "2": "c"}, f"{what}: each index has its event")
 
 
 # ---- Move to a new recovery key

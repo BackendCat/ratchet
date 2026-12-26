@@ -2,6 +2,7 @@
 
 from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ed25519.specs.Rfc8032 use bytes_in, number
+pub from Rattle.little_endian.specs.Lemmas use read-again
 from Rattle.rfc7748.specs.Lemmas.Bits use nfb-bit
 from Rattle.rfc7748.specs.Lemmas.Bytes use nfb-lt
 from Rattle.rfc7748.specs.Lemmas.Pow use pow-mul
@@ -46,13 +47,6 @@ written-again (byte ∷ rest) are =
     let first : (byte + 256 * number rest) % 256 ≡ byte = omega (are 0) in
     let others : (byte + 256 * number rest) / 256 ≡ number rest = omega (are 0) in
     rw (first, others) (ap (λ l. byte ∷ l) (written-again rest (λ i. are (suc i))))
-
-pub read-again : (count n : ℕ) → n < 256 ^ count → number (bytes_in count n) ≡ n
-read-again zero n below = omega
-read-again (suc count) n below =
-    let shorter : n < 256 ^ count * 256 = rw pow-suc at below in
-    let rest = read-again count (n / 256) (omega only shorter) in
-    omega only rest
 
 -- Byte `i` changed.
 pub number-set : (bytes : List ℕ) (i old new : ℕ) → get_elem? bytes i ≡ some old

@@ -11,6 +11,9 @@ const VERSION: &str = "ratchet-device 1";
 impl Device {
     pub(crate) fn file(&self) -> Option<Vec<u8>> {
         let mut text = format!("{VERSION}\naccount {}\nnext {}\n", to_base64(&self.account.save()), self.next);
+        if let Some(peer) = &self.peer {
+            text.push_str(&format!("peer {}\n", to_base64(peer)));
+        }
         for session in &self.sessions {
             text.push_str(&format!("session {}\n", to_base64(&session.save())));
         }
@@ -61,7 +64,7 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
     if lines.pop()? != "end" {
         return None;
     }
-    let (mut account, mut sessions, mut rooms) = (None, vec![], vec![]);
+    let (mut account, mut peer, mut sessions, mut rooms) = (None, None, vec![], vec![]);
     let (mut sender, mut letters) = (None, vec![]);
     let mut unsent: Vec<Outgoing> = vec![];
     let (mut next, mut waiting) = (None, vec![]);
@@ -74,6 +77,7 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
         let bytes = from_base64(value)?;
         match name {
             "account" if account.is_none() => account = Some(Account::restore(&bytes)?),
+            "peer" if peer.is_none() => peer = Some(*bytes.as_array::<32>()?),
             "session" => sessions.push(Session::restore(&bytes)?),
             "sender" if sender.is_none() => sender = Some(GroupSession::restore(&bytes)?),
             "reader" => rooms.push(Room { reader: InboundGroupSession::import(&bytes).ok()?, heard: vec![] }),
@@ -102,5 +106,5 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
             }
         }
     }
-    Some(Device { account: account?, sessions, sender, rooms, letters, waiting, next: next?, unsent })
+    Some(Device { account: account?, peer, sessions, sender, rooms, letters, waiting, next: next?, unsent })
 }

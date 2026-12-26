@@ -1,5 +1,5 @@
-//! A device for a pair of peers. Keep all their sessions, one current
-//! room writer and readers for old rooms. The owner supplies the store
+//! A device that writes with one peer. Keep all their sessions, one
+//! current room writer and readers for old rooms. The owner supplies the store
 //! and authenticates the peer. For Matrix sync use a client-wide Pending.
 #![targets("x86_64-linux")]
 #![total]
@@ -20,6 +20,8 @@ pub enum Error {
     Damaged,
     /// Preparation failed. Reopen the last file.
     NoResult,
+    /// A device has one peer. For more, see `Pending` and docs/storing.md.
+    OtherPeer,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +48,8 @@ pub struct Outgoing {
 #[derive(Drop)]
 pub struct Device {
     account: Account,
+    // Whose identity key all the sessions have.
+    peer: Option<[u8; 32]>,
     // The last one used writes. Crossed first letters need both sessions.
     sessions: Vec<Session>,
     sender: Option<GroupSession>,
@@ -65,7 +69,7 @@ impl Device {
     pub fn new() -> Change<()> {
         let account = Account::new().ok().ok_or(Error::NoResult)?;
         let device = Device {
-            account, sessions: vec![], sender: None, rooms: vec![], letters: vec![],
+            account, peer: None, sessions: vec![], sender: None, rooms: vec![], letters: vec![],
             waiting: vec![], next: 0, unsent: vec![],
         };
         device.stage(())
@@ -109,6 +113,10 @@ impl Device {
         if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
             return Err(Error::NoResult);
         }
+        if self.is_of_another(&to.identity) {
+            return Err(Error::OtherPeer);
+        }
+        self.peer = Some(to.identity);
         self.sessions.push(self.account.begin_session(&to.identity, &to.one_time).ok().ok_or(Error::NoResult)?);
         self.letter(plain)
     }
@@ -209,7 +217,11 @@ impl Device {
         &self.letters
     }
 
-    /// None means the letter was refused. An accepted first letter spends
+    fn is_of_another(&self, identity: &[u8; 32]) -> bool {
+        self.peer.is_some_and(|peer| peer != *identity)
+    }
+
+    /// None means the letter was refused, as all are that don't come from the peer. An accepted first letter spends
     /// the one-time key and keeps the session and its text in the same file.
     pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>>
         ensures kept {
@@ -220,8 +232,12 @@ impl Device {
             (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next
         }
     {
+        if self.is_of_another(from) {
+            return self.stage(None);
+        }
         let plain = Self::decrypt(&mut self.account, &mut self.sessions, from, message);
         if let Some(text) = &plain {
+            self.peer = Some(*from);
             self.letters.push(text.clone());
             // A Matrix client checks the authenticated JSON type and room here.
             if let Ok(reader) = InboundGroupSession::new(text) {

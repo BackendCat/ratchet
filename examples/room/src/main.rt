@@ -34,6 +34,7 @@ fn main() -> u8 {
         Err(Trouble::InUse) => eprintln!("another program uses the files in {folder}"),
         Err(Trouble::Device(Error::OtherVersion)) => eprintln!("another version of this program wrote the files in {folder}: use that one"),
         Err(Trouble::Device(Error::Damaged)) => eprintln!("a file in {folder} is damaged"),
+        Err(Trouble::Device(Error::OtherPeer)) => eprintln!("a device writes with one peer"),
         Err(Trouble::Device(Error::NoResult)) => eprintln!("a key or a message could not be made"),
         Err(Trouble::NotRead) => eprintln!("a letter could not be read"),
     }

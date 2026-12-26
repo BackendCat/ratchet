@@ -200,6 +200,31 @@ fn false_key() {
     assert!(matches!(reading, Reading::Fresh(_)));
 }
 
+/// Nobody else gets a letter or is taken for the peer, also after a restart.
+#[test]
+#[unconfined]
+fn one_peer() {
+    let (mut a, _, _, to) = pair();
+    let mut c = vec![];
+    let (carol, ()) = save(Device::new(), &mut c);
+    let (carol, hers) = save(carol.offer(), &mut c);
+    let (alice, keys) = save(Device::restore(&a).unwrap().offer(), &mut a);
+    let (_, (_, letter)) = save(carol.first_letter(&keys, b"I am Bob"), &mut c);
+    match alice.first_letter(&hers, b"for Bob") {
+        Ok(taken) => {
+            taken.abort();
+            panic!("a second peer");
+        }
+        Err(error) => assert!(error == Error::OtherPeer),
+    }
+    let alice = Device::restore(&a).unwrap();
+    let before = alice.letters().len();
+    let (alice, text) = save(alice.receive(&hers.identity, &letter), &mut a);
+    assert!(text.is_none());
+    let (alice, text) = save(alice.receive(&to, &letter), &mut a);
+    assert!(text.is_none() && alice.letters().len() == before);
+}
+
 #[test]
 fn other_files() {
     assert!(matches!(Device::restore(b"ratchet-room 1\n"), Err(Error::OtherVersion)));

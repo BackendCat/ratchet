@@ -1,6 +1,9 @@
 -- Project a history onto one sending chain. The lists are ghost history.
 -- Ack can remove a queued item, never the fact that it was available.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.device.specs use Batch
+from Rattle.device.specs.Batch use empty, more
+from Rattle.device.types use Device
 from Rattle.megolm.specs.Lemmas.Ratchet use changed-index
 from Rattle.megolm.specs.Sessions use IsSent
 from Rattle.megolm.types use sent-GroupSession as GroupSession
@@ -234,3 +237,20 @@ only-overlap old new before after i x y first second =
     let ((_, lower, _), _) = spans after in
     let (_, _, _, sent) = sound after in
     (lower i y (sent i y second), spent old before i x first, spent new after i y second)
+
+abbrev pub At : Device → State → Type 0
+At d s = (writer : GroupSession) × (d.sender ≡ Some writer) × (writer.ratchet.index ≡ s.live.next)
+
+-- The postcondition of Device.write supplies Batch with rest = [].
+-- While it runs, neither the committed prefix nor the releases change.
+pub from-batch : {first last : Device} {texts rest output : _}
+    → Batch first last texts rest output → (s : State) → Run s → At first s
+    → (end : State) × Run end × At last end × (end.disk ≡ s.disk) × (end.sent ≡ s.sent)
+from-batch (empty d texts) s run here = (s, run, here, refl, refl)
+from-batch (more first old new texts rest text sent id bytes prior wrote) s run here =
+    let (live, so-far, (writer, holds, index), disk, released) = from-batch prior s run here in
+    let (before, after, was, encrypted, (_, changed)) = wrote in
+    let same : before.ratchet.index ≡ live.live.next = grind only (was, holds, index) in
+    let step = subst (λ n. Write n text.now after.ratchet.index) same (room before after text.now bytes encrypted) in
+    (stage live text.now after.ratchet.index, write text.now after.ratchet.index so-far step,
+     (after, ap (λ (d : Device). d.sender) changed, refl), disk, released)

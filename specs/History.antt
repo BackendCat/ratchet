@@ -12,7 +12,7 @@ from Rattle.olm.types.session-Sending use Answer, Chain as Going
 from RattleGenerated.Prelude use Some
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub Text : Type 0
 Text = List ℕ
@@ -166,3 +166,20 @@ fork i j k x y left right different =
      record { disk = (stage (start i) y k).live; live = (stage (start i) y k).live; sent = [ (i, y) ] },
      after-lost-reply i j x left, after-lost-reply i k y right, inl (refl, refl), inl (refl, refl),
      λ s run a b. different (one-text s run i x y a b))
+
+-- Only require separation on positions actually released in this history.
+-- Two equal keys there must name the same sending chain and index.
+abbrev pub Separate : (ℕ → State) → (ℕ → ℕ → Text) → Type 0
+Separate states key = (a b i j : ℕ) (x y : Text)
+    → Has (states a).sent i x → Has (states b).sent j y
+    → key a i ≡ key b j → (a ≡ b) × (i ≡ j)
+
+pub one-text-per-key : (states : ℕ → State) (key : ℕ → ℕ → Text)
+    → ((c : ℕ) → Run (states c)) → Separate states key
+    → (a b i j : ℕ) (x y : Text)
+    → Has (states a).sent i x → Has (states b).sent j y
+    → key a i ≡ key b j → x ≡ y
+one-text-per-key states key runs separate a b i j x y left right equal =
+    let (chain, index) = separate a b i j x y left right equal in
+    let same = subst (λ c. Has (states c).sent j y) (sym chain) right in
+    one-text (states a) (runs a) i x y left (subst (λ n. Has (states a).sent n y) (sym index) same)

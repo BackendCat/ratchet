@@ -25,7 +25,7 @@ does not keep them, and that good messages of others are taken is tested.
 | Promise | Held by | Where |
 |---|---|---|
 | What vodozemac writes is read, in any order within [these limits](../README.md#limits), each once | tests | `compare.py: compare_conversations` |
-| A changed or cut message is refused, and nothing of it is given out | proof that a text comes only with the right code; tests with every bit of three messages | `decrypt` (`read`); `vectors.py: damaged` |
+| An Olm message that fails the format or code check is refused without giving out its text | proof that a text comes only with the right code; tests with every bit of three messages | `decrypt` (`read`); `vectors.py: damaged` |
 | After an error, the session or account is as before, so a forged message does no harm to the next good one | proof, tests | `decrypt`, `accept_session` (`failed`); `vectors.py` (`unchanged`) |
 | A message that was read is refused when it comes again, with `Gone` as long as its chain is kept. `Gone` does not say that it was read: one that came too late gives it as well | proof that it is refused, tests for the name | `Once.antt` (`read-once`, `stays-refused`); `compare.py: compare_conversations`; `storing.py: gone` |
 | In each chain the newest 40 missing messages can still be read, and the last five chains are kept | proof for a single late message, tests | `Receiving.antt`; `compare.py: compare_limits`, `compare_chains` |
@@ -64,7 +64,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | Promise | Held by | Where |
 |---|---|---|
 | `restore(save())` gives the same account or session, with the kept secrets | proof, tests | `save`, `restore`, `Invariants.antt`; `compare.py: again` |
-| Any other bytes give `None`: cut, longer, of another kind, or a state with more keys, chains or missing messages than are kept, with a chain twice, the missing ones out of order, or a one-time key whose halves don't belong together. That a state is old, or was put together by somebody, it can't tell | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
+| For those individual states, bytes outside the save format give `None`: cut, longer, of another kind, or a state with more keys, chains or missing messages than are kept, with a chain twice, the missing ones out of order, or a one-time key whose halves don't belong together. That a state is old, or was put together by somebody, it can't tell | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
 | An Olm session takes at most 7,949 bytes, an account 66,199, a room 165 | proof of the limits, sizes counted by hand | `IsSession`, `IsAccount` |
 | Individual states and waiting messages from 0.1 onward and device files from 0.4 onward still read back | tests with states that each release saved | `states.py`, `states/`, `stable.py` |
 | A 0.3 room file gives `OtherVersion` in the live reader. The archive example exports readers, receipts with their texts, letters and pending items in order | tests on both historical files | `stable.py`, `history/` |
@@ -78,7 +78,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | For a parsed key, malformed check fields give `Check` and a well-formed mismatch gives `OtherKey`. A match returns the same key | proof, tests | `from_bytes`, `checked_by` (`read`, `complete`, `failed`, `IsRefused`), `vectors.py`, `stable.py` |
 | What another program sealed is opened, and what `seal` writes others open | tests with secrets of mautrix, and with the same steps out of OpenSSL's parts; **nothing** for Element itself | `vectors.py` (`SEALED`), `compare.py: compare_storage` |
 | `open` gives back what `seal` got, with the same key and name | proof | `seal` (`opens`), `open` (`complete`) |
-| Malformed fields give `Malformed`. Well-formed fields that fail the code check give `Code`. Neither error returns a secret. Only the vector, `iv`, can be changed [without an error](#what-we-do-not-promise) | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
+| Malformed fields give `Malformed`. Well-formed fields that fail the code check give `Code`. Neither error returns a secret. The code covers the ciphertext. It [does not cover the vector](#what-we-do-not-promise) `iv` | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
 | Each `seal` and `check` has a vector of its own from the system, with bit 63 cleared as Matrix wants it | proof, tests | `seal`, `check` (`io`); `drawn.py`, `compare.py: compare_storage` |
 | `SigningKey` signs like the key of the seed that was stored, and shows its public key | proof, tests | `from_secret` (`IsStoredKey`), `sign`, `public_key`; `vectors.py` |
 

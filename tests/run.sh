@@ -9,12 +9,13 @@ tools/unproved.sh tests/driver
 tools/unproved.sh examples/room
 tools/unproved.sh examples/archive
 tools/unproved.sh examples/bot
-"${PYTHON:-python3}" tests/vectors.py .scratch/unproved/driver
-"${PYTHON:-python3}" tests/states.py .scratch/unproved/driver
-"${PYTHON:-python3}" tests/stable.py .scratch/unproved/driver .scratch/unproved/archive
-"${PYTHON:-python3}" tests/drawn.py .scratch/unproved/driver
-"${PYTHON:-python3}" tests/storing.py .scratch/unproved/driver
-"${PYTHON:-python3}" tests/lives.py .scratch/unproved/driver
-"${PYTHON:-python3}" tests/compare.py .scratch/unproved/driver "$@"
-"${PYTHON:-python3}" tests/room.py .scratch/unproved/room
-"${PYTHON:-python3}" tests/bot.py .scratch/unproved/bot
+out="$PWD/.scratch/unproved"
+"${PYTHON:-python3}" tests/vectors.py "$out/driver"
+"${PYTHON:-python3}" tests/states.py "$out/driver"
+"${PYTHON:-python3}" tests/stable.py "$out/driver" "$out/archive"
+"${PYTHON:-python3}" tests/drawn.py "$out/driver"
+"${PYTHON:-python3}" tests/storing.py "$out/driver"
+"${PYTHON:-python3}" tests/lives.py "$out/driver"
+"${PYTHON:-python3}" tests/compare.py "$out/driver" "$@"
+"${PYTHON:-python3}" tests/room.py "$out/room"
+"${PYTHON:-python3}" tests/bot.py "$out/bot"

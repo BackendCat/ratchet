@@ -22,9 +22,11 @@ program and proofs. Keep passhash at v0.3.0. No conversion is needed.
 ## Files and messages
 
 Olm Account and Session and Megolm GroupSession retain save/restore.
-InboundGroupSession keeps export_at/import. Read the individual states and messages from 0.1 through 0.4 and
-1.x directly. Keep each sending session's own reader. Lost readers
-cannot be reconstructed. Storage text and fields work from 0.2 onward.
+InboundGroupSession keeps export_at/import. Read individual states and
+messages from 0.1 onward directly. Keep each sending session's own reader.
+The sender alone cannot recover messages it has already written.
+An earlier room key can still restore access to them.
+Storage text and fields work from 0.2 onward.
 
 Device::restore accepts `ratchet-device 1` from 0.4 onward. OtherVersion
 means a different header. An empty file, invalid UTF-8 or a body that

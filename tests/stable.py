@@ -1,6 +1,7 @@
 """Check historical writes with the current driver and the read-only archive example."""
 import json
 import resource
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +48,16 @@ for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"):
         assert driver.refusal("resave", saved[:-8]) == "Damaged"
     print(version, "saved bytes")
 
+# Files left by each tagged bot and room example after a complete run.
+for version in ("0.4.0", "0.4.1"):
+    for example, peer in (("bot", "bot"), ("room", "bob")):
+        for who in ("alice", peer):
+            path = tests / "history" / f"v{version}-{example}-{who}.device"
+            data = path.read_bytes()
+            assert driver.bytes("resave", data) == data, path
+            assert driver.refusal("resave", data[:-4]) == "Damaged", path
+    print(version, "bot and room files")
+
 for who in ("alice", "bob"):
     path = tests / "history" / f"ratchet-{who}.room"
     data = path.read_bytes()
@@ -65,12 +76,20 @@ for who in ("alice", "bob"):
             assert run.returncode == 1 and not run.stdout and reason in run.stderr
             assert cut.read_bytes() == bad
 
+        # The old reader permits repeated receipts. Preserve them for review.
+        duplicate = next(line for line in lines if line.startswith(b"heard-"))
+        copy = data.replace(duplicate, duplicate * 2, 1)
+        cut.write_bytes(copy)
+        assert subprocess.check_output([archive, "--history", cut]) == result.replace(duplicate, duplicate * 2, 1)
+        assert cut.read_bytes() == copy
+
         def short_write():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
             resource.setrlimit(resource.RLIMIT_FSIZE, (20, 20))
 
         with (Path(folder) / "short").open("xb") as target:
             run = subprocess.run([archive, "--history", path], stdout=target, stderr=subprocess.PIPE,
                                  preexec_fn=short_write, timeout=10)
-            assert run.returncode != 0
+            assert run.returncode == 1 and b"partial export" in run.stderr
         assert path.read_bytes() == data
     print(who, "history only", len(lines), "rows")

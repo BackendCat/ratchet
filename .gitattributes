@@ -1,0 +1,3 @@
+# Keep the exact files written by older releases, including empty final fields.
+tests/history/*.device binary
+tests/history/*.room binary

@@ -79,7 +79,9 @@ build `//examples/archive` and run `bazel-bin/examples/archive/archive --history
 with stdout redirected to a new private file. Use `umask 077` and `set -C` in Bash to avoid overwriting the input. Accept only exit 0
 and a complete `ratchet-history 1` through `end`. Keep the export secret.
 It preserves the reader, heard-index, letter and unsent lines in order and
-checks the nested accounts and sessions without exporting writers. Check the
+checks the nested accounts and sessions without exporting writers.
+Success does not establish that the history is complete or consistent.
+Duplicate receipts and records out of order can survive the export. Check the
 destination of each outstanding letter separately. Never send the archived bytes. Show the pending items for review. The file could hold several peers and did not say which one a letter was for.
 Do not rename the header or split a writer between copies. Start a new device with a new account for the new example.
 

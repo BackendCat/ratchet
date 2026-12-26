@@ -3,6 +3,7 @@ from Rattle.device.types use Device, Route, Room
 from Rattle.megolm.types use sent-GroupSession as GroupSession
 from Rattle.megolm.specs.Sessions use IsSent
 from RattleGenerated.Prelude use Some
+from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -14,3 +15,15 @@ abbrev pub Wrote : Device → Device → List ℕ → ℕ → List ℕ → Type 
 Wrote old new plain id bytes = (before after : GroupSession) × (old.sender ≡ Some before)
     × IsSent before plain (Some bytes) after
     × Queued (record old { sender = Some after }) new Room bytes id
+
+-- Each step consumes the head of the remaining input and appends its
+-- own id and ciphertext. An empty remainder means the batch is complete.
+abbrev pub Texts : Type 0
+Texts = List (RefValue (List ℕ))
+
+pub data Batch : Device → Device → Texts → Texts → List (ℕ × List ℕ) → Type 0 where
+  empty : (d : Device) (texts : Texts) → Batch d d texts texts []
+  more : (first old new : Device) (texts rest : Texts) (text : RefValue (List ℕ))
+      (sent : List (ℕ × List ℕ)) (id : ℕ) (bytes : List ℕ)
+      → Batch first old texts (text ∷ rest) sent → Wrote old new text.now id bytes
+      → Batch first new texts rest (sent ++ [ (id, bytes) ])

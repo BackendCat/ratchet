@@ -142,7 +142,9 @@ impl Device {
     }
 
     /// One write for the entire batch, including all transaction ids.
-    pub fn write(mut self, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>> {
+    pub fn write(mut self, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>>
+        ensures { (p : _) → result ≡ Ok p → specs.Batch self p.write.next texts.now [] p.write.output }
+    {
         let mut batch = vec![];
         for text in texts {
             batch.push(self.room_message(text)?);

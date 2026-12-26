@@ -1,1 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.device.crate.needs use impl-Device-write-loop-text-init-goal, impl-Device-write-loop-text-preserved-goal
+from Rattle.device.specs use Batch
+from Rattle.device.specs.Batch use empty, more
+from std.List use ◌∷◌
+from std.Path use subst, sym, ◌≡◌
+
+pub impl-Device-write-loop-text-init {𝓁} : impl-Device-write-loop-text-init-goal {𝓁}
+impl-Device-write-loop-text-init known =
+    grind only (known.vec!new-batch.ensures.value, known.into_iter.ensures.value, empty known.args.self known.args.texts.now)
+
+pub impl-Device-write-loop-text-preserved {𝓁} : impl-Device-write-loop-text-preserved-goal {𝓁}
+impl-Device-write-loop-text-preserved known =
+    let loop = known.loop-text in
+    let text = known.in-Some.field-0.now in
+    let pair = known.in_ok-room_message.field-0 in
+    let before : loop.text-iterator ≡ text ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let prior = subst (λ rest. Batch known.args.self loop.self known.args.texts.now rest loop.batch) before loop.invariant in
+    let wrote = known.room_message.ensures.value pair.0 pair.1 known.in_ok-room_message.is in
+    let now = more known.args.self loop.self known.borrow-room_message.new known.args.texts.now
+        known.borrow-next.new text loop.batch pair.0 pair.1 prior wrote in
+    subst (Batch known.args.self known.borrow-room_message.new known.args.texts.now known.borrow-next.new)
+        (sym known.push.ensures.value) now

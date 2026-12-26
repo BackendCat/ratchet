@@ -88,7 +88,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 |---|---|---|
 | Nothing that anybody sends or stores makes a call panic. Reading a message ends, after at most 2000 steps of a chain or 2550 of a room's ratchet | proof; the second number is counted by hand. Not if memory runs out | `#![total]`; `LONGEST_GAP` |
 | A forged first message took 1.4 ms and a room message 1.7 ms | median driver times on one laptop, 100 bytes | `speed.py` |
-| Nothing is printed, opened or sent | proof | `Allows.antt` in each package |
+| Nothing is printed, opened or sent | proof | `specs/Allows.antt` and dependencies in `olm`, `megolm` and `secret_storage` |
 | Each secret key is of a request of its own to the system, so no two in one account, session, room or storage come from one answer | proof; tests that find none twice in what new ones save | `AreDrawn`; `drawn.py: secrets_of` |
 | Without random bytes there is an error, and no key | proof; tests with a system call that fails or gives nothing | `Refused`; `drawn.py: check_refusals` |
 | Accounts, sessions and keys can't be printed with `{:?}`, and errors hold no secret. `Decrypted` can, and shows the text | by their types | |

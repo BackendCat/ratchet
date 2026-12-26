@@ -104,7 +104,7 @@ Putting the outbox in a separate transaction can lose a message or use a key twi
 | Your session for writing in a room, with its age, and whether its key is on the way to everybody | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. | Two messages have one index and one key. |
 | **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It can bring back forgotten messages. [Check the limit](#keeping-only-part-of-a-room). |
 | The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | Check the same limit. Newer readers are missing. |
-| The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
+| The texts that letters brought | yours | That session cannot reread it. | The newer ones are missing. |
 | Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. Reading the room again from there fills it. |
 | Unconfirmed outgoing ciphertext | yours | The server may have it. Otherwise you lose the retry. | A retry can duplicate it if the server forgot the id or you changed devices. |
 

@@ -150,7 +150,7 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 
 - The bytes are **not encrypted**.
 - **After writing:** save, then send. A program that goes on from old bytes encrypts two messages with the same keys.
-- **After reading:** store the text before the session, or both in one step. Olm reads a message once.
+- **After reading:** save text with the session. That session cannot read the letter twice.
 - **Never go on from a backup** or with two programs at once. `None` from `restore` can also mean that a newer version wrote the bytes, so don't begin anew because of it.
 
 [docs/storing.md](docs/storing.md) has each step in its order, and what happens if something is lost.

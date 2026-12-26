@@ -1,0 +1,42 @@
+-- Adapted from vintage, hybrid/lemmas (MIT). See curve/third_party/README.md.
+-- Remove the byte conversions between the two RFC 7748 calls. There
+-- are no length or range assumptions on either secret.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.little_endian.specs.Lemmas use read-again
+from Rattle.rfc7748.specs.Lemmas.Bytes use decodeU-is, encode-is
+from Rattle.rfc7748.specs.Rfc7748 use
+    RfcState, cswap, decodeScalar25519, decodeUCoordinate, encodeUCoordinate, fdiv, nat_to_bytes_le, prime, rfc_loop, x25519
+from native.List use get_or
+from native.Nat use mod-eq_of_lt, mod-lt
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+byte : (n v i : ℕ) → get_or (nat_to_bytes_le n v) i 0 < 256
+byte zero v i = omega
+byte (suc n) v zero = omega
+byte (suc n) v (suc i) = byte n (v / 256) i
+
+pub decode_encoded : (v : ℕ) → v < prime → decodeUCoordinate (encodeUCoordinate v) % prime ≡ v
+decode_encoded v small =
+    let b = nat_to_bytes_le 32 v in
+    ap (λ l. decodeUCoordinate l % prime) (encode-is v small)
+    ∙ decodeU-is b refl (byte 32 v)
+    ∙ ap (λ w. w % 2 ^ 255 % prime) (read-again 32 v (omega small))
+    ∙ ap (λ w. w % prime) (mod-eq_of_lt (let h : v < 2 ^ 255 = omega small in h))
+    ∙ mod-eq_of_lt small
+
+abbrev pub finish : RfcState → ℕ
+finish s = fdiv (cswap s.4 s.0 s.2).0 (cswap s.4 s.1 s.3).0
+
+unfoldable pub ladder : ℕ → ℕ → ℕ
+ladder k x = finish (rfc_loop k x 255 (1, 0, x, 1, 0))
+
+pub bounded : (k x : ℕ) → ladder k x < prime
+unfolding ladder
+bounded k x = mod-lt _ {m = prime} omega
+
+pub literal : (a u : List ℕ) →
+    x25519 a u ≡ encodeUCoordinate (ladder (decodeScalar25519 a) (decodeUCoordinate u % prime))
+unfolding x25519 ladder
+literal a u = refl

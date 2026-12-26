@@ -1,0 +1,78 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-lt
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, d, fdiv, finv, fmul, neutral, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Prime255 use finv-inv
+from Rattle.laws.specs.Lemmas.Edwards use Cv, complete, curve-zero, denx, deny, eq-of-zero, ideal, numx, numy, p-pos
+from Rattle.laws.specs.Lemmas.Assoc use div-rel, inv0
+from Rattle.laws.specs.Lemmas.Group use Good, add-assoc', good-add, neutral-add, red-eq, red-red
+from Rattle.laws.specs.Lemmas.Projection use NZ, minus
+from Rattle.laws.specs.Lemmas.Edwards use on-curve-of
+
+abbrev pub neg : Point → Point
+neg P = (fmul (p - 1) P.0, P.1)
+
+pub good-neg : (P : Point) → Good P → Good (neg P)
+good-neg (x, y) g =
+    let c : Cv (fmul (p - 1) x) y % p ≡ Cv x y % p = ring p p-pos (reify atom) refl in
+    (mod-lt _ p-pos, g.1, on-curve-of _ _ (c ∙ curve-zero x y g.2))
+
+pub opposite : (P : Point) → Good P → add (neg P) P ≡ neutral
+opposite (x, y) g =
+    let v = fmul (p - 1) x in
+    let D = deny v y x y in
+    let nx : numx v y x y ≡ 0 = red-eq _ 0 (omega) (ring p p-pos {t = 0} (reify atom) refl) in
+    let ny : numy v y x y ≡ D =
+        red-red _ _ (eq-of-zero (numy v y x y) D
+          (ideal _ [ 1 ] [ Cv x y ] (curve-zero x y g.2, tt) (ring p p-pos (reify atom) refl))) in
+    let ex : fdiv (numx v y x y) (denx v y x y) ≡ 0 =
+        ap (λ n. fdiv n (denx v y x y)) nx ∙ omega in
+    let ey : fdiv (numy v y x y) D ≡ 1 =
+        ap (λ n. fdiv n D) ny ∙ finv-inv D (complete v y x y (good-neg (x, y) g).2 g.2).1 in
+    λ i. (ex i, ey i)
+
+pub recover : (P Q : Point) → Good P → Good Q → add (neg P) (add P Q) ≡ Q
+recover P Q g h =
+    sym (add-assoc' (neg P) P Q (good-neg P g) g h)
+      ∙ ap (λ R. add R Q) (opposite P g) ∙ neutral-add Q h
+
+-- Denominator and numerator of y(R-P). These are symmetric in P,R.
+abbrev pub Dplus : Point → Point → ℕ
+Dplus P R = 1 + d * P.0 * R.0 * P.1 * R.1
+
+abbrev pub Nplus : Point → Point → ℕ
+Nplus P R = P.1 * R.1 + P.0 * R.0
+
+abbrev pub Gap : Point → Point → Point → Type 0
+Gap P R Q = NZ (Dplus P R) × (minus (Q.1 * Dplus P R) (Nplus P R) % p ≡ 0)
+
+pub flip : (P R Q : Point) → Gap P R Q → Gap R P Q
+flip P R Q h =
+    let e : Dplus R P % p ≡ Dplus P R % p = ring p p-pos (reify atom) refl in
+    let k : minus (Q.1 * Dplus R P) (Nplus R P) % p ≡ minus (Q.1 * Dplus P R) (Nplus P R) % p =
+        ring p p-pos (reify atom) refl in
+    (λ z. h.0 (sym e ∙ z), k ∙ h.1)
+
+gap-core : (P R : Point) → Good P → Good R → Gap P R (add (neg P) R)
+gap-core (x, y) (z, w) g h =
+    let v = fmul (p - 1) x in
+    let D = deny v y z w in
+    let N = numy v y z w in
+    let nz = (complete v y z w (good-neg (x, y) g).2 h.2).1 in
+    let e : D % p ≡ Dplus (x, y) (z, w) % p = ring p p-pos (reify atom) refl in
+    (λ k. nz (e ∙ k), rel (fdiv N D) (div-rel N D (finv D) (inv0 D nz)))
+  where
+    rel : (q : ℕ) → minus (q * deny (fmul (p - 1) x) y z w) (numy (fmul (p - 1) x) y z w) % p ≡ 0 →
+        minus (q * Dplus (x, y) (z, w)) (Nplus (x, y) (z, w)) % p ≡ 0
+    rel q e =
+        let k : minus (q * Dplus (x, y) (z, w)) (Nplus (x, y) (z, w)) % p ≡
+              minus (q * deny (fmul (p - 1) x) y z w) (numy (fmul (p - 1) x) y z w) % p =
+              ring p p-pos (reify atom) refl in
+        k ∙ e
+
+pub adjacent : (P Q : Point) → Good P → Good Q → Gap P (add P Q) Q
+adjacent P Q g h = subst (Gap P (add P Q)) (recover P Q g h) (gap-core P (add P Q) g (good-add P Q g h))

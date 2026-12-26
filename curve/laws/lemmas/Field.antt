@@ -1,0 +1,80 @@
+-- Adapted from Mike Kelly, rattle-ed448 (MIT). See curve/third_party/README.md.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.laws.specs.Curve use finv, fmul, p
+from Rattle.laws.specs.Lemmas.Prime255 use finv-inv, mul-zero-p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from native.Nat use mod-eq_of_lt, mod-mod
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub p-pos : 0 < p
+p-pos = omega
+
+-- ---- Combinations of quantities known to be 0 modulo p.
+
+abbrev pub lin : List ℕ → List ℕ → ℕ
+lin [] ks = 0
+lin (c ∷ cs) [] = 0
+lin (c ∷ cs) (k ∷ ks) = c * k + lin cs ks
+
+abbrev pub Zeros : List ℕ → Type 0
+Zeros [] = Unit
+Zeros (k ∷ ks) = (k % p ≡ 0) × Zeros ks
+
+pub lin-zero : (cs ks : List ℕ) → Zeros ks → lin cs ks % p ≡ 0
+lin-zero [] ks z = refl
+lin-zero (c ∷ cs) [] z = refl
+lin-zero (c ∷ cs) (k ∷ ks) z =
+    let e : (c * k + lin cs ks) % p ≡ (c * (k % p) + lin cs ks % p) % p = ring p p-pos (reify atom) refl in
+    e ∙ ap (λ u. (c * u + lin cs ks % p) % p) z.0 ∙ ap (λ v. (c * 0 + v) % p) (lin-zero cs ks z.1) ∙ omega
+
+-- G is 0 modulo p if it is a combination of such quantities: `ideal G cs ks zs (ring p p-pos (reify atom) refl)`.
+pub ideal : (G : ℕ) (cs ks : List ℕ) → Zeros ks → G % p ≡ lin cs ks % p → G % p ≡ 0
+ideal G cs ks z h = h ∙ lin-zero cs ks z
+
+pub zero-of-eq : (a b : ℕ) → a % p ≡ b % p → (a + (p - 1) * b) % p ≡ 0
+zero-of-eq a b h =
+    let e1 : (a + (p - 1) * b) % p ≡ (a % p + (p - 1) * b) % p = ring p p-pos (reify atom) refl in
+    let e2 : (b % p + (p - 1) * b) % p ≡ 0 % p = ring p p-pos {t = 0} (reify atom) refl in
+    e1 ∙ ap (λ u. (u + (p - 1) * b) % p) h ∙ e2
+
+pub eq-of-zero : (a b : ℕ) → (a + (p - 1) * b) % p ≡ 0 → a % p ≡ b % p
+eq-of-zero a b h =
+    let e1 : a % p ≡ ((a + (p - 1) * b) % p + b) % p = ring p p-pos (reify atom) refl in
+    let e2 : (0 + b) % p ≡ b % p = ring p p-pos (reify atom) refl in
+    e1 ∙ ap (λ u. (u + b) % p) h ∙ e2
+
+pub zero-mul : (c a : ℕ) → a % p ≡ 0 → (c * a) % p ≡ 0
+zero-mul c a h =
+    let e : (c * a) % p ≡ (c * (a % p)) % p = ring p p-pos (reify atom) refl in
+    e ∙ ap (λ u. (c * u) % p) h ∙ omega
+
+-- A product of two numbers that are not 0 modulo p is not 0 modulo p.
+pub nz-mul : (a b : ℕ) → a % p ≢ 0 → b % p ≢ 0 → (a * b) % p ≢ 0
+nz-mul a b ha hb z = elim (mul-zero-p a b z) [ inl x ↦ ha x | inr y ↦ hb y ]
+
+-- x/D for a variable f that is D's inverse: f D = 1 gives (N f) D = N.
+pub div-rel : (N D f : ℕ) → (D * f + (p - 1)) % p ≡ 0 → (fmul N f * D + (p - 1) * N) % p ≡ 0
+div-rel N D f i = ideal _ [ N ] [ D * f + (p - 1) ] (i, tt) (ring p p-pos (reify atom) refl)
+
+-- N_L/D_L = N_R/D_R when N_L D_R = N_R D_L, given the inverses g, k of D_L and D_R.
+pub cross : (NL DL NR DR g k : ℕ) → (NL * DR + (p - 1) * (NR * DL)) % p ≡ 0 → (DL * g + (p - 1)) % p ≡ 0
+    → (DR * k + (p - 1)) % p ≡ 0 → (NL * g) % p ≡ (NR * k) % p
+cross NL DL NR DR g k h ig ik =
+    eq-of-zero (NL * g) (NR * k)
+      (ideal _ [ g * k, NR * k, (p - 1) * NL * g ] [ NL * DR + (p - 1) * (NR * DL), DL * g + (p - 1), DR * k + (p - 1) ]
+         (h, (ig, (ik, tt))) (ring p p-pos (reify atom) refl))
+
+pub zero-of-mul : (G M : ℕ) → (G * M) % p ≡ 0 → M % p ≢ 0 → G % p ≡ 0
+zero-of-mul G M h nz = elim (mul-zero-p G M h) [ inl g ↦ g | inr m ↦ absurd (nz m) ]
+
+pub inv0 : (a : ℕ) → a % p ≢ 0 → (a * finv a + (p - 1)) % p ≡ 0
+inv0 a h = zero-of-eq (a * finv a) 1 (finv-inv a h)
+
+-- Two reduced numbers equal modulo p are equal.
+pub red-eq : (A v : ℕ) → v < p → (A % p) % p ≡ v % p → A % p ≡ v
+red-eq A v lt h = sym (mod-mod A p) ∙ h ∙ mod-eq_of_lt lt
+
+pub red-red : (A B : ℕ) → (A % p) % p ≡ (B % p) % p → A % p ≡ B % p
+red-red A B h = sym (mod-mod A p) ∙ h ∙ mod-mod B p

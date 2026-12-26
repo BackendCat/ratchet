@@ -1,0 +1,97 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-eq_of_lt, mod-mod
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, fadd, fdiv, finv, fmul, fsub, neutral, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Prime255 use mul-zero-p
+from Rattle.laws.specs.Lemmas.Edwards use eq-of-zero, ideal, nz-mul, p-pos, zero-mul, zero-of-eq
+from Rattle.laws.specs.Lemmas.Assoc use cross, div-rel, inv0, zero-of-mul
+from Rattle.laws.specs.Lemmas.Group use Good
+from Rattle.laws.specs.Lemmas.Zero use divide_zero
+
+-- All polynomial equalities below are modulo p. Use addition by
+-- (p - 1) * b where b is not known to be reduced.
+abbrev pub minus : ℕ → ℕ → ℕ
+minus a b = a + (p - 1) * b
+
+abbrev pub NZ : ℕ → Type 0
+NZ a = a % p ≢ 0
+
+pub split : (a : ℕ) → (a ≡ 0) ⊎ (a ≢ 0)
+split zero = inl refl
+split (suc n) = inr (λ h. absurd (omega only (h)))
+
+pub cancel : (a b w : ℕ) → NZ w → (a * w) % p ≡ (b * w) % p → a % p ≡ b % p
+cancel a b w nz e =
+    let k : (minus a b * w) % p ≡ minus (a * w) (b * w) % p = ring p p-pos (reify atom) refl in
+    eq-of-zero a b (zero-of-mul (minus a b) w (k ∙ zero-of-eq (a * w) (b * w) e) nz)
+
+-- u maps infinity and the point of order two to zero.
+abbrev pub top : ℕ → ℕ
+top y = (1 + y) % p
+
+abbrev pub bot : ℕ → ℕ
+bot y = minus 1 y % p
+
+abbrev pub u : Point → ℕ
+u P = fdiv (top P.1) (bot P.1)
+
+pub no-zero : (y : ℕ) → u (0, y) ≢ 0 → NZ (bot y) × NZ (top y)
+no-zero y h =
+    (λ e. h (ap (fdiv (top y)) (sym (mod-mod _ p) ∙ e) ∙ divide_zero _),
+     λ e. h (ap (λ z. fdiv z (bot y)) (sym (mod-mod _ p) ∙ e) ∙ omega))
+
+pub affine : (y : ℕ) → u (0, y) ≢ 0 → minus (u (0, y) * bot y) (top y) % p ≡ 0
+affine y h = div-rel (top y) (bot y) (finv (bot y)) (inv0 (bot y) (no-zero y h).0)
+
+-- The RFC's A and B are X+Z and X-Z. They are proportional to
+-- (1,y). This works for (1:0) and (0:1) without division.
+abbrev pub Rep : Point → Point → Type 0
+Rep P q = (q.1 < p) × NZ (q.0 + q.1) × (fsub q.0 q.1 ≡ fmul (fadd q.0 q.1) P.1)
+
+pub infinity : Rep neutral (1, 0)
+infinity = (omega, λ e. absurd (omega only (e)), refl)
+
+start-core : (x y t : ℕ) → minus (t * bot y) (top y) % p ≡ 0 → Rep (x, y) (t, 1)
+start-core x y t a =
+    let two : ((t + 1) * bot y) % p ≡ 2 =
+        eq-of-zero ((t + 1) * bot y) 2
+          (ideal _ [ 1 ] [ minus (t * bot y) (top y) ] (a, tt) (ring p p-pos (reify atom) refl)) in
+    let nz : NZ (t + 1) = λ e.
+        let r : ((t + 1) * bot y) % p ≡ (bot y * (t + 1)) % p = ring p p-pos (reify atom) refl in
+        absurd (omega only (sym two ∙ r ∙ zero-mul (bot y) (t + 1) e)) in
+    let diff : fsub t 1 ≡ minus t 1 % p = omega in
+    let b : minus (minus t 1) (fadd t 1 * y) % p ≡ 0 =
+        ideal _ [ 1 ] [ minus (t * bot y) (top y) ] (a, tt) (ring p p-pos (reify atom) refl) in
+    (omega, nz, diff ∙ eq-of-zero (minus t 1) (fadd t 1 * y) b)
+
+pub initial : (P : Point) → u P ≢ 0 → Rep P (u P, 1)
+initial (x, y) h = start-core x y (u (x, y)) (affine y h)
+
+-- X(1-y) = Z(1+y), so 2Z = (X+Z)(1-y). In particular,
+-- Z vanishes exactly at the pole y = 1.
+pub read-rep : (P q : Point) → Rep P q → fdiv q.0 q.1 ≡ u P
+read-rep (x, y) (X, Z) r =
+    let rel : minus X Z % p ≡ fmul (fadd X Z) y =
+        let k : minus X Z % p ≡ (X + p - Z % p) % p = ring p p-pos (reify atom) refl in
+        k ∙ ap (λ z. fsub X z) (mod-eq_of_lt r.0) ∙ r.2 in
+    let h : minus (X * bot y) (top y * Z) % p ≡ 0 =
+        ideal _ [ 1 ] [ minus (minus X Z) (fadd X Z * y) ]
+          (zero-of-eq (minus X Z) (fadd X Z * y) rel, tt) (ring p p-pos (reify atom) refl) in
+    let k : ((X + Z) * bot y) % p ≡ (2 * Z) % p =
+        eq-of-zero _ _ (ideal _ [ 1 ] [ minus (X * bot y) (top y * Z) ] (h, tt) (ring p p-pos (reify atom) refl)) in
+    go h k (split (bot y % p))
+  where
+    go : minus (X * bot y) (top y * Z) % p ≡ 0 → ((X + Z) * bot y) % p ≡ (2 * Z) % p →
+        (bot y % p ≡ 0) ⊎ NZ (bot y) → fdiv X Z ≡ u (x, y)
+    go h k (inl z) =
+        let hz : (2 * Z) % p ≡ 0 = sym k ∙ zero-mul (X + Z) (bot y) z in
+        let z0 : Z ≡ 0 = sym (mod-eq_of_lt r.0) ∙ elim (mul-zero-p 2 Z hz) [
+              inl e ↦ absurd (omega only (e)) | inr e ↦ e ] in
+        ap (fdiv X) z0 ∙ divide_zero X ∙ sym (ap (fdiv (top y)) (sym (mod-mod _ p) ∙ z) ∙ divide_zero _)
+    go h k (inr nz) =
+        let zz : NZ Z = λ e. nz-mul (X + Z) (bot y) r.1 nz (k ∙ zero-mul 2 Z e) in
+        cross X Z (top y) (bot y) (finv Z) (finv (bot y)) h (inv0 Z zz) (inv0 (bot y) nz)

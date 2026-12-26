@@ -13,3 +13,13 @@
 - Its comments name files that are not copied, such as `docs/PORTING.md`, which stands here as `PORTING.md`.
 
 Code that is ported or changed and not copied names its source at the top of its own file.
+
+## Agreement in curve/laws
+
+* [Mike Kelly's rattle-ed448](https://github.com/mikekelly/rattle-ed448/tree/b54961643988ccb9aed80e916afd2c6ebfd58cb1)
+  supplied ed448spec/specs/Ed448.antt, ed448spec/lemmas/{Primes,Pocklington,Ring,Edwards,Assoc,Prime448,Group}.antt
+  and tools/edwards_identities.py. We adapted the field, Edwards parameters, certificates, RFC imports
+  and module boundaries. This includes the second instance in lemmas/Twist. [MIT](LICENSE-Mike-Kelly-MIT).
+* Coordinate, Multiples and Zero were first written for [vintage](https://github.com/BackendCat/vintage), which never
+  released them and uses them from here now. We share the byte conversion with Ed25519 and keep only the loop and
+  conversion results we use. [MIT](LICENSE-Vintage-MIT).

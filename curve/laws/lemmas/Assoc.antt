@@ -1,0 +1,50 @@
+-- Adapted from Mike Kelly, rattle-ed448 (MIT). See curve/third_party/README.md.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, d, fadd, fdiv, finv, fmul, fsub, on_curve, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+pub from Rattle.laws.specs.Lemmas.Field use cross, div-rel, inv0, zero-of-mul
+from Rattle.laws.specs.Lemmas.Edwards use
+    Cv, add-closed, complete, curve-zero, denx, deny, eq-of-zero, ideal, numx, numy, nz-mul, p-pos, zero-of-eq
+
+from Rattle.laws.specs.Lemmas.Identities use assoc-x-core, assoc-y-core
+
+-- ---- Associativity.
+
+pub add-assoc : (x1 y1 x2 y2 x3 y3 : ℕ) → on_curve (x1, y1) ≡ true → on_curve (x2, y2) ≡ true → on_curve (x3, y3) ≡ true
+    → add (add (x1, y1) (x2, y2)) (x3, y3) ≡ add (x1, y1) (add (x2, y2) (x3, y3))
+add-assoc x1 y1 x2 y2 x3 y3 h1 h2 h3 =
+    let n12 = complete x1 y1 x2 y2 h1 h2 in
+    let n23 = complete x2 y2 x3 y3 h2 h3 in
+    let a = fdiv (numx x1 y1 x2 y2) (denx x1 y1 x2 y2) in
+    let b = fdiv (numy x1 y1 x2 y2) (deny x1 y1 x2 y2) in
+    let c = fdiv (numx x2 y2 x3 y3) (denx x2 y2 x3 y3) in
+    let e = fdiv (numy x2 y2 x3 y3) (deny x2 y2 x3 y3) in
+    let ha = div-rel (numx x1 y1 x2 y2) (denx x1 y1 x2 y2) (finv (denx x1 y1 x2 y2)) (inv0 (denx x1 y1 x2 y2) n12.0) in
+    let hb = div-rel (numy x1 y1 x2 y2) (deny x1 y1 x2 y2) (finv (deny x1 y1 x2 y2)) (inv0 (deny x1 y1 x2 y2) n12.1) in
+    let hc = div-rel (numx x2 y2 x3 y3) (denx x2 y2 x3 y3) (finv (denx x2 y2 x3 y3)) (inv0 (denx x2 y2 x3 y3) n23.0) in
+    let he = div-rel (numy x2 y2 x3 y3) (deny x2 y2 x3 y3) (finv (deny x2 y2 x3 y3)) (inv0 (deny x2 y2 x3 y3) n23.1) in
+    let c1 = curve-zero x1 y1 h1 in
+    let c2 = curve-zero x2 y2 h2 in
+    let c3 = curve-zero x3 y3 h3 in
+    let h12 : on_curve (a, b) ≡ true = add-closed x1 y1 x2 y2 h1 h2 in
+    let h23 : on_curve (c, e) ≡ true = add-closed x2 y2 x3 y3 h2 h3 in
+    let nL = complete a b x3 y3 h12 h3 in
+    let nR = complete x1 y1 c e h1 h23 in
+    let M = denx x1 y1 x2 y2 * deny x1 y1 x2 y2 * denx x2 y2 x3 y3 * deny x2 y2 x3 y3 in
+    let nM : M % p ≢ 0 =
+        nz-mul (denx x1 y1 x2 y2 * deny x1 y1 x2 y2 * denx x2 y2 x3 y3) (deny x2 y2 x3 y3)
+          (nz-mul (denx x1 y1 x2 y2 * deny x1 y1 x2 y2) (denx x2 y2 x3 y3) (nz-mul (denx x1 y1 x2 y2) (deny x1 y1 x2 y2) n12.0 n12.1) n23.0)
+          n23.1 in
+    let gx = zero-of-mul _ M (assoc-x-core x1 y1 x2 y2 x3 y3 a b c e c1 c2 c3 ha hb hc he) nM in
+    let gy = zero-of-mul _ M (assoc-y-core x1 y1 x2 y2 x3 y3 a b c e c1 c2 c3 ha hb hc he) nM in
+    let ex : fdiv (numx a b x3 y3) (denx a b x3 y3) ≡ fdiv (numx x1 y1 c e) (denx x1 y1 c e) =
+        cross (numx a b x3 y3) (denx a b x3 y3) (numx x1 y1 c e) (denx x1 y1 c e) (finv (denx a b x3 y3)) (finv (denx x1 y1 c e))
+          gx (inv0 (denx a b x3 y3) nL.0) (inv0 (denx x1 y1 c e) nR.0) in
+    let ey : fdiv (numy a b x3 y3) (deny a b x3 y3) ≡ fdiv (numy x1 y1 c e) (deny x1 y1 c e) =
+        cross (numy a b x3 y3) (deny a b x3 y3) (numy x1 y1 c e) (deny x1 y1 c e) (finv (deny a b x3 y3)) (finv (deny x1 y1 c e))
+          gy (inv0 (deny a b x3 y3) nL.1) (inv0 (deny x1 y1 c e) nR.1) in
+    λ i. (ex i, ey i)

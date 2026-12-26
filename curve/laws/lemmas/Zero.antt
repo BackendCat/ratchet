@@ -1,0 +1,51 @@
+-- Adapted from vintage, hybrid/lemmas (MIT). See curve/third_party/README.md.
+-- At u = 0 the differential addition need not give a valid projective
+-- point. Both denominators vanish after the first step and stay zero.
+
+from Prim.Native.Nat use ℕ, ◌%◌
+from Rattle.laws.specs.Lemmas.Coordinate use ladder
+from Rattle.laws.specs.Lemmas.Multiples use Pair, Steps, ladder_induction, scan
+from Rattle.rfc7748.specs.Rfc7748 use a24, fadd, fdiv, fmul, fsub, prime
+from native.Nat use mul-zero, zero-mul
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+times_zero : (x : ℕ) → fmul 0 x ≡ 0
+times_zero x = ap (λ v. v % prime) (zero-mul x)
+
+-- The denominator after doubling (x : 0) is zero because AA = BB.
+double_z : (x : ℕ) →
+    let aa = fmul (fadd x 0) (fadd x 0) in
+    let bb = fmul (fsub x 0) (fsub x 0) in
+    let e = fsub aa bb in
+    fmul e (fadd aa (fmul a24 e)) ≡ 0
+double_z x =
+    let aa = fmul (fadd x 0) (fadd x 0) in
+    let same : fsub x 0 ≡ fadd x 0 = omega in
+    let sub : fsub aa aa ≡ 0 = omega in
+    rw (same, sub) (times_zero _)
+
+abbrev pub Vanish : Pair → Type 0
+Vanish p = (p.0.1 ≡ 0) × (p.1.1 ≡ 0)
+
+abbrev pub AtZero : ℕ → Pair → Type 0
+AtZero n p = (p ≡ ((1, 0), (0, 1))) ⊎ Vanish p
+
+pub move : Steps 0 AtZero
+move n false p (inl h) = inr (rw h (refl, refl))
+move n true p (inl h) = inr (rw h (refl, refl))
+move n false p (inr h) = inr (rw (h.0, h.1) (double_z p.0.0, times_zero _))
+move n true p (inr h) = inr (rw (h.0, h.1) (times_zero _, double_z p.1.0))
+
+pub divide_zero : (x : ℕ) → fdiv x 0 ≡ 0
+divide_zero x = ap (λ v. v % prime) (mul-zero x)
+
+pub read : (n : ℕ) (p : Pair) → AtZero n p → fdiv p.0.0 p.0.1 ≡ 0
+read n p (inl h) = ap (λ q. fdiv q.0.0 q.0.1) h ∙ divide_zero 1
+read n p (inr h) = ap (fdiv p.0.0) h.0 ∙ divide_zero p.0.0
+
+pub ladder_zero : (k : ℕ) → ladder k 0 ≡ 0
+ladder_zero k =
+    let r = ladder_induction 0 AtZero (inl refl) move k in
+    r.2 ∙ read (scan k 255 0) r.0 r.1

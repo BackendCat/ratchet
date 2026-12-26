@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "laws",
+    deps = [
+        "//curve/little_endian",
+        "//curve/third_party/rattle-x25519/rfc7748",
+        "@rattle//library/std",
+    ],
+)

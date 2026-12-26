@@ -1,0 +1,59 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from native.Nat use mod-lt, mul-mod, mul-mod-mod, pow-succ'
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Lemmas.Pow use mul-pow
+from Rattle.laws.specs.Curve use d, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Algebra use ideal, p-pos, zero-of-eq
+from Rattle.laws.specs.Lemmas.Prime255 use fermat-p, mul-zero-p
+from Rattle.laws.specs.Lemmas.Projection use NZ, minus, split
+
+abbrev pub Root : ℕ → Type 0
+Root r = (x : ℕ) × (x < p) × (minus (x * x) r % p ≡ 0)
+
+-- k corrects b when v equals c and c*k^2 equals the requested multiplier.
+correct : (r b v c k m : ℕ) → minus (b * b) (r * v) % p ≡ 0 →
+    minus v c % p ≡ 0 → minus (c * k * k) m % p ≡ 0 → Root (m * r)
+correct r b v c k m h a e =
+    (b * k % p, mod-lt _ p-pos,
+     ideal _ [ k * k, r * k * k, r ] [ minus (b * b) (r * v), minus v c, minus (c * k * k) m ]
+       (h, (a, (e, tt))) (ring p p-pos (reify atom) refl))
+
+abbrev i : ℕ
+i = 19681161376707505956807079304988542015446066515923890162744021073123829784752
+
+four : (r b v : ℕ) → b * b % p ≡ r * v % p → (v * v) * (v * v) % p ≡ 1 →
+    Root r ⊎ Root (d * r)
+four r b v a e =
+    let h = zero-of-eq (b * b) (r * v) a in
+    let c = minus v 1 * minus v (p - 1) in
+    let f = minus v i * minus v (p - i) in
+    let z : c * f % p ≡ 0 =
+        ideal _ [ 1 ] [ minus (v * v * (v * v)) 1 ]
+          (zero-of-eq _ 1 e, tt) (ring p p-pos (reify atom) refl) in
+    let one : 1 * r ≡ r = omega in
+    elim (mul-zero-p c f z) [
+        inl u ↦ inl (subst Root one (elim (mul-zero-p (minus v 1) (minus v (p - 1)) u) [
+            inl t ↦ correct r b v 1 1 1 h t refl |
+            inr t ↦ correct r b v (p - 1) i 1 h t refl ])) |
+        inr u ↦ inr (elim (mul-zero-p (minus v i) (minus v (p - i)) u) [
+            inl t ↦ correct r b v i 55317625704484474054323040104211100889138369048739196775942058122275509756997 d h t refl |
+            inr t ↦ correct r b v (p - i) 57726037407214946216826118689370439883513855613510154556379010025581195643778 d h t refl ]) ]
+
+-- Since p = 5 mod 8, b = r^((p+3)/8) satisfies b^2 = r*v, v^4 = 1 for r nonzero.
+pub roots : (r : ℕ) → Root r ⊎ Root (d * r)
+roots r = go (split (r % p))
+  where
+    go : (r % p ≡ 0) ⊎ NZ r → Root r ⊎ Root (d * r)
+    go (inl e) = inl (0, omega, zero-of-eq 0 r (sym e))
+    go (inr nz) =
+        let m = (p - 1) / 4 in
+        let n = (p + 3) / 8 in
+        let v = r ^ m % p in
+        let h : (v * v) * (v * v) % p ≡ 1 =
+            mul-mod (v * v) (v * v) p ∙ ap (λ a. a * a % p) (mul-pow r m m)
+            ∙ mul-pow r (m + m) (m + m) ∙ fermat-p r nz in
+        four r (r ^ n % p) v (mul-pow r n n ∙ ap (λ a. a % p) (pow-succ' r m)
+          ∙ sym (mul-mod-mod r (r ^ m) p)) h

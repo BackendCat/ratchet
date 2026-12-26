@@ -1,0 +1,84 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-lt, mod-mod
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, d, fadd, fmul, fsub, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Edwards use Cv, complete, curve-zero, deny, eq-of-zero, ideal, numy, nz-mul, p-pos
+from Rattle.laws.specs.Lemmas.Group use Good
+from Rattle.laws.specs.Lemmas.Projection use NZ, Rep, affine, bot, infinity, minus, no-zero, top, u
+from Rattle.laws.specs.Lemmas.Scale use scaled
+from Rattle.laws.specs.Lemmas.Opposite use Dplus, Gap, Nplus
+
+-- The RFC uses a finite nonzero coordinate t for the difference.
+-- T = D+N and V = D-N for that difference, so t V = T.
+abbrev T : Point → Point → ℕ
+T P R = Dplus P R + Nplus P R
+
+abbrev V : Point → Point → ℕ
+V P R = minus (Dplus P R) (Nplus P R)
+
+difference : (P R Q : Point) → Gap P R Q → u Q ≢ 0 →
+    NZ (T P R) × (minus (u Q * V P R) (T P R) % p ≡ 0)
+difference P R Q gap h =
+    let D = Dplus P R in
+    let N = Nplus P R in
+    let s : (D * top Q.1) % p ≡ T P R % p =
+        eq-of-zero _ _ (ideal _ [ 1 ] [ minus (Q.1 * D) N ] (gap.1, tt) (ring p p-pos (reify atom) refl)) in
+    (λ z. nz-mul D (top Q.1) gap.0 (no-zero Q.1 h).1 (s ∙ z), rel (u Q) (affine Q.1 h))
+  where
+    rel : (t : ℕ) → minus (t * bot Q.1) (top Q.1) % p ≡ 0 → minus (t * V P R) (T P R) % p ≡ 0
+    rel t a =
+        ideal _ [ Dplus P R, t + 1 ] [ minus (t * bot Q.1) (top Q.1), minus (Q.1 * Dplus P R) (Nplus P R) ]
+          (a, (gap.1, tt)) (ring p p-pos (reify atom) refl)
+
+abbrev pub diff : ℕ → ℕ → ℕ → ℕ → ℕ → Point
+diff t A B C D =
+    let da = fmul D A in
+    let cb = fmul C B in
+    (fmul (fadd da cb) (fadd da cb), fmul t (fmul (fsub da cb) (fsub da cb)))
+
+abbrev pub plus : ℕ → Point → Point → Point
+plus t q r = diff t (fadd q.0 q.1) (fsub q.0 q.1) (fadd r.0 r.1) (fsub r.0 r.1)
+
+-- W (y +/- w)^2 = (D +/- N) (Dplus +/- Nplus).
+-- Both signs use the same two curve cofactors. No division by
+-- y - w occurs, even when the sum is infinity.
+core : (x y z w A C t : ℕ) → Good (x, y) → Good (z, w) → NZ A → NZ C →
+    NZ (T (x, y) (z, w)) → minus (t * V (x, y) (z, w)) (T (x, y) (z, w)) % p ≡ 0 →
+    Rep (add (x, y) (z, w)) (diff t A (fmul A y) C (fmul C w))
+core x y z w A C t g h na nc nt delta =
+    let q = diff t A (fmul A y) C (fmul C w) in
+    let W = minus 1 (d * x * x * z * z) in
+    let D = deny x y z w in
+    let N = numy x y z w in
+    let U = T (x, y) (z, w) in
+    let J = V (x, y) (z, w) in
+    let F = A * C * (A * C) in
+    let L = 2 * F * U in
+    let ac = nz-mul A C na nc in
+    let nl = nz-mul (2 * F) U (nz-mul 2 F (λ e. absurd (omega only (e))) (nz-mul _ _ ac ac)) nt in
+    let c1 = curve-zero x y g.2 in
+    let c2 = curve-zero z w h.2 in
+    let a = minus 1 (w * w) in
+    let b = x * x * minus 1 (d * y * y) in
+    let s : ((q.0 + q.1) * W) % p ≡ (L * D) % p =
+        eq-of-zero _ _ (ideal _ [ F * (1 + t) * a, F * (1 + t) * b, F * minus D N ]
+          [ Cv x y, Cv z w, minus (t * J) U ] (c1, (c2, (delta, tt))) (ring p p-pos (reify atom) refl)) in
+    let k : (minus q.0 q.1 * W) % p ≡ (L * N) % p =
+        eq-of-zero _ _ (ideal _ [ F * minus 1 t * a, F * minus 1 t * b, F * minus N D ]
+          [ Cv x y, Cv z w, minus (t * J) U ] (c1, (c2, (delta, tt))) (ring p p-pos (reify atom) refl)) in
+    scaled (add (x, y) (z, w)).0 N D q.0 q.1 W L (mod-lt _ p-pos) nl (complete x y z w g.2 h.2).1 s k
+
+pub differential : (P R Q q r : Point) → Good P → Good R → Gap P R Q → u Q ≢ 0 →
+    Rep P q → Rep R r → Rep (add P R) (plus (u Q) q r)
+differential P R Q q r g h gap nz a b =
+    let m = difference P R Q gap nz in
+    let A = fadd q.0 q.1 in
+    let C = fadd r.0 r.1 in
+    let na : NZ A = λ e. a.1 (sym (mod-mod _ p) ∙ e) in
+    let nc : NZ C = λ e. b.1 (sym (mod-mod _ p) ∙ e) in
+    subst (Rep (add P R)) (ap₂ (λ B D. diff (u Q) A B C D) (sym a.2) (sym b.2))
+      (core P.0 P.1 R.0 R.1 A C (u Q) g h na nc m.0 m.1)

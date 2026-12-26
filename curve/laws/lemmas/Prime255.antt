@@ -1,0 +1,78 @@
+-- Adapted from Mike Kelly, rattle-ed448 (MIT). See curve/third_party/README.md.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mul-mod, mul-mod-mod, pow-succ'
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use finv, fmul, fpow, p
+from Rattle.rfc7748.specs.Lemmas.Pow use fpow-pow, pow-mod, pow-mul, sq
+from Rattle.laws.specs.Lemmas.Primes use Prime, fermat1, prime-mul-mod
+from Rattle.laws.specs.Lemmas.Pocklington use pocklington, small-prime
+
+pub prime-8574133 : Prime 8574133
+prime-8574133 = small-prime 8574133 refl
+
+pub prime-127 : Prime 127
+prime-127 = small-prime 127 refl
+
+pub prime-1919519569386763 : Prime 1919519569386763
+prime-1919519569386763 = pocklington 1919519569386763 2 [ 8574133, 127 ]
+    (prime-8574133, (prime-127, tt)) refl
+
+pub prime-569003 : Prime 569003
+prime-569003 = small-prime 569003 refl
+
+pub prime-2773320623 : Prime 2773320623
+prime-2773320623 = pocklington 2773320623 2 [ 569003 ]
+    (prime-569003, tt) refl
+
+pub prime-72106336199 : Prime 72106336199
+prime-72106336199 = pocklington 72106336199 2 [ 2773320623 ]
+    (prime-2773320623, tt) refl
+
+pub prime-75445702479781427272750846543864801 : Prime 75445702479781427272750846543864801
+prime-75445702479781427272750846543864801 = pocklington 75445702479781427272750846543864801 2 [ 1919519569386763, 72106336199 ]
+    (prime-1919519569386763, (prime-72106336199, tt)) refl
+
+pub prime-430751 : Prime 430751
+prime-430751 = small-prime 430751 refl
+
+pub prime-4153 : Prime 4153
+prime-4153 = small-prime 4153 refl
+
+pub prime-31757755568855353 : Prime 31757755568855353
+prime-31757755568855353 = pocklington 31757755568855353 2 [ 430751, 4153 ]
+    (prime-430751, (prime-4153, tt)) refl
+
+pub prime-74058212732561358302231226437062788676166966415465897661863160754340907 : Prime 74058212732561358302231226437062788676166966415465897661863160754340907
+prime-74058212732561358302231226437062788676166966415465897661863160754340907 = pocklington 74058212732561358302231226437062788676166966415465897661863160754340907 2 [ 75445702479781427272750846543864801, 31757755568855353 ]
+    (prime-75445702479781427272750846543864801, (prime-31757755568855353, tt)) refl
+
+pub p-prime : Prime p
+p-prime = pocklington p 2 [ 74058212732561358302231226437062788676166966415465897661863160754340907 ]
+    (prime-74058212732561358302231226437062788676166966415465897661863160754340907, tt) refl
+
+-- Fermat's little theorem for p.
+pub fermat-p : (x : ℕ) → x % p ≢ 0 → x ^ (p - 1) % p ≡ 1
+fermat-p x h = fermat1 p p-prime x h
+
+-- GF(p) has no zero divisors.
+pub mul-zero-p : (x y : ℕ) → x * y % p ≡ 0 → (x % p ≡ 0) ⊎ (y % p ≡ 0)
+mul-zero-p x y h = prime-mul-mod p x y p-prime h
+
+-- The RFC finv, x^(p - 2), is the inverse of x modulo p.
+pub finv-inv : (x : ℕ) → x % p ≢ 0 → fmul x (finv x) ≡ 1
+finv-inv x h =
+    ap (λ t. x * t % p) (fpow-pow x (p - 2)) ∙ mul-mod-mod x (x ^ (p - 2)) p
+      ∙ ap (λ t. t % p) (sym (pow-succ' x (p - 2))) ∙ fermat-p x h
+
+-- Euler's criterion works for both Edwards coefficients.
+pub nonsquare : (d : ℕ) → d ≢ 0 → fpow d ((p - 1) / 2) ≡ p - 1 → (z : ℕ) → fmul z z ≢ d
+nonsquare d positive euler-d z e =
+    let nz : z % p ≢ 0 = λ z0.
+        let zz : z * z % p ≡ 0 = mul-mod z z p ∙ ap (λ t. t * (z % p) % p) z0 ∙ omega in
+        positive (sym e ∙ zz) in
+    let one : fpow d ((p - 1) / 2) ≡ 1 =
+        fpow-pow d ((p - 1) / 2) ∙ ap (λ t. t ^ ((p - 1) / 2) % p) (sym e) ∙ pow-mod (z * z) ((p - 1) / 2) p
+          ∙ ap (λ t. t ^ ((p - 1) / 2) % p) (sq z) ∙ ap (λ t. t % p) (pow-mul z 2 ((p - 1) / 2)) ∙ fermat-p z nz in
+    absurd (omega only (sym euler-d ∙ one))

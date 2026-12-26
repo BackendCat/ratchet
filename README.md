@@ -20,7 +20,7 @@ In [room](examples/room/src/main.rt) two devices write to each other, share a ro
 The [bot](examples/bot/src/main.rt) gets a command before the key that reads it. Both use the same
 [locked file](examples/local/src/lib.rt). This is the only place that tells a pending change whether the save worked.
 
-<!-- example: examples/local/src/lib.rt 91-97 -->
+<!-- example: examples/local/src/lib.rt 93-99 -->
 ```rust
     #[unconfined]
     fn save<T: Drop>(self, pending: Pending<Device, T>) -> Result<(Local, T), Trouble> {

@@ -38,6 +38,9 @@ jobs:
       - name: Proved build of the library, its packages and the example
         run: bazel build --jobs=4 --local_resources=memory=12288 //...
 
+      - name: Saves and restarts
+        run: bazel test --jobs=4 --local_resources=memory=12288 //tests/save:test //tests/restart:test
+
       - name: Planted bugs are refused by the proved build
         env:
           RATTLE_BUILD: bazel build --noshow_progress --jobs=4 --local_resources=memory=12288
@@ -56,8 +59,10 @@ jobs:
       - name: Tests
         run: tests/run.sh
 
-      - name: The proved example
-        run: python tests/room.py bazel-bin/examples/room/room
+      - name: The proved examples
+        run: |
+          python tests/room.py bazel-bin/examples/room/room
+          python tests/bot.py bazel-bin/examples/bot/bot
 
       - name: Disk and memory
         if: always()

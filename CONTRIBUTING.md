@@ -18,11 +18,12 @@ You need x86-64 Linux, [Bazelisk](https://bazel.build/install/bazelisk) as `baze
 
 ```sh
 bazel build //...                 # with all proofs. The first time: minutes, up to 14 GiB of memory
+bazel test //tests/save:test //tests/restart:test
 tests/refused/code.sh             # plants bugs, which the proved build has to refuse
 python3 tests/readme.py           # the README shows its example as the file has it
 ```
 
-The tests run a build without proofs. They need Rattle's library, compiled once, and the sources of passhash:
+The comparisons below use a build without proofs. They need Rattle's library, compiled once, and the sources of passhash:
 
 ```sh
 (cd .cache/upstream/rattle && bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std})
@@ -39,6 +40,7 @@ tests/run.sh
 - `tests/drawn.py` looks for a secret that comes twice, and refuses random bytes to the calls that need them.
 - `tests/storing.py` plays each list of [docs/storing.md](docs/storing.md) with a crash after every line, and then the orders that the page
   warns of. A new line there needs one here. `tests/room.py` runs the example, and looks at its files.
+- `tests/bot.py` checks that a late room key and two restarts lead to one reply.
 - `tests/compare.py` writes to and reads from vodozemac 0.10.0, the newest version that its Python package has: long random conversations,
   crossed starts, fallback keys, and each limit on both of its sides. `tests/run.sh SEED` repeats the course of a run, but not its keys.
 - `tests/speed.py .scratch/unproved/driver` prints how long the calls take. Nothing compares the numbers.

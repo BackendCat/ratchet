@@ -1,7 +1,7 @@
 Refused: has no field `random_key-5`
 --- a/src/sent.rt
 +++ b/src/sent.rt
-@@ -28,7 +28,8 @@
+@@ -26,7 +26,8 @@
          ensures io { (it : _) → result ≡ Ok it → specs.AreDrawn (specs.secrets it.0) io.old io.new }
          ensures failed { (error : _) → result ≡ Err error → specs.Refused }
      {

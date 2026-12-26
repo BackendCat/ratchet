@@ -8,16 +8,16 @@ If saving fails, send nothing, and start again from what is stored.
 
 ## What there is to keep
 
-| What | Its bytes | If it is lost |
-|---|---|---|
-| The account | `Account::save` | The device is gone. Log in as a new one. |
-| Each session with a device, with whose it is, and which one read last | `Session::save` | What the other side writes in it can't be read, until one of you begins a new one. |
-| Your session for writing in a room, with its age | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. |
-| **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. |
-| The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. |
-| The texts that were read, or that a letter brought a room's key | yours | Olm never reads a letter again. |
-| Which index of a room was which event | yours | A repeated message looks like a new one. |
-| What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. |
+| What | Its bytes | If it is lost | If an old copy comes back |
+|---|---|---|---|
+| The account | `Account::save` | The device is gone. Log in as a new one. | Letters to one-time keys that were made since can't be read. |
+| Each session with a device, with whose it is, and which one read last | `Session::save` | What the other side writes in it can't be read, until one of you begins a new one. | It writes with keys that were used already, and the other side reads only one letter for each. |
+| Your session for writing in a room, with its age | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. | Two messages have one index and one key. |
+| **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It is good. A reader does not change by reading. |
+| The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | They are good, but newer ones are missing. |
+| The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
+| Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. |
+| What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. | It goes out again. The server knows it by its id, if it still remembers. |
 
 None of these bytes are encrypted, and whoever has them reads along. Let only the owner open the file.
 
@@ -74,7 +74,7 @@ If your texts are kept in another place than the sessions, save the text first. 
 1. `StorageKey::new()`. Let the person write down `to_text()`, and type it in again.
 2. `seal` each secret that the old storage has with the new key. In Matrix the new entry stands beside the old one, under the id of the new key. Leave the old ones.
 3. Fetch them back from the server. `open` each with the key that was typed in, and compare `SigningKey::public_key` with the published one.
-4. Only now make the new key the default. Remove the old entries last, or never.
+4. Only now make the new key the default. Remove the old entries last.
 
 If a request fails, you don't know what the storage has. That is not the same as an empty one.
 
@@ -82,13 +82,11 @@ If a request fails, you don't know what the storage has. That is not the same as
 
 **The file can't be used.** `restore` gives `None` for damaged bytes and for those of a newer version. So put a line with a version of your own in front, and look at that first. A program that takes "can't be read" for "nothing there" and begins anew writes over the only copy. Begin anew only if there is no file.
 
-**An old copy comes back**, from a backup or a snapshot. Don't go on with its account and its sessions:
+**An old copy comes back**, from a backup or a snapshot. Its account and its sessions are of no use any more, as the table says, and no byte in them tells that they are old. So a program can't find out by itself, and whoever restores a backup has to say so:
 
-- Its sessions write with keys that were used already. The other device answers `Gone`, or in a room two messages have one index.
-- One-time keys that were made since are missing, so letters to them give `UnknownKey`.
-- It reads letters again that you have had.
-
-Log in as a new device. The readers of rooms you can take out of the backup, since reading does not change them. If a backup is meant to go on as the same device, it can't be: no byte in it says that it is old.
+1. Log in as a new device, with a new `Account`.
+2. Take only the readers and the texts out of the backup. `import` each reader. If there is one for its session already, put it in the place of that one only if `continues` is true and its `first_known_index()` is lower.
+3. Log the old device out, so that nobody writes to it any more.
 
 **Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [examples/room](../examples/room/src/place.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
 

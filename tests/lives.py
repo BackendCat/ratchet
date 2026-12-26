@@ -565,7 +565,10 @@ def shortened(program, seed, steps, fault):
 
 
 def main():
-    program, first, lives = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1, int(sys.argv[3]) if len(sys.argv) > 3 else 100
+    program = sys.argv[1]
+    first = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    # Seed 103 catches a room marked ready before its key reaches the other devices.
+    lives = int(sys.argv[3]) if len(sys.argv) > 3 else 120
     for seed in range(first, first + lives):
         chance = random.Random(-seed)
         steps = [(way, chance.randrange(10 ** 9)) for way in chance.choices(list(WAYS), list(WAYS.values()), k=chance.choice([10, 30, 60]))]

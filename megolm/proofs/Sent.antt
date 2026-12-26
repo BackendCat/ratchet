@@ -2,17 +2,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Sent ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_lists
-from Rattle.ed25519.specs use sign
+from Rattle.ed25519.specs use public_key, sign
 use Rattle.keys.specs as keys
 from Rattle.megolm.crate.needs use
     sent-impl-GroupSession-encrypt-returns-goal, sent-impl-GroupSession-new-io-returns-goal, sent-impl-GroupSession-new-returns-goal,
     sent-impl-GroupSession-restore-returns-goal, sent-impl-GroupSession-restore-returns-in_err-ratchet-goal
-from Rattle.megolm.specs use IsNew, IsWholeSender, body, message, message_keys, saved, secrets, signed, step, steps
+from Rattle.megolm.specs use IsNew, IsWholeSender, body, message, message_keys, own_reader, saved, secrets, session, signed, step, steps
 from Rattle.megolm.specs.Lemmas.Ratchet use no-steps, one-more-step
 from Rattle.randomness.specs use AreDrawn, Drawn, IsNewKey
 from Rattle.randomness.specs.Lemmas.Calls use drawn-after
 from Rattle.randomness.types use NoRandomness
-from Rattle.megolm.types use ratchet-Ratchet as Ratchet, sent-GroupSession as GroupSession
+from Rattle.megolm.types use
+    ratchet-Ratchet as Ratchet, received-InboundGroupSession as InboundGroupSession, sent-GroupSession as GroupSession
 from RattleGenerated.Prelude use Ok, Result, Some
 from RattleIntegers.Integer use pos
 from native.List use get_or
@@ -33,9 +34,18 @@ each-drawn a b c d is_a is_b is_c is_d (suc (suc (suc (suc part)))) low = absurd
 drawn : {result : Result (List ℕ) NoRandomness} {key : List ℕ} → IsNewKey result → result ≡ Ok key → IsDrawn key
 drawn new is = subst IsNewKey is new
 
+front : (sender : GroupSession) (reader : InboundGroupSession) (it : GroupSession × InboundGroupSession)
+    → (sender, reader) ≡ it → sender ≡ it.0
+front sender reader it same = ap (λ (both : GroupSession × InboundGroupSession). both.0) same
+
+own : (sender : GroupSession) (id : List ℕ) (it : GroupSession × InboundGroupSession) → id ≡ public_key sender.signing_seed
+    → (sender, session sender.ratchet id) ≡ it → it.1 ≡ own_reader it.0
+own sender id it is same =
+    subst (λ (both : GroupSession × InboundGroupSession). both.1 ≡ own_reader both.0) same (ap (session sender.ratchet) is)
+
 pub sent-impl-GroupSession-new-returns {𝓁} : sent-impl-GroupSession-new-returns-goal {𝓁}
-sent-impl-GroupSession-new-returns known session is =
-    subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is)
+sent-impl-GroupSession-new-returns known it is =
+    subst IsNew (sym known.from_secrets-session.ensures.value ∙ front _ (session known.from_secrets-session.result.ratchet known.session_id.result) it (cc only is))
       ( refl
       , each-drawn _ _ _ _ (drawn known.random_key.ensures.value known.in_ok-random_key.is)
           (drawn known.random_key-2.ensures.value known.in_ok-random_key-2.is)
@@ -57,20 +67,21 @@ sent-impl-GroupSession-new-io-returns known =
             (known.random_key-5.ensures.io seed known.in_ok-random_key-5.is)))) in
     record {
       plain = record {
-        value = λ session is.
-            subst IsNew (sym known.from_secrets.ensures.value ∙ cc only is)
+        value = λ it is.
+            subst IsNew (sym known.from_secrets-session.ensures.value ∙ front _ (session known.from_secrets-session.result.ratchet known.session_id.result) it (cc only is))
               ( refl
               , each-drawn _ _ _ _ (drawn known.random_key.ensures.plain.value known.in_ok-random_key.is)
                   (drawn known.random_key-2.ensures.plain.value known.in_ok-random_key-2.is)
                   (drawn known.random_key-3.ensures.plain.value known.in_ok-random_key-3.is)
                   (drawn known.random_key-4.ensures.plain.value known.in_ok-random_key-4.is)
               , drawn known.random_key-5.ensures.plain.value known.in_ok-random_key-5.is );
+        reader = λ it is. own known.from_secrets-session.result known.session_id.result it known.session_id.ensures.value (cc only is);
         failed = λ error is. absurd (cc only is);
       };
-      io = λ session is.
-          let same : known.from_secrets.result ≡ session = cc only is in
+      io = λ it is.
+          let same : known.from_secrets-session.result ≡ it.0 = front _ (session known.from_secrets-session.result.ratchet known.session_id.result) it (cc only is) in
           subst (λ (it : GroupSession). AreDrawn (secrets it) known.io.old after)
-            (sym known.from_secrets.ensures.value ∙ same) calls;
+            (sym known.from_secrets-session.ensures.value ∙ same) calls;
     }
 
 pub sent-impl-GroupSession-encrypt-returns {𝓁} : sent-impl-GroupSession-encrypt-returns-goal {𝓁}

@@ -2,6 +2,7 @@
 
 use super::message::body;
 use super::ratchet::Ratchet;
+use super::received::InboundGroupSession;
 use super::shared::{read_saved, saved, unsigned};
 use ed25519::{public_key, sign};
 use randomness::{NoRandomness, random_key};
@@ -14,16 +15,21 @@ pub struct GroupSession {
 }
 
 impl GroupSession {
+    /// A session, and its own reader from the first message on. Save both before the first message: the session can't read, and
+    /// `session_key` never goes back, so without this reader the device that wrote a room can't read there what it wrote itself.
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn new() -> Result<GroupSession, NoRandomness>
-        ensures { (session : _) → result ≡ Ok session → specs.IsNew session }
-        ensures io { (session : _) → result ≡ Ok session → specs.AreDrawn (specs.secrets session) io.old io.new }
+    pub fn new() -> Result<(GroupSession, InboundGroupSession), NoRandomness>
+        ensures { (it : _) → result ≡ Ok it → specs.IsNew it.0 }
+        ensures reader { (it : _) → result ≡ Ok it → it.1 ≡ specs.own_reader it.0 }
+        ensures io { (it : _) → result ≡ Ok it → specs.AreDrawn (specs.secrets it.0) io.old io.new }
         ensures failed { (error : _) → result ≡ Err error → specs.Refused }
     {
         let parts = [random_key()?, random_key()?, random_key()?, random_key()?];
-        Ok(GroupSession::from_secrets(parts, random_key()?))
+        let session = GroupSession::from_secrets(parts, random_key()?);
+        let reader = InboundGroupSession { first: session.ratchet, signing_key: session.session_id() };
+        Ok((session, reader))
     }
 
     /// For tests: a session out of secrets that the caller chose.
@@ -47,7 +53,8 @@ impl GroupSession {
         public_key(&self.signing_seed)
     }
 
-    /// What a reader needs for the next message and all later ones, signed. It is as secret as the messages.
+    /// What a reader needs for the next message and all later ones, signed, and nothing of those before. It is as secret as the
+    /// messages.
     pub fn session_key(&self) -> [u8; 229]
         ensures { result ≡ specs.session_key self.now }
     {

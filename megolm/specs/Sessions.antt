@@ -60,6 +60,10 @@ saved session = shared 3 session.ratchet session.signing_seed
 abbrev pub session : (first : Ratchet) (signing_key : List ℕ) → InboundGroupSession
 session first signing_key = record { first = first; signing_key = signing_key }
 
+-- What reads everything that this sender writes from now on.
+abbrev pub own_reader : GroupSession → InboundGroupSession
+own_reader it = session it.ratchet (public_key it.signing_seed)
+
 -- Four parts and a key of 32 bytes each, and an index of 32 bits.
 abbrev pub IsWhole : InboundGroupSession → Type 0
 IsWhole session =

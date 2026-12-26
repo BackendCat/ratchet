@@ -41,7 +41,7 @@ impl Received {
         ensures failed { (error : _) → result ≡ Err error → self.new ≡ self.old }
     {
         if message.index < self.chain.index {
-            let Some(at) = position(&self.skipped, message.index) else { return Err(ReadError::Used) };
+            let Some(at) = position(&self.skipped, message.index) else { return Err(ReadError::Gone) };
             let plain = opened(&self.skipped[at].secret, message)?;
             self.skipped.remove(at);
             return Ok(plain);

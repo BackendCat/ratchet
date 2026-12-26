@@ -1,73 +1,110 @@
 //! Two devices and a room in one process, on a bad network. Alice and Bob begin a session with each other at the same time, Alice
-//! gives Bob the key of the room, and messages are late, lost, repeated and changed on the way.
+//! gives Bob the key of the room, and messages are late, lost, repeated and changed on the way. In between both programs end, and
+//! start again from their files.
 //!
 //! Matrix wraps each of these steps in signed JSON, which is not here: the bytes go from one device to the other as they are.
 
 #![targets("x86_64-linux")]
 
 mod device;
+mod place;
 
-use device::{Device, Published};
-use ratchet::megolm::{GroupSession, InboundGroupSession};
+use device::{Device, Trouble};
+use std::env;
+use std::fs;
+use std::process;
 
+/// Works in a new folder, named by the first argument, so it can't write over a file that was there.
 #[unconfined]
 fn main() -> u8 {
-    match conversation() {
-        Some(()) => 0,
-        None => {
-            eprintln!("something went wrong");
-            1
+    let folder = match env::args().nth(1) {
+        Some(folder) => folder,
+        None => format!("{}/ratchet-room-{}", env::temp_dir().display(), process::id()),
+    };
+    let done = match fs::create_dir(&folder) {
+        Ok(()) => conversation(&folder),
+        Err(error) => Err(Trouble::File(error)),
+    };
+    match done {
+        Ok(()) => {
+            eprintln!("the files of both are in {folder}, with all their keys");
+            return 0;
         }
+        Err(Trouble::File(error)) => eprintln!("{folder}: {error}"),
+        Err(Trouble::NotEmpty) => eprintln!("there is a device in {folder} already"),
+        Err(Trouble::InUse) => eprintln!("another program uses the files in {folder}"),
+        Err(Trouble::OtherVersion) => eprintln!("another version of this program wrote the files in {folder}: use that one"),
+        Err(Trouble::Damaged) => eprintln!("a file in {folder} is damaged"),
+        Err(Trouble::NoResult) => eprintln!("a key or a message could not be made"),
+        Err(Trouble::NotRead) => eprintln!("a letter could not be read"),
     }
+    1
 }
 
 #[unconfined]
-fn conversation() -> Option<()> {
-    let (mut alice, mut bob) = (Device::new()?, Device::new()?);
-    let (alices, bobs): (Published, Published) = (alice.publish()?, bob.publish()?);
-    let mut room = GroupSession::new().ok()?;
+fn conversation(folder: &str) -> Result<(), Trouble> {
+    let (mut alice, mut bob) = (Device::create(folder, "alice")?, Device::create(folder, "bob")?);
+    let (alices, bobs) = (alice.offer()?, bob.offer()?);
+    alice.was_published(&alices)?;
+    bob.was_published(&bobs)?;
 
     // Both write before they have read anything, and Alice twice.
-    let hello = alice.first_message(&bobs, b"hello")?;
-    let key = alice.message(&room.session_key())?;
-    let greeting = bob.first_message(&alices, b"hi there")?;
+    let hello = alice.first_letter(&bobs, b"hello")?;
+    let room = alice.begin_room()?;
+    let key = alice.letter(&room)?;
+    let greeting = bob.first_letter(&alices, b"hi there")?;
 
-    // Her second message overtakes the first.
-    let shared = bob.receive(&alices.identity, &key)?;
-    let mut reader = InboundGroupSession::new(&shared).ok()?;
+    // Her second letter overtakes the first.
+    bob.receive(&alices.identity, &key)?;
     println!("to Bob: {}", String::from_utf8_lossy(&bob.receive(&alices.identity, &hello)?));
     println!("to Alice: {}", String::from_utf8_lossy(&alice.receive(&bobs.identity, &greeting)?));
-    println!("again to Alice: {}", if alice.receive(&bobs.identity, &greeting).is_none() { "refused" } else { "read" });
+    for letter in [&hello, &key] {
+        alice.was_sent(&letter.bytes)?;
+    }
 
     let mut sent = Vec::new();
     for text in ["first", "late", "third", "lost", "twice", "changed"] {
-        sent.push(room.encrypt(text.as_bytes())?);
+        sent.push(alice.write(text.as_bytes())?);
     }
-    let mut seen = Vec::new();
-    for at in [0, 2, 1, 4, 4] {
-        show(&reader, &mut seen, sent.get(at)?);
+    for at in [0, 2, 1, 4] {
+        if let Some(message) = sent.get(at) {
+            show("Bob", &mut bob, message)?;
+        }
     }
-    let mut changed = sent.pop()?;
-    if let Some(byte) = changed.get_mut(20) {
+
+    println!("both programs end, and start again");
+    drop((alice, bob));
+    let (mut alice, mut bob) = (Device::open(folder, "alice")?, Device::open(folder, "bob")?);
+    let again = alice.receive(&bobs.identity, &greeting);
+    println!("again to Alice: {}", if again.is_ok() { "read" } else { "refused" });
+    if let Some(message) = sent.get(4) {
+        show("Bob", &mut bob, message)?;
+    }
+    println!("{} messages of Alice wait for the server's answer, and go out again", alice.unsent().len());
+    for message in &sent {
+        alice.was_sent(message)?;
+    }
+    // What she wrote herself she reads with the reader that she kept from before the first message.
+    if let Some(message) = sent.first() {
+        show("Alice", &mut alice, message)?;
+    }
+
+    if let Some(byte) = sent.last_mut().and_then(|message| message.get_mut(20)) {
         *byte ^= 1;
     }
-    show(&reader, &mut seen, &changed);
-
-    // Whoever gets Bob's copy from now on reads nothing before this message.
-    reader.advance_to(5);
-    show(&reader, &mut seen, sent.first()?);
-    Some(())
+    if let Some(changed) = sent.last() {
+        show("Bob", &mut bob, changed)?;
+    }
+    Ok(())
 }
 
-/// A room's session reads a message as often as it comes, so the reader remembers which ones it has seen.
 #[unconfined]
-fn show(reader: &InboundGroupSession, seen: &mut Vec<u32>, message: &[u8]) {
-    match reader.decrypt(message) {
-        Ok(it) if seen.contains(&it.index) => println!("{}: seen already", it.index),
-        Ok(it) => {
-            println!("{}: {}", it.index, String::from_utf8_lossy(&it.plain));
-            seen.push(it.index);
-        }
-        Err(error) => println!("not read: {error:?}"),
+fn show(name: &str, device: &mut Device, message: &[u8]) -> Result<(), Trouble> {
+    match device.read(message) {
+        Ok((it, true)) => println!("{name} reads {}: {}", it.index, String::from_utf8_lossy(&it.plain)),
+        Ok((it, false)) => println!("{name} has seen {} already", it.index),
+        Err(Trouble::NotRead) => println!("{name} can't read a message"),
+        Err(trouble) => return Err(trouble),
     }
+    Ok(())
 }

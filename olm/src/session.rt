@@ -45,12 +45,15 @@ pub enum ReadError {
     Malformed,
     /// It begins another session.
     OtherSession,
-    /// Its ratchet key is neither one that this session still knows nor one that can come next.
+    /// Its ratchet key is neither one that this session still knows nor one that can come next. A message from before the last five
+    /// chains gives this too, whether it was read or not.
     UnknownChain,
     /// The other side's key makes the shared secret the same for everyone.
     WeakKey,
-    /// It was read before, or it was missing for so long that its secret is no longer kept.
-    Used,
+    /// The secret of this message is gone, for one of two reasons that the session can't tell apart: the message was read before, or it
+    /// comes too late, after more than 40 newer ones of its chain. Only a program that remembers what it has read knows whether
+    /// something is lost.
+    Gone,
     /// More than 2000 messages of its chain are missing in front of it, or it has the last index.
     Gap,
     /// The authentication code is wrong.

@@ -408,7 +408,7 @@ def compare_conversations(rounds, length):
                 # vodozemac authenticates what it understood of a message, so it reads some that were changed.
                 if chance < 0.3 and isinstance(reader, Ours):
                     # A changed ratchet key or index leads to the other answers.
-                    names = ["Malformed", "OtherSession", "UnknownChain", "WeakKey", "Used", "Gap", "Code"]
+                    names = ["Malformed", "OtherSession", "UnknownChain", "WeakKey", "Gone", "Gap", "Code"]
                     reader.refuses(names, "changed message", kind, flipped(message))
                     reader.refuses(["Malformed"], "cut message", kind, message[:dice.randrange(len(message))])
                 known, ratchet_key = chains[reader], ratchet_key_of(kind, message)
@@ -419,7 +419,7 @@ def compare_conversations(rounds, length):
                     known.append(ratchet_key)
                 check(reader.decrypt(kind, message), plain, "decrypt")
                 if chance < 0.5:
-                    reader.refuses(["Used"], "repeated message", kind, message)
+                    reader.refuses(["Gone"], "repeated message", kind, message)
 
 
 def compare_limits():
@@ -448,7 +448,7 @@ def compare_limits():
                     if back <= 40:
                         check(bob.decrypt(*sent[gap - back]), str(gap - back).encode(), f"{back} messages back")
                     else:
-                        bob.refuses(["Used"], f"{back} messages back", *sent[gap - back])
+                        bob.refuses(["Gone"], f"{back} messages back", *sent[gap - back])
 
 
 def compare_chains():
@@ -472,7 +472,7 @@ def compare_chains():
     for sent in pending[1:]:
         for text, kind, message in reversed(sent):
             check(ours.decrypt(kind, message), text, "late message of a chain")
-            ours.refuses(["Used"], "repeated late message", kind, message)
+            ours.refuses(["Gone"], "repeated late message", kind, message)
 
 
 # ---- The start of sessions
@@ -499,7 +499,7 @@ def compare_crossed():
     check(driver.call("is_begun_by", ours.session, early[1]), "true", "whose the overtaken first message is")
     check(driver.call("is_begun_by", ours.session, other[1]), "false", "a first message of another session with the same device")
     check(ours.decrypt(*early), b"early", "overtaken first message")
-    ours.refuses(["Used"], "repeated first message", *early)
+    ours.refuses(["Gone"], "repeated first message", *early)
 
     answer = vodozemac.AnyOlmMessage.from_parts(*ours.encrypt(b"right"))
     check(outgoing.decrypt(answer), b"right", "answer in the session of the other side")
@@ -539,7 +539,7 @@ def compare_fallback():
     # Whoever has thrown the session away reads its first message once more. A session that is kept refuses it.
     _, plain = driver.call("accept", ours.account, late[1][0].identity, late[1][2][1]).split(" ")
     check(bytes.fromhex(plain), b"hello", "first message to a fallback key, a second time")
-    ours.refuses(["Used"], "first message to a session that is there", *late[1][2])
+    ours.refuses(["Gone"], "first message to a session that is there", *late[1][2])
     call("new_fallback")
     check(driver.bytes("fallback_key", ours.account) != key, True, "new fallback key")
     accept(late[2][0], late[2][2])

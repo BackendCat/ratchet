@@ -57,9 +57,15 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         }
 
         ("new_sender", []) => {
-            let Ok(it) = GroupSession::new() else { return Err(String::from("NoRandomness")) };
+            let Ok((it, _)) = GroupSession::new() else { return Err(String::from("NoRandomness")) };
             kept.senders.push(it);
             return Ok(format!("{}", kept.senders.len() - 1));
+        }
+        ("new_room", []) => {
+            let Ok((sender, reader)) = GroupSession::new() else { return Err(String::from("NoRandomness")) };
+            kept.senders.push(sender);
+            kept.readers.push(reader);
+            return Ok(format!("{} {}", kept.senders.len() - 1, kept.readers.len() - 1));
         }
         ("sender_from", [secret, seed]) => {
             let parts: Vec<[u8; 32]> = bytes(secret).chunks_exact(32).map(|part| *part.as_array().unwrap()).collect();

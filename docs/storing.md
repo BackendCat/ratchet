@@ -4,7 +4,7 @@ ratchet has no files and no network. It changes a session in memory, and your pr
 
 **One rule covers most of it: change, save, then send or show.** Save everything that a step has changed at once. Either all of it is in one file that is replaced as a whole, as [examples/room](../examples/room/src/place.rt) does it, or it is written in one transaction of a database. Then a crash leaves the state from before the step or the one after it, and both are good.
 
-If saving fails, send nothing, and start again from what is stored.
+**If saving fails, end the program, or throw away all that it has in memory and read what is stored.** The memory is ahead of it then. A program that notes the error and goes on sends a message whose key is used again after the next start, and takes a letter for read that is stored nowhere.
 
 ## What there is to keep
 
@@ -12,7 +12,7 @@ If saving fails, send nothing, and start again from what is stored.
 |---|---|---|---|
 | The account | `Account::save` | The device is gone. Log in as a new one. | Letters to one-time keys that were made since can't be read. |
 | Each session with a device, with whose it is, and which one read last | `Session::save` | What the other side writes in it can't be read, until one of you begins a new one. | It writes with keys that were used already, and the other side reads only one letter for each. |
-| Your session for writing in a room, with its age | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. | Two messages have one index and one key. |
+| Your session for writing in a room, with its age, and whether its key is on the way to everybody | `GroupSession::save` | Nothing. Take a new one, and give its key to everybody again. | Two messages have one index and one key. |
 | **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It is good. A reader does not change by reading. |
 | The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | They are good, but newer ones are missing. |
 | The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
@@ -40,7 +40,10 @@ After a crash or an error, go on at 3 with the same keys. Don't make new ones fo
 
 1. `GroupSession::new()` gives the session and your own reader of it.
 2. Save both.
-3. Send `session_key()` to the others, by Olm. Then write.
+3. Encrypt `session_key()` as a letter to each device of the others. Save these letters, their sessions and a note that the room is ready, all at once.
+4. Send the letters, as below. Write in the room only if the note is there.
+
+After a crash, a room without the note gets a new session: nobody has written with the old one. A program that only looks whether it has a session writes what nobody else can read.
 
 `session_key()` only ever gives the key from the next message on. So nobody can make this reader later, and a backup of the `GroupSession` does not have it.
 
@@ -64,8 +67,9 @@ If your texts are kept in another place than the sessions, save the text first. 
 
 **Read a message in a room**
 
-1. `decrypt` gives the text and its index, and changes nothing.
-2. Look up the index for this session. If it is new, save it with the id of the event, and show the text. If it is there with the same event, it is a repeat. If it is there with another event, somebody has sent an old message again.
+1. `decrypt` gives the text and its index, and changes nothing. If you have no reader for its session, or it is `TooEarly`, save the message as it is, and try again when a key comes: a letter with the key can be later than the message.
+2. Look up the index for this session. If it is new, save it with the id of the event, the text, and how far you have read what the server sent. If it is there with the same event, it is a repeat. If it is there with another event, somebody has sent an old message again.
+3. Show the text, or act on it, and note that you have. After a crash, begin with what is stored and was not shown yet: the index is not new a second time.
 
 **Move to a new recovery key**
 

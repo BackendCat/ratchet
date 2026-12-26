@@ -8,6 +8,7 @@ use ratchet::megolm::{Decrypted, GroupSession, InboundGroupSession};
 use ratchet::olm::{Account, Kind, Message, Session};
 use ratchet::{from_base64, to_base64, verify};
 use std::io;
+use std::process;
 
 /// The first line of the file. A version that keeps something else has to change it, so that this one leaves the file alone.
 const VERSION: &str = "ratchet-room 1";
@@ -78,7 +79,7 @@ impl Device {
         }
         let account = Account::new().ok().ok_or(Trouble::NoResult)?;
         let device = Device { place, account, sessions: vec![], sender: None, rooms: vec![], letters: vec![], unsent: vec![] };
-        device.save()?;
+        device.save();
         Ok(device)
     }
 
@@ -95,9 +96,10 @@ impl Device {
         restored(place, lines.collect()).ok_or(Trouble::Damaged)
     }
 
-    /// After an error, send nothing, and start again from the file.
+    /// If this fails, the program ends. What is in memory is then ahead of the file, and whoever sent from it would use a key twice after
+    /// the next start. A program that has to go on drops the `Device` and opens it again.
     #[unconfined]
-    fn save(&self) -> Result<(), Trouble> {
+    fn save(&self) {
         let mut text = format!("{VERSION}\naccount {}\n", to_base64(&self.account.save()));
         for session in &self.sessions {
             text.push_str(&format!("session {}\n", to_base64(&session.save())));
@@ -120,7 +122,10 @@ impl Device {
             text.push_str(&format!("unsent {}\n", to_base64(bytes)));
         }
         text.push_str("end\n");
-        Ok(self.place.replace(text.as_bytes())?)
+        if let Err(error) = self.place.replace(text.as_bytes()) {
+            eprintln!("can't save, so nothing more is sent: {error}");
+            process::exit(1);
+        }
     }
 
     /// The keys for the server. The same again until it has them: a key that is made anew for each try pushes out older ones.
@@ -129,7 +134,7 @@ impl Device {
         if self.account.one_time_keys().is_empty() {
             self.account.generate_one_time_key().ok().ok_or(Trouble::NoResult)?;
             // Somebody may use it as soon as the server has it.
-            self.save()?;
+            self.save();
         }
         let one_time = *self.account.one_time_keys().first().ok_or(Trouble::NoResult)?;
         let identity = self.account.identity_key();
@@ -139,9 +144,9 @@ impl Device {
 
     /// The server has said that it has these. Only they are marked, since others may have been made since.
     #[unconfined]
-    pub fn was_published(&mut self, keys: &Published) -> Result<(), Trouble> {
+    pub fn was_published(&mut self, keys: &Published) {
         self.account.mark_keys_as_published(&[keys.one_time]);
-        self.save()
+        self.save();
     }
 
     #[unconfined]
@@ -155,23 +160,29 @@ impl Device {
 
     #[unconfined]
     pub fn letter(&mut self, plain: &[u8]) -> Result<Message, Trouble> {
-        let session = self.sessions.last_mut().ok_or(Trouble::NoResult)?;
-        let message = session.encrypt(plain).ok().ok_or(Trouble::NoResult)?;
-        self.unsent.push(message.bytes.clone());
-        self.save()?;
+        let message = self.encrypted(plain)?;
+        self.save();
         Ok(message)
     }
 
-    /// Begins a room and gives its key for the others. The room's own reader is saved before the first message is written: later
-    /// nobody can make one that reads it.
     #[unconfined]
-    pub fn begin_room(&mut self) -> Result<[u8; 229], Trouble> {
+    fn encrypted(&mut self, plain: &[u8]) -> Result<Message, Trouble> {
+        let session = self.sessions.last_mut().ok_or(Trouble::NoResult)?;
+        let message = session.encrypt(plain).ok().ok_or(Trouble::NoResult)?;
+        self.unsent.push(message.bytes.clone());
+        Ok(message)
+    }
+
+    /// Begins a room, and gives the letter with its key. The session, its own reader and that letter are saved in one step: later nobody
+    /// can make this reader, and what is written before the key is on its way can't be read by the others.
+    #[unconfined]
+    pub fn begin_room(&mut self) -> Result<Message, Trouble> {
         let (sender, reader) = GroupSession::new().ok().ok_or(Trouble::NoResult)?;
-        let key = sender.session_key();
+        let letter = self.encrypted(&sender.session_key())?;
         self.sender = Some(sender);
         self.rooms.push(Room { reader, heard: vec![] });
-        self.save()?;
-        Ok(key)
+        self.save();
+        Ok(letter)
     }
 
     /// Writes in the room. Whoever sends before saving writes two messages with one key after a crash.
@@ -180,15 +191,15 @@ impl Device {
         let sender = self.sender.as_mut().ok_or(Trouble::NoResult)?;
         let message = sender.encrypt(text).ok_or(Trouble::NoResult)?;
         self.unsent.push(message.clone());
-        self.save()?;
+        self.save();
         Ok(message)
     }
 
     /// The server has said that it has this letter or message.
     #[unconfined]
-    pub fn was_sent(&mut self, bytes: &[u8]) -> Result<(), Trouble> {
+    pub fn was_sent(&mut self, bytes: &[u8]) {
         self.unsent.retain(|it| it.as_slice() != bytes);
-        self.save()
+        self.save();
     }
 
     pub fn unsent(&self) -> &[Vec<u8>] {
@@ -204,7 +215,7 @@ impl Device {
         if let Ok(reader) = InboundGroupSession::new(&plain) {
             self.rooms.push(Room { reader, heard: vec![] });
         }
-        self.save()?;
+        self.save();
         Ok(plain)
     }
 
@@ -234,7 +245,8 @@ impl Device {
     }
 
     /// Reads a message of a room, and says whether it is a new one. A room's session reads a message as often as it comes, so the
-    /// device remembers which it has seen, also over a restart.
+    /// device remembers which it has seen, also over a restart. It says only once that one is new: a program that acts on messages
+    /// also has to save which it has acted on. If no reader fits, keep the message: its key can still come.
     #[unconfined]
     pub fn read(&mut self, message: &[u8]) -> Result<(Decrypted, bool), Trouble> {
         for room in &mut self.rooms {
@@ -242,7 +254,7 @@ impl Device {
             let is_new = !room.heard.iter().any(|other| other.index == it.index);
             if is_new {
                 room.heard.push(Decrypted { plain: it.plain.clone(), index: it.index });
-                self.save()?;
+                self.save();
             }
             return Ok((it, is_new));
         }

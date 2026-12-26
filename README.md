@@ -18,18 +18,18 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 From [examples/room](examples/room/src/main.rt), where two devices write to each other, share a room, and go on after a restart:
 
-<!-- example: examples/room/src/device.rt 165-185 -->
+<!-- example: examples/room/src/device.rt 176-196 -->
 ```rust
-    /// Begins a room and gives its key for the others. The room's own reader is saved before the first message is written: later
-    /// nobody can make one that reads it.
+    /// Begins a room, and gives the letter with its key. The session, its own reader and that letter are saved in one step: later nobody
+    /// can make this reader, and what is written before the key is on its way can't be read by the others.
     #[unconfined]
-    pub fn begin_room(&mut self) -> Result<[u8; 229], Trouble> {
+    pub fn begin_room(&mut self) -> Result<Message, Trouble> {
         let (sender, reader) = GroupSession::new().ok().ok_or(Trouble::NoResult)?;
-        let key = sender.session_key();
+        let letter = self.encrypted(&sender.session_key())?;
         self.sender = Some(sender);
         self.rooms.push(Room { reader, heard: vec![] });
-        self.save()?;
-        Ok(key)
+        self.save();
+        Ok(letter)
     }
 
     /// Writes in the room. Whoever sends before saving writes two messages with one key after a crash.
@@ -38,7 +38,7 @@ From [examples/room](examples/room/src/main.rt), where two devices write to each
         let sender = self.sender.as_mut().ok_or(Trouble::NoResult)?;
         let message = sender.encrypt(text).ok_or(Trouble::NoResult)?;
         self.unsent.push(message.clone());
-        self.save()?;
+        self.save();
         Ok(message)
     }
 ```
@@ -94,7 +94,7 @@ The new [X25519 proof](curve/laws) is in 0.3.0 (unreleased).
 | `encrypt(plain)` | The next message. `None` after 2^32 - 1 of them. |
 | `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it by Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |
-| `decrypt(message)` | The text and its index, **as often as the message comes**. Remember the indices that you have seen. |
+| `decrypt(message)` | The text and its index, **as often as the message comes**. Remember the indices that you have seen. If you have no reader for a message, keep it: its key can come later. |
 | `advance_to(index)`, `export_at(index)`, `import(exported)` | Forget what is before an index, or pass the session on from there. `import` can't check who made the bytes. |
 | `continues(other)` | Whether both read the same, from the higher of their first indices on. Replace yours by an imported one only if this is true **and** the imported `first_known_index()` is lower. |
 

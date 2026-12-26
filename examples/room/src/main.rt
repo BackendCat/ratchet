@@ -45,13 +45,12 @@ fn main() -> u8 {
 fn conversation(folder: &str) -> Result<(), Trouble> {
     let (mut alice, mut bob) = (Device::create(folder, "alice")?, Device::create(folder, "bob")?);
     let (alices, bobs) = (alice.offer()?, bob.offer()?);
-    alice.was_published(&alices)?;
-    bob.was_published(&bobs)?;
+    alice.was_published(&alices);
+    bob.was_published(&bobs);
 
     // Both write before they have read anything, and Alice twice.
     let hello = alice.first_letter(&bobs, b"hello")?;
-    let room = alice.begin_room()?;
-    let key = alice.letter(&room)?;
+    let key = alice.begin_room()?;
     let greeting = bob.first_letter(&alices, b"hi there")?;
 
     // Her second letter overtakes the first.
@@ -59,7 +58,7 @@ fn conversation(folder: &str) -> Result<(), Trouble> {
     println!("to Bob: {}", String::from_utf8_lossy(&bob.receive(&alices.identity, &hello)?));
     println!("to Alice: {}", String::from_utf8_lossy(&alice.receive(&bobs.identity, &greeting)?));
     for letter in [&hello, &key] {
-        alice.was_sent(&letter.bytes)?;
+        alice.was_sent(&letter.bytes);
     }
 
     let mut sent = Vec::new();
@@ -85,7 +84,7 @@ fn conversation(folder: &str) -> Result<(), Trouble> {
     }
     println!("{} messages of Alice wait for the server's answer, and go out again", alice.unsent().len());
     for message in &sent {
-        alice.was_sent(message)?;
+        alice.was_sent(message);
     }
     // What she wrote herself she reads with the reader that she kept from before the first message.
     if let Some(message) = sent.first() {

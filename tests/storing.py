@@ -154,12 +154,28 @@ def keys_in_the_wrong_order():
 MESSAGES = 3
 
 
+def new_room():
+    """A session with another device on the disk, and outside its other end."""
+    ours, theirs = pair()
+    return {"session": other("save_session", ours)}, {"theirs": theirs, "letters": [], "messages": []}
+
+
 def write_in_a_room(device, server):
     call, disk = device.call, device.disk
-    if "sender" not in disk:
+    if "is_ready" not in disk:
         sender, reader = call("new_room").split(" ")
         device.line_done()
         device.save(sender=call("save_sender", sender), reader=call("export", reader, call("first_known", reader)))
+        device.line_done()
+        session = call("restore_session", disk["session"])
+        letter = call("encrypt", session, bytes.fromhex(call("session_key", sender)))
+        device.line_done()
+        device.save(session=call("save_session", session), letter=letter, is_ready=True)
+        device.line_done()
+    if "is_letter_confirmed" not in disk:
+        server["letters"].append(disk["letter"])
+        device.line_done()
+        device.save(is_letter_confirmed=True)
         device.line_done()
     sender = call("restore_sender", disk["sender"])
     for at in range(MESSAGES):
@@ -171,18 +187,22 @@ def write_in_a_room(device, server):
             device.line_done()
             device.save(sender=call("save_sender", sender), **{f"message {at}": message})
             device.line_done()
-        server.append((at, disk[f"message {at}"]))
+        server["messages"].append((at, disk[f"message {at}"]))
         device.line_done()
         device.save(**{f"confirmed {at}": True})
         device.line_done()
 
 
 def room_is_whole(device, server, what):
-    reader = device.call("import", device.disk["reader"])
-    messages = sorted(set(server))
+    own = device.call("import", device.disk["reader"])
+    check(len(set(server["letters"])), 1, f"{what}: one letter with the key goes out, also in a second try")
+    key = other("decrypt", server["theirs"], *server["letters"][0].split(" "))
+    others = other("new_reader", bytes.fromhex(key))
+    messages = sorted(set(server["messages"]))
     check([at for at, _ in messages], list(range(MESSAGES)), f"{what}: a second try has the same id and the same bytes")
     for at, message in messages:
-        check(device.call("read", reader, message).split(" ")[0], str(at), f"{what}: the writer reads its own messages, one at each index")
+        check(device.call("read", own, message).split(" ")[0], str(at), f"{what}: the writer reads its own messages, one at each index")
+        check(other("read", others, message), device.call("read", own, message), f"{what}: the others read the same")
 
 
 def room_in_the_wrong_order():
@@ -295,6 +315,55 @@ def read_in_a_room():
     check(met("a", second), "again", "the same event")
     check(met("c", second), "copy", "an old message under another id")
     device.end()
+
+
+def new_timeline():
+    """A message is there before the key of its room, and one after it."""
+    sender = other("new_sender")
+    key = other("session_key", sender)
+    first, second = (other("write", sender, text) for text in (b"before the key", b"after it"))
+    return {"waiting": [], "place": 0}, {"sent": [("a", first), ("key", key), ("a", first), ("b", second)], "acts": []}
+
+
+def read_waiting(device):
+    call, disk = device.call, device.disk
+    if "reader" not in disk or not disk["waiting"]:
+        return
+    reader = call("import", disk["reader"])
+    events, texts = dict(disk.get("events", {})), dict(disk.get("texts", {}))
+    for event, message in disk["waiting"]:
+        index, plain = call("read", reader, message).split(" ")
+        if events.setdefault(index, event) == event:
+            texts[event] = plain
+    device.line_done()
+    device.save(events=events, texts=texts, waiting=[])
+    device.line_done()
+
+
+def read_messages(device, server):
+    call, disk = device.call, device.disk
+    read_waiting(device)
+    for at in range(disk["place"], len(server["sent"])):
+        event, message = server["sent"][at]
+        if event == "key":
+            device.save(reader=call("export", call("new_reader", bytes.fromhex(message)), 0), place=at + 1)
+        else:
+            # What has just come waits like what can't be read yet.
+            device.save(waiting=disk["waiting"] + [(event, message)], place=at + 1)
+        device.line_done()
+        read_waiting(device)
+    for event, plain in disk["texts"].items():
+        if event not in disk.get("shown", []):
+            server["acts"].append(plain)
+            device.line_done()
+            device.save(shown=disk.get("shown", []) + [event])
+            device.line_done()
+
+
+def each_is_shown(device, server, what):
+    check(list(dict.fromkeys(server["acts"])), [b"before the key".hex(), b"after it".hex()], f"{what}: each message is shown")
+    check(len(server["acts"]) <= 3, True, f"{what}: only the one at the crash is shown again")
+    check(device.disk["events"], {"0": "a", "1": "b"}, f"{what}: each index has its event")
 
 
 # ---- Move to a new recovery key
@@ -456,12 +525,13 @@ def gone():
 
 crash_anywhere("keys", lambda: ({}, {"uploads": []}), give_out_keys, keys_are_there)
 keys_in_the_wrong_order()
-crash_anywhere("a room", lambda: ({}, []), write_in_a_room, room_is_whole)
+crash_anywhere("a room", new_room, write_in_a_room, room_is_whole)
 room_in_the_wrong_order()
 crash_anywhere("letters", new_mail, read_letters, all_is_read)
 crash_anywhere("letters in two stores", new_mail, read_letters_into_another_store, all_is_read)
 letters_in_the_wrong_order()
 read_in_a_room()
+crash_anywhere("messages", new_timeline, read_messages, each_is_shown)
 crash_anywhere("a new recovery key", new_storage, move_storage, storage_opens)
 half_a_storage()
 unusable_files()

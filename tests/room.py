@@ -1,6 +1,8 @@
 """Runs examples/room as a person would, and looks at the files that it leaves. Usage: tests/room.py PROGRAM"""
 
 import pathlib
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -35,4 +37,14 @@ with tempfile.TemporaryDirectory() as above:
     run = subprocess.run([sys.argv[1], folder], capture_output=True, text=True)
     if run.returncode != 1 or files != {path.name: path.read_bytes() for path in folder.iterdir()}:
         sys.exit(f"room: a second run ended with {run.returncode}, or changed the files")
+    # A disk that is full: no file can grow over the limit. Nothing may go on from what was not saved.
+    for limit in range(100, 1500, 100):
+        folder = pathlib.Path(above) / f"limit-{limit}"
+        run = subprocess.run([sys.argv[1], folder], capture_output=True, text=True, preexec_fn=lambda: (
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN), resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))))
+        if run.returncode != 1 or not SAID.startswith(run.stdout) or "can't save" not in run.stderr:
+            sys.exit(f"room: with {limit} bytes, status {run.returncode}, and it said\n{run.stdout}{run.stderr}")
+        for path in folder.iterdir():
+            if path.suffix == "" and not path.read_bytes().endswith(b"\nend\n"):
+                sys.exit(f"room: with {limit} bytes, {path.name} is not whole")
 print("the example goes on after a restart, and only its owner can read its files")

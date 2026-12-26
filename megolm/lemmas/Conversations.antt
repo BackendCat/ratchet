@@ -7,7 +7,7 @@ from Rattle.keys.specs use AreBytes
 from Rattle.megolm.specs.Format use shared, signed
 from Rattle.megolm.specs.Lemmas.Ratchet use steps-add, steps-index
 from Rattle.megolm.specs.Ratchet use step, steps
-from Rattle.megolm.specs.Sessions use IsSent, IsSessionKey, IsWholeSender, Reads, advanced, message, session, session_key
+from Rattle.megolm.specs.Sessions use IsSent, IsSessionKey, IsWholeSender, Reads, advanced, message, own_reader, session, session_key
 from Rattle.megolm.types use
     received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, sent-GroupSession as GroupSession
 from RattleGenerated.Prelude use Some
@@ -79,6 +79,17 @@ written-so-far _ _ _ (one_more old session now count plain bytes writes (_, _, i
     let (ratchet, seed) = written-so-far old session count writes in
     ( ap (λ (s : GroupSession). s.ratchet) is ∙ ap step ratchet
     , ap (λ (s : GroupSession). s.signing_seed) is ∙ seed )
+
+-- The reader that a session begins with reads each message that the session writes. No key is sent for that, so the signature of
+-- one is no premise.
+pub own-reads : (then_ now after_it : GroupSession) (count : ℕ) (plain bytes : List ℕ)
+    → Writes then_ now count → IsSent now plain (Some bytes) after_it → AreBytes plain
+    → IsSigned now.signing_seed (signed now.ratchet plain)
+    → Reads (own_reader then_) bytes (record { plain = plain; index = now.ratchet.index })
+own-reads then_ now after_it count plain bytes writes (low_now, is, _) are_bytes signs =
+    let (ratchet, seed) = written-so-far then_ now count writes in
+    subst (λ b. Reads (own_reader then_) b (record { plain = plain; index = now.ratchet.index })) (sym is)
+      (reads-message (own_reader then_) now count plain ratchet (sym (ap public_key seed)) (omega only low_now) are_bytes signs)
 
 -- Whoever got the sender's key at some time has a session, and it reads each message that the sender writes from then on.
 pub member-reads : (then_ now after_it : GroupSession) (count : ℕ) (plain bytes : List ℕ)

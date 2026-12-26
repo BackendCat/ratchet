@@ -16,21 +16,34 @@ This is an independent project, not made or endorsed by the Matrix.org Foundatio
 
 ## Example
 
-From [examples/room](examples/room/src/main.rt), where two devices write to each other and share a room:
+From [examples/room](examples/room/src/main.rt), where two devices write to each other, share a room, and go on after a restart:
 
-<!-- example: examples/room/src/main.rt 30-37 -->
+<!-- example: examples/room/src/device.rt 165-185 -->
 ```rust
-    // Both write before they have read anything, and Alice twice.
-    let hello = alice.first_message(&bobs, b"hello")?;
-    let key = alice.message(&room.session_key())?;
-    let greeting = bob.first_message(&alices, b"hi there")?;
+    /// Begins a room and gives its key for the others. The room's own reader is saved before the first message is written: later
+    /// nobody can make one that reads it.
+    #[unconfined]
+    pub fn begin_room(&mut self) -> Result<[u8; 229], Trouble> {
+        let (sender, reader) = GroupSession::new().ok().ok_or(Trouble::NoResult)?;
+        let key = sender.session_key();
+        self.sender = Some(sender);
+        self.rooms.push(Room { reader, heard: vec![] });
+        self.save()?;
+        Ok(key)
+    }
 
-    // Her second message overtakes the first.
-    let shared = bob.receive(&alices.identity, &key)?;
-    let mut reader = InboundGroupSession::new(&shared).ok()?;
+    /// Writes in the room. Whoever sends before saving writes two messages with one key after a crash.
+    #[unconfined]
+    pub fn write(&mut self, text: &[u8]) -> Result<Vec<u8>, Trouble> {
+        let sender = self.sender.as_mut().ok_or(Trouble::NoResult)?;
+        let message = sender.encrypt(text).ok_or(Trouble::NoResult)?;
+        self.unsent.push(message.clone());
+        self.save()?;
+        Ok(message)
+    }
 ```
 
-[`Device`](examples/room/src/device.rt) shows what is easy to get wrong: a first message can belong to a session that is there already, and two devices that begin at once have two sessions.
+`save` puts everything that the device has into one file. **Your program has to save after each change and before it sends:** [what to store, and when](docs/storing.md) says why, and what to do after a crash. [`Device`](examples/room/src/device.rt) shows what else is easy to get wrong: a first message can belong to a session that is there already, and two devices that begin at once have two sessions.
 
 ## Install
 
@@ -67,14 +80,14 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 | `Account::new()` | The keys of a device: `identity_key()`, `signing_key()`, `sign(message)`. |
 | `generate_one_time_key()`, `one_time_keys()` | One-time keys, each for one session. The newest 1000 are kept. |
 | `generate_fallback_key()`, `fallback_key()`, `forget_previous_fallback_key()` | The key for when the one-time keys have run out. It and the one before work. |
-| `mark_keys_as_published(keys)` | Call it once the server has these keys. |
+| `mark_keys_as_published(keys)` | Call it once the server has these keys. Save the account [before you upload them](docs/storing.md#step-by-step), too. |
 | `begin_session(identity, one_time)` | A session with a device. Check its keys before. |
 | `accept_session(identity, message)` | The session that a first message begins, and its text. Before, ask your sessions with the sender `is_begun_by(message)`, and give it to the one that says yes. |
 | `encrypt(plain)`, `decrypt(kind, message)` | Messages of a session, in any order and, [within the limits](#limits), each once. |
 
 | `ratchet::megolm` | |
 |---|---|
-| `GroupSession::new()` | The sender's session, one for each device and room. Take a new one after 100 messages, a week, or when somebody left. |
+| `GroupSession::new()` | The sender's session, one for each device and room, and **your own reader of it**. Save both before you write: later nobody can make a reader for the first messages. Take a new session after 100 messages, a week, or when somebody left. |
 | `encrypt(plain)` | The next message. `None` after 2^32 - 1 of them. |
 | `session_key()` | What a reader needs from the next message on. It is as secret as they are, so send it by Olm. |
 | `InboundGroupSession::new(session_key)` | The reader's session. |
@@ -84,7 +97,7 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 
 | `ratchet::secret_storage` | |
 |---|---|
-| `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. `check` is what the storage says about its key, or `None` if `iv` or `mac` is missing there. |
+| `StorageKey::from_text(text, check)` | The recovery key that a person wrote down. That it fits says nothing of the secrets: `open` them. `check` is what the storage says about its key, or `None` if `iv` or `mac` is missing there. |
 | `open(name, sealed)`, `seal(name, secret)` | A secret in the account data, such as `m.cross_signing.self_signing`. A key goes in as `to_base64` of its bytes. |
 | `SigningKey::from_secret(secret)` | A key for cross-signing. Compare `public_key()` with the published one, then `sign` the keys of your own device. |
 | `StorageKey::new()`, `to_text()`, `check()` | For a new storage: its key, the text to write down, and what to publish. It makes no keys for cross-signing: each is 32 random bytes. |
@@ -95,19 +108,21 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 
 - The bytes are **not encrypted**.
 - **After writing:** save, then send. A program that goes on from old bytes encrypts two messages with the same keys.
-- **After reading:** store the text before the session, or both in one step. Olm reads a message once, so a room key that is lost in between makes the room unreadable.
-- Save the account together with a session from `accept_session`, and keep that. Without it, a first message to a fallback key can be read again.
+- **After reading:** store the text before the session, or both in one step. Olm reads a message once.
+- **Never go on from a backup** or with two programs at once. `None` from `restore` can also mean that a newer version wrote the bytes, so don't begin anew because of it.
+
+[docs/storing.md](docs/storing.md) has each step in its order, and what happens if something is lost.
 
 | `decrypt` of Olm gives | What to do |
 |---|---|
-| `Used` | Nothing, it was read before. |
+| `Gone` | If you have stored what this message said, nothing. Else it came too late and is lost: ask again for a room key that you lack. |
 | `OtherSession` | It begins one: see `accept_session`. |
-| `UnknownChain`, `Code`, `Gap` | Try the other sessions with this sender. If none reads it, begin a new one and write in it, at most once an hour. |
+| `UnknownChain`, `Code`, `Gap` | Try the other sessions with this sender. If none reads it, begin a new one and write in it, at most once an hour. The same goes for `UnknownKey` from `accept_session`. What the message said is lost. |
 | `Malformed`, `WeakKey`, `Text` | Drop the message. |
 
 ## Limits
 
-- An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains, so `Used` can also mean that a message came too late.
+- An Olm message can have 2000 missing in front of it in its chain. A chain begins with each answer. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains. What comes later than that is `Gone` or `UnknownChain`, even if it was never read.
 - `encrypt` of Olm gives `Exhausted` after 2^32 - 1 messages without answer.
 - Only messages of version 3, with a code of 8 bytes, as Matrix sends them.
 - No saved sessions of other libraries, and no passphrases: ask for the recovery key.
@@ -129,6 +144,7 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 - `encrypt` gives the message that the description prescribes, and `decrypt` a text if and only if the description lets this session read it. After an error, nothing has changed.
 - [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. The same holds [for a room](megolm/lemmas/Conversations.antt). This has premises.
 - `restore` accepts exactly the bytes that `save` can give.
+- A new room session comes with the reader that reads it from its first message on.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
 - Each secret key comes from a request of its own to the kernel.
 - No call panics or reads outside of its memory, unless memory runs out.

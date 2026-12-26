@@ -56,8 +56,8 @@ jobs:
       - name: Tests
         run: tests/run.sh
 
-      - name: Example
-        run: tools/unproved.sh examples/room && .scratch/unproved/room
+      - name: The proved example
+        run: python tests/room.py bazel-bin/examples/room/room
 
       - name: Disk and memory
         if: always()

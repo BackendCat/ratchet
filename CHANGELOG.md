@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+A program that followed the README could lose the history of a room that it wrote itself. Two changes break the build of a program for 0.2.0, on purpose. States
+that 0.1.0 and 0.2.0 saved are read.
+
+- **`GroupSession::new` gives a pair: the session, and your own reader of it.** Write `let (session, reader) = GroupSession::new()?;`, and save the reader by
+  `export_at(0)` before the first message. In 0.2.0 you had to make it yourself from `session_key()` before the first `encrypt`. If you did that, use the new
+  one in its place. If you did not, your device can't read what it wrote in rooms before, and no version can change that. Proved: it reads each
+  message that the session writes, with the premise that Ed25519 accepts its own signatures.
+- **`olm::ReadError::Used` is called `Gone`.** It never meant that a message was read: one that came too late, with 40 newer ones missing too, gives it as well.
+  The README said that nothing is to be done then. Now it says how to find out whether something is lost.
+- New page [docs/storing.md](docs/storing.md): what a program keeps, in which order it is written before what is sent, and what happens if some of it is lost,
+  comes back from a backup, or is used by two programs.
+- `examples/room` keeps each device in a file, goes on from it after a restart, and marks only the keys as published that the server has.
+- Tests play each list of that page with a crash after every line, and the wrong orders too.
+
 ## 0.2.0 - 2026-12-25
 
 What a client needs to verify itself, and what was missing in the promises of 0.1.0. States that 0.1.0 saved are read.

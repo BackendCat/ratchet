@@ -1,13 +1,13 @@
 Refused: has no field `random_key-5`
 --- a/src/sent.rt
 +++ b/src/sent.rt
-@@ -22,7 +22,8 @@
-         ensures io { (session : _) → result ≡ Ok session → specs.AreDrawn (specs.secrets session) io.old io.new }
+@@ -28,7 +28,8 @@
+         ensures io { (it : _) → result ≡ Ok it → specs.AreDrawn (specs.secrets it.0) io.old io.new }
          ensures failed { (error : _) → result ≡ Err error → specs.Refused }
      {
 -        let parts = [random_key()?, random_key()?, random_key()?, random_key()?];
 +        let (first, second, third) = (random_key()?, random_key()?, random_key()?);
 +        let parts = [first, second, third, third];
-         Ok(GroupSession::from_secrets(parts, random_key()?))
-     }
- 
+         let session = GroupSession::from_secrets(parts, random_key()?);
+         let reader = InboundGroupSession { first: session.ratchet, signing_key: session.session_id() };
+         Ok((session, reader))

@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are about version 0.2.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Tests* run the same code,
+The rows are about version 0.3.0, which is not released yet. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -24,10 +24,10 @@ does not keep them, and that good messages of others are taken is tested.
 
 | Promise | Held by | Where |
 |---|---|---|
-| What vodozemac writes is read, in any order, each once | tests | `compare.py: compare_conversations` |
+| What vodozemac writes is read, in any order within [these limits](../README.md#limits), each once | tests | `compare.py: compare_conversations` |
 | A changed or cut message is refused, and nothing of it is given out | proof that a text comes only with the right code; tests with every bit of three messages | `decrypt` (`read`); `vectors.py: damaged` |
 | After an error, the session or account is as before, so a forged message does no harm to the next good one | proof, tests | `decrypt`, `accept_session` (`failed`); `vectors.py` (`unchanged`) |
-| A message that was read is refused when it comes again, with `Used`, as long as its chain is kept | proof, tests | `Once.antt` (`read-once`, `stays-refused`); `compare.py: compare_conversations` |
+| A message that was read is refused when it comes again, with `Gone` as long as its chain is kept. `Gone` does not say that it was read: one that came too late gives it as well | proof that it is refused, tests for the name | `Once.antt` (`read-once`, `stays-refused`); `compare.py: compare_conversations`; `storing.py: gone` |
 | In each chain the newest 40 missing messages can still be read, and the last five chains are kept | proof for a single late message, tests | `Receiving.antt`; `compare.py: compare_limits`, `compare_chains` |
 | `is_begun_by` says yes exactly for a first message with the keys of this session | proof, tests | `is_begun_by`; `compare.py: compare_crossed` |
 | Both sides have the same `session_id`, and it is vodozemac's | tests | `compare.py: compare_conversations` |
@@ -53,6 +53,7 @@ does not keep them, and that good messages of others are taken is tested.
 | `decrypt` changes nothing, so order and repeats don't matter, and it gives the index | proof, tests | `decrypt` (`&self`); `compare.py: compare_readers` |
 | `continues` says yes exactly if both sessions are the same once what is before the higher of their first indices is forgotten | proof, tests with exports changed in one bit | `continues` (`IsSameFrom`); `compare.py: compare_readers` |
 | `export_at(i)` is what `import` takes, here and in vodozemac, and what is before `i` can't be read with it | tests; proof for the state | `Exports`; `compare.py: compare_readers`, `compare_far_indices` |
+| A new session comes with a reader, and that reads each message that the session ever writes | proof, with the premise on Ed25519; tests | `GroupSession::new` (`reader`), `Conversations.antt` (`own-reads`); `storing.py: room_is_whole` |
 | `encrypt` never comes back to index 0: it gives `None` at the end | proof, tests | `IsSent`; `compare.py: compare_last_index` |
 
 **Keep the state**
@@ -60,7 +61,7 @@ does not keep them, and that good messages of others are taken is tested.
 | Promise | Held by | Where |
 |---|---|---|
 | `restore(save())` gives the same account or session, with the kept secrets | proof, tests | `save`, `restore`, `Invariants.antt`; `compare.py: again` |
-| Any other bytes give `None`: cut, longer, of another kind, or a state that the library can't have made | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
+| Any other bytes give `None`: cut, longer, of another kind, or a state with more keys, chains or missing messages than are kept, with a chain twice, the missing ones out of order, or a one-time key whose halves don't belong together. That a state is old, or was put together by somebody, it can't tell | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
 | An Olm session takes at most 7,949 bytes, an account 66,199, a room 165 | proof of the limits, sizes counted by hand | `IsSession`, `IsAccount` |
 | A state of 0.1.0 is read by each later version, and so are the messages that it still waited for | tests with states that the released version saved. Each release adds its own | `states.py`, `states/0.1.0.json` |
 
@@ -95,7 +96,8 @@ does not keep them, and that good messages of others are taken is tested.
 |---|---|---|
 | If both begin at once, there are two sessions, and both can be read on both sides | tests | `compare.py: compare_crossed` |
 | A second first message that overtakes the first is read, and so is the first | tests | `compare.py: compare_crossed` |
-| Messages in any order are read also if both sides are saved and restored in between | tests | `compare.py: again`, `compare_conversations` |
+| If a program follows the lists in [storing.md](storing.md), a crash after any line of them loses nothing and uses no key twice | tests, with a new process from what was stored; **nothing** for a power cut | `storing.py`; `room.py` |
+| Messages in any order, within the limits, are read also if both sides are saved and restored in between | tests | `compare.py: again`, `compare_conversations` |
 | A saved room and an exported one are not taken for each other, though both have 165 bytes | proof, tests | `shared.rt` (`read`); `vectors.py` |
 | An imported session `continues` the one it was exported from. If it replaces yours only when it also starts earlier, no message that yours could read is lost | tests | `compare.py: compare_readers`, `compare_imported` |
 | What the stored seed signs, `verify` accepts with the published key | tests; proof but for the [premise](#what-we-rely-on) on Ed25519 | `vectors.py` |
@@ -110,35 +112,37 @@ does not keep them, and that good messages of others are taken is tested.
   that is there already. If one fails, a message is refused.
 - **AnTT and Rattle's compiler**, and that the definitions in `specs` are Matrix's.
 - **The system's random bytes.** If they repeat, others read along.
-- **Your store.** It has to keep what it confirmed.
+- **Your store.** It has to keep what it confirmed, and [your program has to write in the right order](storing.md).
 
 ## What we do not promise
 
 - **That the device belongs to the person.** Check the signature of its keys with `verify` before `begin_session`, and let people compare. For the sender of a room key,
   compare the keys inside the Olm message as Matrix wants it.
 - **Safety with old bytes.** After `restore` of an older state, a key is used twice: both texts are weakly protected, and the other side reads only one. **Save after
-  `encrypt`, before you send.**
+  `encrypt`, before you send**, and never go on from a backup. Nothing in the bytes says that they are old.
 - **That a message can be read a second time.** Once Olm read it, its key is gone. **Store the text before the session**, or in one step with it: a room key that is lost
   there makes the room unreadable.
 - **That a first message to a fallback key is taken only once.** If you threw its session away, it opens a new one with the old text. Keep the sessions, and forget the
   previous fallback key in time.
+- **That you hear of a lost message.** `Gone` and `UnknownChain` come for one that was read and for one that never was. Keep the ids of what you have read.
 - **That a session heals.** If a `Later` message gives `UnknownChain`, `Code` or `Gap` in every session with its sender, begin a new one and write in it, at most once an
-  hour for each device. That also happens to a peer that went back to an old state. `Used` needs nothing.
+  hour for each device. That also happens to a peer that went back to an old state. The new session does not bring back what was lost.
 - **Which session to write with.** Take the one that read last, as `examples/room` does.
 - **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.
 - **Who made an imported key.** `import` proves nothing, also if the session's id is right: a false one can't show you a false message, but can keep you from reading the
   true ones. Let it replace yours only if `continues` is true **and** its `first_known_index()` is lower. Else keep
   yours, since one that starts later can't read what is before. For the messages that only the imported one reads, a source that you trust is all there is.
+- **That a secret storage is complete.** The check of a recovery key is about the key alone. [Open each secret](storing.md#step-by-step) before you remove an older storage.
 - **That a secret is the one that was stored.** Matrix's code does not cover `iv`, so whoever can write to the account data can turn the secret into another one, though not
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
 - **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
-- **Comparing emoji, backups of room keys, new keys for cross-signing.** Not in 0.2.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Not in 0.3.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.
-- **To tell a newer version's state from a broken one.** Both are `None`. Put a version of your own in front.
+- **To tell a newer version's state from a broken one.** Both are `None`. Put a version of your own in front, and never begin anew because of a `None`.
 - **That nothing stays in memory.** Nothing is wiped, and it can get into the swap or a core file. Your program can switch the latter off: `prctl_set_dumpable(4, 0)`.
   Saved bytes are not encrypted.
 - **That no time depends on a key.** Reading and writing the text of a recovery key does. For the rest, nobody has looked at the machine code.

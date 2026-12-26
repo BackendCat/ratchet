@@ -1,0 +1,12 @@
+Refused: Sent.antt
+--- a/src/sent.rt
++++ b/src/sent.rt
+@@ -30,7 +30,7 @@
+     {
+         let parts = [random_key()?, random_key()?, random_key()?, random_key()?];
+         let session = GroupSession::from_secrets(parts, random_key()?);
+-        let reader = InboundGroupSession { first: session.ratchet, signing_key: session.session_id() };
++        let reader = InboundGroupSession { first: session.ratchet.at(1), signing_key: session.session_id() };
+         Ok((session, reader))
+     }
+ 

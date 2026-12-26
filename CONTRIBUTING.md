@@ -37,6 +37,8 @@ tests/run.sh
 - `tests/states.py` reads what released versions saved. `tests/states.py DRIVER VERSION` writes the file of a new one, once before each release.
   The older files are never changed.
 - `tests/drawn.py` looks for a secret that comes twice, and refuses random bytes to the calls that need them.
+- `tests/storing.py` plays each list of [docs/storing.md](docs/storing.md) with a crash after every line, and then the orders that the page
+  warns of. A new line there needs one here. `tests/room.py` runs the example, and looks at its files.
 - `tests/compare.py` writes to and reads from vodozemac 0.10.0, the newest version that its Python package has: long random conversations,
   crossed starts, fallback keys, and each limit on both of its sides. `tests/run.sh SEED` repeats the course of a run, but not its keys.
 - `tests/speed.py .scratch/unproved/driver` prints how long the calls take. Nothing compares the numbers.

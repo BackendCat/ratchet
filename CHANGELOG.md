@@ -4,6 +4,9 @@
 
 No call, no saved state and no message changes.
 
+- **What to do when an old copy comes back** was incomplete in [the storage guide](docs/storing.md#when-something-goes-wrong). Whoever took over only the readers
+  and the texts lost, without a word, what waited for a key, what came after the backup, and what the server had not confirmed. An old message that somebody sent
+  again looked new. No key was used twice. If your program follows that list, compare it with the new one. The library has not changed.
 - **It needs [passhash](https://github.com/BackendCat/passhash) 0.3.0.** Name `tag = "v0.3.0"` for it in your own `MODULE.bazel`: your program's choice wins over
   ours. With an older one the build stops, since `hashing/sha2_512` is missing there.
 - SHA-512, which signs and checks for Ed25519, comes from there. `@ratchet//hashing/sha2_512` still names it. Before, a program with the SHA-512 of

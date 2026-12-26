@@ -12,6 +12,7 @@ tools/unproved.sh examples/bot
 "${PYTHON:-python3}" tests/states.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/drawn.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/storing.py .scratch/unproved/driver
+"${PYTHON:-python3}" tests/lives.py .scratch/unproved/driver
 "${PYTHON:-python3}" tests/compare.py .scratch/unproved/driver "$@"
 "${PYTHON:-python3}" tests/room.py .scratch/unproved/room
 "${PYTHON:-python3}" tests/bot.py .scratch/unproved/bot

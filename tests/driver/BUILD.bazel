@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# For tests/lives.py and the like. It has no proofs of its own, and panics at input that it does not know.
+rattle_binary(
+    name = "driver",
+    proved = False,
+    deps = [
+        "//curve/ed25519",
+        "//curve/third_party/rattle-x25519/x25519",
+        "//device",
+        "//hashing/sha2_512",
+        "//keys",
+        "//matrix_encoding",
+        "//megolm",
+        "//olm",
+        "//sealing/aes_cbc",
+        "//secret_storage",
+        "@rattle//library/std",
+    ],
+)

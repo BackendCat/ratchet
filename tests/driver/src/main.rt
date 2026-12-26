@@ -2,7 +2,7 @@
 //! compare it with another implementation. For tests only: it panics at input that it does not know. Bytes are written in
 //! hexadecimal, with `-` for none. Accounts and sessions are kept, and named by the number of those of their kind before them.
 
-use device::{Change, Device};
+use device::{Change, Device, Reading, Route};
 use matrix_encoding::{from_base64, to_base64};
 use megolm::{GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Message, Session};
@@ -73,6 +73,20 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
             let after = told(&it);
             let (it, _) = saved(it.write(&[b"goes on"]));
             return Ok(format!("{before};{after};{}", told(&it)));
+        }
+
+        ("old_device", [file]) => {
+            let Ok(it) = Device::restore(&bytes(file)) else { return Err(String::from("Refused")) };
+            let mut texts: Vec<String> = vec![];
+            for (at, unsent) in it.unsent().iter().enumerate() {
+                let Ok(copy) = Device::restore(&bytes(file)) else { return Err(String::from("Refused")) };
+                if unsent.route == Route::Room {
+                    let (_, reading) = saved(copy.read(1000 + at as u64, &unsent.bytes));
+                    let Reading::Fresh(it) = reading else { return Err(String::from("NoText")) };
+                    texts.push(hex(&it.plain));
+                }
+            }
+            return Ok(format!("{} {} {}", it.letters().len(), it.waiting().len(), texts.join(",")));
         }
 
         ("new_sender", []) => {

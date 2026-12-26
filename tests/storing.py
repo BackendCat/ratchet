@@ -506,6 +506,11 @@ def old_copies():
     sender, [(_, letter)] = letter_to(other("identity_key", account), other("one_time_keys", account), b"hello")
     refused("UnknownKey", "a key that was made after the copy", other, "accept", other("restore_account", copy), sender, letter)
 
+    # The file of a device shows what had not gone out.
+    file = other("new_device").split(" ")[0]
+    letters, waiting, texts = other("old_device", bytes.fromhex(file)).split(" ")
+    check((letters, waiting, texts), ("2", "1", f"{b'one'.hex()},{b'two'.hex()}"), "what an old file of a device has")
+
     # The reader in the copy reads what was written since.
     sender, reader = other("new_room").split(" ")
     copy = other("export", reader, 0)

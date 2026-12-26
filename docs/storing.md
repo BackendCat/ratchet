@@ -87,8 +87,8 @@ Putting the outbox in a separate transaction can lose a message or use a key twi
 | **Your own reader of that session** | `export_at(first_known_index())` | You can't read what you wrote yourself. | It is good. A reader does not change by reading. |
 | The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | They are good, but newer ones are missing. |
 | The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
-| Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. |
-| What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. | It goes out again. The server knows it by its id, if it still remembers. |
+| Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. Reading the room again from there fills it. |
+| What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. | From the same device it goes out again, and the server knows it by its id, if it still remembers. From a new one it would be there twice. |
 
 None of these bytes are encrypted, and whoever has them reads along. Let only the owner open the file.
 
@@ -160,8 +160,22 @@ If a request fails, you don't know what the storage has. That is not the same as
 **An old copy comes back**, from a backup or a snapshot. Its account and its sessions are of no use any more, as the table says, and no byte in them tells that they are old. So a program can't find out by itself, and whoever restores a backup has to say so:
 
 1. Log in as a new device, with a new `Account`.
-2. Take only the readers and the texts out of the backup. `import` each reader. If there is one for its session already, put it in the place of that one only if `continues` is true and its `first_known_index()` is lower.
-3. Log the old device out, so that nobody writes to it any more.
+2. Take out of the backup the readers, the texts, which index of a room was which event, the messages that wait for a key, and how far you had read each
+   room. Save all of it as the first file of the new device. `import` each reader. If there is one for its session already, put it in the place of that one
+   only if `continues` is true and its `first_known_index()` is lower. Leave the account, the sessions with devices and your sessions for writing.
+3. Log the old device out, so that nobody writes to it any more, and nothing that it sent is still under way. A letter that it has not read, or that it read
+   after the backup, is lost: say so.
+4. Read on in each room from the place that you took over, not from now. What came after the backup comes once more, and what you have no key for waits.
+5. Look at what the server had not confirmed to the old device. Never send these bytes: the server knows their names only from that one, and would take a
+   message that it has a second time. If the same bytes are not in the room, `decrypt` them with your own reader and show the person the text, to be written
+   again. What stood in a letter can't be read by its writer, so keep the text of one that the person wrote beside it, or say to whom it was.
+
+Without the waiting messages and the place, whatever came while a key was missing or after the backup is never shown, and nothing says so. Without the
+indexes, an old message that somebody sends again looks new.
+
+With a [Device](../device/src/lib.rt), `restore` the backup, and never send from it or save it. `letters()`, `waiting()` and `unhandled()` show what it has.
+Of `unsent()`, give what goes to a room to `read` under an id that is not in use, and its text is there. A new `Device` can't take the old readers, so
+keep the old file as long as you want to read old messages, each time from a fresh `restore`.
 
 **Two programs use one state.** Each does to the other what an old copy does, from the first message on. Take a lock before you read the file, and keep it until the program ends, as [the example store](../examples/local/src/lib.rt) does. A lock does not help against a copy on another computer: that is a second device, and needs its own login.
 

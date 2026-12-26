@@ -40,6 +40,8 @@ tests/run.sh
 - `tests/drawn.py` looks for a secret that comes twice, and refuses random bytes to the calls that need them.
 - `tests/storing.py` plays each list of [docs/storing.md](docs/storing.md) with a crash after every line, and then the orders that the page
   warns of. A new line there needs one here. `tests/room.py` runs the example, and looks at its files.
+- `tests/lives.py DRIVER [SEED [LIVES]]` lets three people follow that page for whole lives by chance, with crashes, lost answers, late letters and old backups.
+  A life that fails is cut down to the steps that it needs. `tests/refused/lives.py` plants bugs that it has to find.
 - `tests/bot.py` checks that a late room key and two restarts lead to one reply.
 - `tests/compare.py` writes to and reads from vodozemac 0.10.0, the newest version that its Python package has: long random conversations,
   crossed starts, fallback keys, and each limit on both of its sides. `tests/run.sh SEED` repeats the course of a run, but not its keys.

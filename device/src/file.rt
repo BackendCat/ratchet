@@ -106,5 +106,8 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
             }
         }
     }
+    if peer.is_none() != sessions.is_empty() {
+        return None;
+    }
     Some(Device { account: account?, peer, sessions, sender, rooms, letters, waiting, next: next?, unsent })
 }

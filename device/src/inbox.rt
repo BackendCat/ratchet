@@ -45,7 +45,7 @@ impl Device {
 
     /// The event id must be stable and unique across the device.
     pub fn read(mut self, id: u64, bytes: &[u8]) -> Change<Reading>
-        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
     {
         if let Some((_, old)) = self.waiting.iter().find(|(event, _)| *event == id) {
             let same = old.as_slice() == bytes;
@@ -93,14 +93,14 @@ impl Device {
 
     /// Confirm only after an idempotent effect under this id. It also gives up a waiting message.
     pub fn handled(self, id: u64) -> Change<()>
-        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
     {
         self.done(id).stage(())
     }
 
     /// The index stays, to know a repeat. The text goes.
     pub(crate) fn done(mut self, id: u64) -> Device
-        ensures { specs.SameWriter self result }
+        ensures { specs.SameWriter self result × (result.peer ≡ self.peer) }
     {
         self.waiting.retain(|(event, _)| *event != id);
         for room in &mut self.rooms {

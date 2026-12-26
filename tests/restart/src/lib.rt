@@ -232,3 +232,17 @@ fn other_files() {
     assert!(matches!(Device::restore(b"ratchet-device 1\n"), Err(Error::Damaged)));
     assert!(matches!(Device::restore(b""), Err(Error::Damaged)));
 }
+
+#[test]
+#[unconfined]
+fn sessions_need_a_peer() {
+    let (a, _, _, _) = pair();
+    let mut missing = String::new();
+    for line in str::from_utf8(&a).unwrap().lines() {
+        if !line.starts_with("peer ") {
+            missing.push_str(line);
+            missing.push_str("\n");
+        }
+    }
+    assert!(matches!(Device::restore(missing.as_bytes()), Err(Error::Damaged)));
+}

@@ -6,6 +6,7 @@ rattle_library(
     name = "device",
     deps = [
         "//curve/ed25519",
+        "//keys",
         "//matrix_encoding",
         "//megolm",
         "//olm",

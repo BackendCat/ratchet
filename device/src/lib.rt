@@ -87,7 +87,7 @@ impl Device {
     #[unconfined]
     #[never_panics]
     pub fn offer(mut self) -> Change<Published>
-        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
     {
         if self.account.one_time_keys().is_empty() {
             self.account.generate_one_time_key().ok().ok_or(Error::NoResult)?;
@@ -100,7 +100,7 @@ impl Device {
     }
 
     pub fn was_published(mut self, keys: &Published) -> Change<()>
-        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next }
+        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
     {
         self.account.mark_keys_as_published(&[keys.one_time]);
         self.stage(())
@@ -109,12 +109,20 @@ impl Device {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn first_letter(mut self, to: &Published, plain: &[u8]) -> Change<(u64, Message)> {
-        if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
-            return Err(Error::NoResult);
+    pub fn first_letter(mut self, to: &Published, plain: &[u8]) -> Change<(u64, Message)>
+        ensures refused {
+            self.peer ≢ None → self.peer ≢ Some to.now.identity → result ≡ Err types.OtherPeer
         }
+        ensures peer {
+            (p : _) → result ≡ Ok p → ((self.peer ≡ None) ⊎ (self.peer ≡ Some to.now.identity))
+                × (p.write.next.peer ≡ Some to.now.identity)
+        }
+    {
         if self.is_of_another(&to.identity) {
             return Err(Error::OtherPeer);
+        }
+        if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
+            return Err(Error::NoResult);
         }
         self.peer = Some(to.identity);
         self.sessions.push(self.account.begin_session(&to.identity, &to.one_time).ok().ok_or(Error::NoResult)?);
@@ -203,6 +211,7 @@ impl Device {
     pub fn was_sent(mut self, id: u64) -> Change<()>
         ensures {
             (p : _) → result ≡ Ok p → (p.write.next.sender ≡ self.sender) × (p.write.next.next ≡ self.next)
+                × (p.write.next.peer ≡ self.peer)
         }
     {
         self.unsent.retain(|it| it.id != id);
@@ -217,13 +226,26 @@ impl Device {
         &self.letters
     }
 
-    fn is_of_another(&self, identity: &[u8; 32]) -> bool {
-        self.peer.is_some_and(|peer| peer != *identity)
+    fn is_of_another(&self, identity: &[u8; 32]) -> bool
+        ensures { result ≡ false ↔ ((self.now.peer ≡ None) ⊎ (self.now.peer ≡ Some identity.now)) }
+    {
+        match self.peer {
+            Some(peer) => !keys::are_equal(&peer, identity),
+            None => false,
+        }
     }
 
-    /// None means the letter was refused, as all are that don't come from the peer. An accepted first letter spends
+    /// None means the letter was refused. An accepted first letter spends
     /// the one-time key and keeps the session and its text in the same file.
     pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>>
+        ensures peer {
+            (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
+                → ((self.peer ≡ None) ⊎ (self.peer ≡ Some from.now)) × (p.write.next.peer ≡ Some from.now)
+        }
+        ensures refused {
+            (p : _) → result ≡ Ok p → self.peer ≢ None → self.peer ≢ Some from.now
+                → (p.write.output ≡ None) × (p.write.next ≡ self)
+        }
         ensures kept {
             (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
                 → p.write.next.letters ≡ self.letters ++ [ text ]

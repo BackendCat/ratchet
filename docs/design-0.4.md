@@ -2,7 +2,7 @@
 
 Take the whole device by value. One operation, or a batch, produces a
 Pending with private state and output. Only the store gets its file.
-Keep Pending until the write finishes. Call saved with the actual result
+Move Pending into Saving. After the write, call saved with the result
 of that write. Success gives back the device and output. Error gives
 only the error. To stop, call abort. No Drop, no clone, no separate
 success call on a live device. A clean device can just go out of scope.
@@ -42,8 +42,10 @@ For a database include cursor, replay table, inbox and outbox in that
 transaction. The store is trusted. It can read every byte or lie about
 success. No operation on the public device should require either trick.
 
-An asynchronous driver can retain Pending while a worker writes a copy
-of its file. Associate completion with that exact write. On cancellation
+Rattle forbids a value without Drop across await. Call saving before
+the first await. It gives a cancellable Saving with private state and
+output. Dropping this value abandons both. Borrow file only for the
+store. Associate completion with that exact write. On cancellation
 or timeout drain or fence the worker before unlocking or reopening.
 Abort releases no output and cannot undo a write already submitted.
 After error, even after rename, resolve the latest complete generation
@@ -61,7 +63,10 @@ next position. Failure before commit spends none. Failure after commit
 spends the whole range even if nobody saw the reply. Reading may retire
 an Olm chain. A new one needs a fresh identity.
 
-Prove uniqueness of released positions over all such histories.
+In specs/History.antt, Run records all such histories. The log in
+each copy is a proof device. Even deleting a confirmed item cannot
+erase its release. one-text allows repeats at a position only for
+the same text. spent puts every release below the saved counter.
 Turning this into uniqueness of key bytes assumes distinct chains and
 no collisions in derivation, just as in 0.3.0. A backup at position b
 after reaching n makes the interval [b,n) available again in that chain.

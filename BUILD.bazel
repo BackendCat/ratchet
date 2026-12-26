@@ -9,6 +9,7 @@ rattle_library(
         "//matrix_encoding",
         "//megolm",
         "//olm",
+        "//pending",
         "//randomness",
         "//secret_storage",
         "@rattle//library/std",

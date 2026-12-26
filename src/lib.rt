@@ -9,5 +9,6 @@ pub use ed25519::verify;
 pub use matrix_encoding::{from_base64, to_base64};
 pub use megolm;
 pub use olm;
+pub use pending::{Pending, Saving};
 pub use randomness::NoRandomness;
 pub use secret_storage;

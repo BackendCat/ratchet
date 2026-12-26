@@ -1,0 +1,61 @@
+//! Move the owner and its output together through one durable write.
+#![targets("x86_64-linux")]
+#![total]
+
+/// A change must go to the store or be abandoned explicitly.
+pub struct Pending<S, T> {
+    write: Saving<S, T>,
+}
+
+/// A write can be cancelled at an await. Dropping it abandons both values.
+#[derive(Drop)]
+pub struct Saving<S, T> {
+    file: Vec<u8>,
+    next: S,
+    output: T,
+}
+
+impl<S, T> Pending<S, T> {
+    /// For a device with its own format. The file must contain all changed
+    /// sessions and enough of the output to retry after a crash.
+    pub fn new(file: Vec<u8>, next: S, output: T) -> Self
+        ensures { (result.write.file ≡ file) × (result.write.next ≡ next) × (result.write.output ≡ output) }
+    {
+        Pending { write: Saving { file, next, output } }
+    }
+
+    pub fn saving(self) -> Saving<S, T>
+        ensures { result ≡ self.write }
+    {
+        let Pending { write } = self;
+        write
+    }
+}
+
+impl<S: Drop, T: Drop> Pending<S, T> {
+    /// Neither the state nor its messages escape. Reopen to continue.
+    pub fn abort(self) {
+        let Pending { write } = self;
+        drop(write);
+    }
+}
+
+impl<S: Drop, T: Drop> Saving<S, T> {
+    /// For the trusted store only. Secret, including the queued messages.
+    pub fn file(&self) -> &[u8]
+        ensures { result.now ≡ self.now.file }
+    {
+        self.file.as_slice()
+    }
+
+    /// Pass the outcome of replacing this exact file, including its sync.
+    /// Treat an uncertain outcome as an error and resolve it on disk.
+    pub fn saved<E>(self, written: Result<(), E>) -> Result<(S, T), E>
+        ensures { result ≡ elim written [ Ok _ ↦ Ok (self.next, self.output) | Err error ↦ Err error ] }
+    {
+        match written {
+            Ok(()) => Ok((self.next, self.output)),
+            Err(error) => Err(error),
+        }
+    }
+}

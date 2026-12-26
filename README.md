@@ -164,7 +164,7 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 
 ## Limits
 
-- Olm accepts a gap of up to 2000 messages in one chain. A new chain begins when the direction changes. Each chain keeps the newest 40 secrets of missing messages, and a session its last five chains. What comes later than that is `Gone` or `UnknownChain`, even if it was never read.
+- Olm allows gaps of 2000. It keeps five chains with 40 recent missing secrets each. Late letters can give `Gone` on retained chains and `UnknownChain`, `Code` or `Gap` on dropped ones.
 - `encrypt` of Olm gives `Exhausted` after 2^32 - 1 messages without answer.
 - Only version 3 messages with an 8-byte authentication code are supported.
 - No saved sessions of other libraries, and no passphrases: ask for the recovery key.

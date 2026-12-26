@@ -69,7 +69,8 @@ def made():
     reader = driver.call("new_reader", driver.call("session_key", sender))
     room = {"sender": driver.call("save_sender", sender), "reader": driver.call("export", reader, 300)}
     room["message"] = driver.call("write", sender, b"in the room")
-    return {"account": account, "sessions": sessions, "room": room}
+    device = dict(zip(("saved", "from", "letter"), driver.call("new_device").split(" ")))
+    return {"account": account, "sessions": sessions, "room": room, "device": device}
 
 
 def check(it):
@@ -93,6 +94,11 @@ def check(it):
     sender, reader = driver.call("restore_sender", room["sender"]), driver.call("import", room["reader"])
     assert driver.call("write", sender, b"in the room") == room["message"], "a room's message"
     assert driver.call("read", reader, room["message"]) == f"300 {b'in the room'.hex()}", "a room's message, read"
+
+    # Since 0.4.0: letters, waiting messages, the queue and what is to do. The letter brings the key for message 102.
+    if device := it.get("device"):
+        told = driver.call("read_device", device["saved"], device["from"], device["letter"])
+        assert told == "2/1/0,1,2,3/101 new;3/0/0,1,2,3/102 waits;3/0/0,1,2,3,4/102 waits", told
 
 
 if len(sys.argv) > 2:

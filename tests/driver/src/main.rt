@@ -2,6 +2,7 @@
 //! compare it with another implementation. For tests only: it panics at input that it does not know. Bytes are written in
 //! hexadecimal, with `-` for none. Accounts and sessions are kept, and named by the number of those of their kind before them.
 
+use device::{Change, Device};
 use matrix_encoding::{from_base64, to_base64};
 use megolm::{GroupSession, InboundGroupSession};
 use olm::{Account, Kind, Message, Session};
@@ -54,6 +55,24 @@ fn answer(kept: &mut Kept, words: &[&str]) -> Result<String, String> {
         ("sign", [seed, message]) => ed25519::sign(&fixed::<32>(seed), &bytes(message)).to_vec(),
         ("verify", [public, message, signature]) => {
             return Ok(format!("{}", ed25519::verify(&fixed::<32>(public), &bytes(message), &fixed::<64>(signature))));
+        }
+
+        ("new_device", []) => return Ok(new_device()),
+        ("read_device", [file, from, letter]) => {
+            let Ok(it) = Device::restore(&bytes(file)) else { return Err(String::from("Refused")) };
+            let told = |it: &Device| {
+                let queue: Vec<String> = it.unsent().iter().map(|it| format!("{}", it.id)).collect();
+                let next = it.unhandled().map(|it| format!("{} {}", it.id, String::from_utf8_lossy(&it.text.plain)));
+                format!("{}/{}/{}/{}", it.letters().len(), it.waiting().len(), queue.join(","), next.unwrap_or_default())
+            };
+            let before = told(&it);
+            let message = Message { kind: Kind::Later, bytes: bytes(letter) };
+            let (it, _) = saved(it.receive(&fixed::<32>(from), &message));
+            let first = it.unhandled().unwrap().id;
+            let (it, _) = saved(it.handled(first));
+            let after = told(&it);
+            let (it, _) = saved(it.write(&[b"goes on"]));
+            return Ok(format!("{before};{after};{}", told(&it)));
         }
 
         ("new_sender", []) => {
@@ -317,4 +336,32 @@ fn hex(bytes: &[u8]) -> String {
         return String::from("-");
     }
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn saved<T: Drop>(change: Change<T>) -> (Device, T) {
+    change.unwrap().saving().saved(Ok::<(), ()>(())).unwrap()
+}
+
+/// The file of a device with something of each kind in it, who writes to it, and a letter with the key that it waits for.
+#[unconfined]
+fn new_device() -> String {
+    let (alice, from) = saved(saved(Device::new()).0.offer());
+    let (bob, to) = saved(saved(Device::new()).0.offer());
+    let (alice, (_, hello)) = saved(alice.first_letter(&to, b"hello"));
+    let (bob, (_, hi)) = saved(bob.first_letter(&from, b"hi"));
+    let (alice, _) = saved(alice.receive(&to.identity, &hi));
+    let (bob, _) = saved(bob.receive(&from.identity, &hello));
+    let (alice, (_, key)) = saved(alice.begin_room());
+    let (alice, known) = saved(alice.write(&[b"done", b"new"]));
+    let (alice, (_, late)) = saved(alice.begin_room());
+    let (_, unknown) = saved(alice.write(&[b"waits"]));
+    let (bob, _) = saved(bob.receive(&from.identity, &key));
+    let (bob, _) = saved(bob.read(100, &known[0].1));
+    let (bob, _) = saved(bob.read(101, &known[1].1));
+    let (bob, _) = saved(bob.read(102, &unknown[0].1));
+    let (bob, _) = saved(bob.handled(100));
+    let (bob, _) = saved(bob.begin_room());
+    let write = bob.write(&[b"one", b"two"]).unwrap().saving();
+    let file = hex(write.file());
+    format!("{file} {} {}", hex(&from.identity), hex(&late.bytes))
 }

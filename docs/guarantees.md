@@ -38,7 +38,7 @@ does not keep them, and that good messages of others are taken is tested.
 |---|---|---|
 | A one-time key opens one session and is then gone. After an error it is still there | proof, tests | `accept_session` (`IsAccepted`, `failed`); `compare.py: Ours.accept` |
 | A first message that names another identity key than the one you gave is refused | proof, tests | `accept_session`; `compare.py: Ours.accept` |
-| Keys come from `one_time_keys` until you say that they are published, and work before and after | proof, tests | `unpublished`, `marked`; `compare.py: compare_turnover` |
+| Unused one-time keys stay listed until marked published. They can be used before or after publication | proof, tests | `unpublished`, `marked`; `compare.py: compare_turnover` |
 | The newest 1000 one-time keys, the current fallback key and the one before work | proof, tests | `with_key`, `with_fallback`; `compare.py: compare_turnover`, `compare_fallback` |
 | Given each other's public keys, both sides of X25519 get exactly the same bytes, at the start and at every change of sending key | proof | [Agreement.antt](../curve/laws/lemmas/Agreement.antt) (`x25519_agreement`), `Conversations.antt` (`agrees`) |
 | An all-zero X25519 result is refused | proof | `agreed` at setup and when starting a chain |

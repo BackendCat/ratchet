@@ -101,7 +101,7 @@ Start with `ratchet::device::Device`. It is for one peer:
 | `ratchet::device::Device` | |
 |---|---|
 | `new()`, `restore(file)` | A new device, or the one in the file. Begin anew only if there is no file. |
-| `offer()`, `was_published(keys)` | Your keys for the peer. It is the same offer until you say that it is published. |
+| `offer()`, `was_published(keys)` | An unused, unpublished key repeats. A first letter can consume it before upload confirmation. |
 | `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` queues the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
 | `receive(identity, letter)`, `letters()` | `None` for a refused letter. Accepted letters stay as `Received::Text` or `Received::ConflictingKey`. [Report a conflict](docs/storing.md#one-peer) after saving. |
 | `write(texts)`, `read(id, message)` | Messages of the room. A message without its key waits. |

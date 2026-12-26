@@ -8,7 +8,7 @@ use Rattle.keys.specs as keys
 from Rattle.megolm.specs.Ratchet use flat, message_keys
 from Rattle.megolm.types use message-Parts as Parts, ratchet-Ratchet as Ratchet
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- Version 3, the index and the encrypted text.
 abbrev pub body : (index : ℕ) (text : List ℕ) → List ℕ
@@ -30,3 +30,8 @@ AreParts message it =
     (message ≡ it.signed.now ++ it.signature.now)
     × (it.signed.now ≡ it.body.now ++ it.code.now)
     × (it.body.now ≡ body it.index it.text.now)
+
+-- Megolm v3. The index needs a second varint byte starting at 128.
+index-boundary : body 128 [ 97 ] ≡ [ 3, 8, 128, 1, 18, 1, 97 ]
+unfolding Rattle.matrix_encoding.specs.Fields.groups
+index-boundary = refl

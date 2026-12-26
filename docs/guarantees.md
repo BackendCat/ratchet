@@ -50,7 +50,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | Promise | Held by | Where |
 |---|---|---|
 | vodozemac reads our rooms, and we read its rooms | tests; two published messages of libolm | `compare.py: compare_rooms`; `vectors.py` (`ROOMS`) |
-| Whoever got `session_key()` reads each message from that one on, and earlier ones are `TooEarly` | proof, with a premise; tests | `Conversations.antt` (`member-reads`); `compare.py: compare_readers` |
+| Whoever got `session_key()` reads each message from that one on, and an earlier message in the signed wire format with a valid signature gives `TooEarly` | proof, with a premise; tests | `Conversations.antt` (`member-reads`), `decrypt` (`early`); `compare.py: compare_readers` |
 | A message counts only with the signature of the session's own key | proof, tests | `decrypt` (`Reads`); `vectors.py: damaged` |
 | `InboundGroupSession::new` takes only a key that is signed by the session that it is for | proof, tests | `new` (`IsSessionKey`); `vectors.py: damaged` |
 | `decrypt` changes nothing, so order and repeats don't matter, and it gives the index | proof, tests | `decrypt` (`&self`); `compare.py: compare_readers` |
@@ -77,7 +77,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | A key that is not the storage's is `OtherKey`, and a check that is none is `Check` | proof, tests | `from_bytes` (`IsRefused`); `vectors.py` |
 | What another program sealed is opened, and what `seal` writes others open | tests with secrets of mautrix, and with the same steps out of OpenSSL's parts; **nothing** for Element itself | `vectors.py` (`SEALED`), `compare.py: compare_storage` |
 | `open` gives back what `seal` got, with the same key and name | proof | `seal` (`opens`), `open` (`complete`) |
-| A secret that was damaged, or belongs to another name or key, is `Code`, and nothing of it is given out. Only the vector, `iv`, can be changed [without an error](#what-we-do-not-promise) | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
+| Malformed fields give `Malformed`. Well-formed fields that fail the code check give `Code`. Neither error returns a secret. Only the vector, `iv`, can be changed [without an error](#what-we-do-not-promise) | proof, tests with every bit of one secret | `open` (`read`, `CannotOpen`); `vectors.py: damaged` |
 | Each `seal` and `check` has a vector of its own from the system, with bit 63 cleared as Matrix wants it | proof, tests | `seal`, `check` (`io`); `drawn.py`, `compare.py: compare_storage` |
 | `SigningKey` signs like the key of the seed that was stored, and shows its public key | proof, tests | `from_secret` (`IsStoredKey`), `sign`, `public_key`; `vectors.py` |
 
@@ -98,7 +98,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | Promise | Held by | Where |
 |---|---|---|
 | A pending change must be passed on, submitted or aborted. Cancelling a submitted write loses both private values. | types and tests | `pending/src/lib.rt`, `tests/save`, `tests/refused/code/tests` |
-| A reported error gives only that error. Success returns the staged owner and output. The store receives the staged bytes. | proof | `Pending::new`, `saving`, `Saving::file`, `saved` |
+| A reported error gives only that error. Success returns the staged owner and output. `Saving::file` exposes the staged bytes. The caller must write them and report the outcome. | proof | `Pending::new`, `saving`, `Saving::file`, `saved` |
 | A successful room batch puts one ciphertext and id per text in order in the pending device. A letter uses its last session. Room creation includes the first reader and the letter. | proof | `Device::write`, `letter`, `begin_room`, [Batch, WroteLetter and Started](../device/specs/Lib.antt) |
 | A refused letter leaves the peer and inbox alone. An accepted one appends its result, including any key conflict. A reported conflict keeps the rooms and waiting messages. | proof in memory | `Device::receive` |
 | For a known room the candidate reader must continue the one on file and start earlier to replace it. | proof for `Room::merge`, tests for finding the room and reporting the conflict over restart | `Compatible`, `tests/restart` (`false_key`) |

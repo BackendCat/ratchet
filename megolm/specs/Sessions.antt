@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ed25519.specs use Accepts, public_key, sign
 from Rattle.keys.specs use AreBytes
-from Rattle.megolm.specs.Format use shared, signed
+from Rattle.megolm.specs.Format use body, shared, signed
 from Rattle.megolm.specs.Ratchet use step, steps
 from Rattle.megolm.types use
     received-Decrypted as Decrypted, received-InboundGroupSession as InboundGroupSession, ratchet-Ratchet as Ratchet,
@@ -112,3 +112,11 @@ Reads session bytes it =
     × (signature : List ℕ) × (length signature ≡ 64)
     × (bytes ≡ all ++ signature)
     × Accepts session.signing_key all signature
+
+-- The signature verifies for a message at an index before the reader's first.
+abbrev pub Earlier : (reader : InboundGroupSession) (message : List ℕ) → Type 0
+Earlier reader message =
+    (index : ℕ) × (text code signature : List ℕ) × (index < reader.first.index) × (index < 2 ^ 32)
+    × (length code ≡ 8) × (length signature ≡ 64)
+    × (message ≡ body index text ++ code ++ signature)
+    × Accepts reader.signing_key (body index text ++ code) signature

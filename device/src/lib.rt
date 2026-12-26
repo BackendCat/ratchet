@@ -73,7 +73,9 @@ impl Device {
         device.stage(())
     }
 
-    fn stage<T: Drop>(self, output: T) -> Change<T> {
+    fn stage<T: Drop>(self, output: T) -> Change<T>
+        ensures { (p : _) → result ≡ Ok p → (p.write.next ≡ self) × (p.write.output ≡ output) }
+    {
         let file = self.file().ok_or(Error::Damaged)?;
         Ok(Pending::new(file, self, output))
     }
@@ -143,15 +145,23 @@ impl Device {
     pub fn write(mut self, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>> {
         let mut batch = vec![];
         for text in texts {
-            let sender = self.sender.as_mut().ok_or(Error::NoResult)?;
-            let bytes = sender.encrypt(text).ok_or(Error::NoResult)?;
-            let id = self.queue(Route::Room, &bytes)?;
-            batch.push((id, bytes));
+            batch.push(self.room_message(text)?);
         }
         self.stage(batch)
     }
 
-    fn queue(&mut self, route: Route, bytes: &[u8]) -> Result<u64, Error> {
+    fn room_message(&mut self, text: &[u8]) -> Result<(u64, Vec<u8>), Error>
+        ensures { (id bytes : _) → result ≡ Ok (id, bytes) → specs.Wrote self.old self.new text.now id bytes }
+    {
+        let sender = self.sender.as_mut().ok_or(Error::NoResult)?;
+        let bytes = sender.encrypt(text).ok_or(Error::NoResult)?;
+        let id = self.queue(Route::Room, &bytes)?;
+        Ok((id, bytes))
+    }
+
+    fn queue(&mut self, route: Route, bytes: &[u8]) -> Result<u64, Error>
+        ensures { (id : _) → result ≡ Ok id → specs.Queued self.old self.new route bytes.now id }
+    {
         let id = self.next;
         self.next = id.checked_add(1).ok_or(Error::NoResult)?;
         self.unsent.push(Outgoing { id, route, bytes: bytes.to_vec() });

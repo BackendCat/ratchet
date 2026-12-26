@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.device.types use Device, Route, Room
+from Rattle.megolm.types use sent-GroupSession as GroupSession
+from Rattle.megolm.specs.Sessions use IsSent
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub Queued : Device → Device → Route → List ℕ → ℕ → Type 0
+Queued old new route bytes id = (id ≡ old.next) × (new ≡ record old {
+    next = old.next + 1; unsent = old.unsent ++ [ record { id = id; route = route; bytes = bytes } ] })
+
+abbrev pub Wrote : Device → Device → List ℕ → ℕ → List ℕ → Type 0
+Wrote old new plain id bytes = (before after : GroupSession) × (old.sender ≡ Some before)
+    × IsSent before plain (Some bytes) after
+    × Queued (record old { sender = Some after }) new Room bytes id

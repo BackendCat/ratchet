@@ -269,7 +269,7 @@ fn answer_needs_work() {
     let (alice, _) = save(alice.read(20, b"waiting"), &mut a);
     save(alice.answer(19, &[b"reply"]), &mut a);
     let file = str::from_utf8(&a).unwrap();
-    assert!(file.lines().any(|line| line == "done-19-0 "));
+    assert!(file.lines().any(|line| line.starts_with("done-19-0-") && line.ends_with(" ")));
     for id in [19, 20, 21] {
         if let Ok(change) = Device::restore(&a).unwrap().answer(id, &[b"again"]) {
             change.abort();
@@ -280,4 +280,22 @@ fn answer_needs_work() {
     save(alice.give_up(20), &mut a);
     let alice = Device::restore(&a).unwrap();
     assert!(alice.waiting().len() == 1 && alice.waiting().first().unwrap().0 == 22);
+}
+
+/// A writer that went back to an old file sends a different message at the same position.
+#[test]
+#[unconfined]
+fn changed_after_handling() {
+    let (a, mut b, _, _) = pair();
+    let (_, first) = save(Device::restore(&a).unwrap().write(&[b"one"]), &mut vec![]);
+    let (_, other) = save(Device::restore(&a).unwrap().write(&[b"two"]), &mut vec![]);
+    let one = &first.first().unwrap().1;
+    let two = &other.first().unwrap().1;
+    let (bob, fresh) = save(Device::restore(&b).unwrap().read(7, one), &mut b);
+    assert!(matches!(fresh, Reading::Fresh(_)));
+    save(bob.handled(7), &mut b);
+    let (bob, repeat) = save(Device::restore(&b).unwrap().read(7, one), &mut b);
+    assert!(matches!(repeat, Reading::Repeat(0)));
+    let (bob, changed) = save(bob.read(7, two), &mut b);
+    assert!(matches!(changed, Reading::Conflict) && bob.unhandled().is_none());
 }

@@ -1,6 +1,7 @@
 //! Remembering a message and acting on it are separate commits.
 use crate::{Change, Device, Error};
 use megolm::{Decrypted, InboundGroupSession};
+use sha256::sha256;
 
 #[derive(Drop)]
 pub(crate) struct Room {
@@ -12,6 +13,8 @@ pub(crate) struct Room {
 pub struct Event {
     pub id: u64,
     pub text: Decrypted,
+    // A writer can go back to an old file. Recognize a changed message even after its text is gone.
+    pub(crate) digest: [u8; 32],
     pub(crate) handled: bool,
 }
 
@@ -85,7 +88,7 @@ impl Device {
         for room in rooms {
             let Ok(text) = room.reader.decrypt(bytes) else { continue };
             if let Some(old) = room.heard.iter().find(|it| it.text.index == text.index) {
-                if old.id == id && (old.handled || old.text.plain == text.plain) {
+                if old.id == id && old.digest == sha256(bytes) && (old.handled || old.text.plain == text.plain) {
                     return Reading::Repeat(text.index);
                 }
                 return Reading::Conflict;
@@ -94,7 +97,7 @@ impl Device {
                 return Reading::Conflict;
             }
             let copy = Decrypted { plain: text.plain.clone(), index: text.index };
-            room.heard.push(Event { id, text: copy, handled: false });
+            room.heard.push(Event { id, text: copy, digest: sha256(bytes), handled: false });
             return Reading::Fresh(text);
         }
         if known { Reading::Conflict } else { Reading::Waiting }

@@ -106,8 +106,12 @@ if len(sys.argv) > 2:
         json.dump(made(), file, indent=1)
         file.write("\n")
 files = sorted(folder.glob("*.json"))
-if not files:
-    sys.exit("there are no saved states")
+for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0"):
+    if folder / f"{version}.json" not in files:
+        sys.exit(f"missing states of {version}")
 for file in files:
-    check(json.loads(file.read_text()))
+    state = json.loads(file.read_text())
+    if file.stem == "0.4.0" and not state.get("device"):
+        sys.exit("missing device of 0.4.0")
+    check(state)
     print(f"the states of {file.stem} are read")

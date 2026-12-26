@@ -27,7 +27,8 @@ impl Device {
                 let index = it.text.index;
                 let plain = to_base64(&it.text.plain);
                 let state = if it.handled { "done" } else { "new" };
-                text.push_str(&format!("{state}-{}-{index} {plain}\n", it.id));
+                let digest = to_base64(&it.digest);
+                text.push_str(&format!("{state}-{}-{index}-{digest} {plain}\n", it.id));
             }
         }
         for letter in &self.letters {
@@ -90,9 +91,15 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
             _ => {
                 let (tag, rest) = name.split_once('-')?;
                 if tag == "new" || tag == "done" {
-                    let (id, index) = rest.split_once('-')?;
+                    let (id, rest) = rest.split_once('-')?;
+                    let (index, digest) = rest.split_once('-')?;
+                    let digest = *from_base64(digest)?.as_array::<32>()?;
+                    let handled = tag == "done";
+                    if handled && !bytes.is_empty() {
+                        return None;
+                    }
                     let text = Decrypted { plain: bytes, index: index.parse().ok()? };
-                    rooms.last_mut()?.heard.push(Event { id: id.parse().ok()?, text, handled: tag == "done" });
+                    rooms.last_mut()?.heard.push(Event { id: id.parse().ok()?, text, digest, handled });
                 } else if tag == "waiting" {
                     waiting.push((rest.parse().ok()?, bytes));
                 } else {

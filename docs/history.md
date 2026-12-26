@@ -31,8 +31,11 @@ What is proved for each `Run`:
 
 ## How it is tied to the code
 
-- `Device::write` and `answer` give a `Batch`, and `from-batch` turns it into `write` steps from the position of the device's room writer. `from-olm` does it for one `encrypt` of Olm.
-- `offer`, `was_published`, `receive`, `read` and `handled` leave the room writer, the queue and the next id alone (`SameWriter`). `was_sent` leaves the writer and the next id alone.
+- `from-batch` turns the result of `Device::write` into private `write` steps. `from-answer` does the same for `answer`.
+  The mark leaves the writer alone and `batch-keeps` preserves the marked rooms and the peer. `from-olm` covers one Olm `encrypt`.
+- `offer`, `was_published`, `receive`, `read`, `handled` and `give_up` leave the room writer, queue and next id alone.
+  `was_sent` leaves the writer and next id alone. A restart can reuse a position prepared in private and never released.
+
 - An Olm session begins a new chain after an answer (`read-keeps-or-retires`). That is a new history.
 - **That a device's file has all of the device in it is tested, not proved.** So are the queue, the waiting messages and what is still to do after a restart.
   For accounts, sessions and readers by themselves it is proved.

@@ -29,16 +29,43 @@ make sure that it can't replace the file any more, before you open the file agai
 **After an error the new file can be there or not.** Keep the lock, open the file, flush it and its folder, and go on from what it says, as [the example](../examples/local/src/lib.rt)
 does. If the disk itself fails, stop. No file, an empty file and an old file are three different things: never write a new device over one of them.
 
-What a device does for you, and what it doesn't:
+## One peer
 
-- `answer(id, texts)` queues the answer and marks the message as done in one save, so a crash neither loses the answer nor doubles it. If you act somewhere else than in the room,
-  do it first and call `handled(id)` then. After a crash in between it comes again, so the other place has to know the `id`.
-- Send what `unsent()` has with the same id and bytes each time. A server that says no changes nothing: try again later. Call `was_sent(id)` when it says yes.
-- `read` wants an id that belongs to this message alone. Another message with a known index is a `Conflict`. One without its key waits, also a forged one that never
-  gets a key. `waiting()` shows them, and `handled(id)` gives one up. Do that when there are too many.
-- `letters()` has all letters ever read, also those with keys. There is no call to forget one. A bot that acts on letters notes by itself which ones are done.
-- The text of a message goes when it is done. Its index and id stay, some 20 bytes for each. The whole file is written with each change.
-- For a second peer `first_letter` gives `OtherPeer`, and `receive` gives `None`.
+Check whose keys they are before the first letter. The first successful `first_letter` or accepted `receive` binds the device to the
+peer's identity key. For another identity, `first_letter` gives `OtherPeer` and `receive` gives `None`. Keep the identity with
+the device. Only restore a file your store wrote. A file with sessions must name a peer, but no check can tell who put that name there.
+
+`receive` gives `None` for a refused letter. After saving an accepted one, inspect the result or, after a restart, `letters()`.
+
+- `Received::Text(bytes)` holds the letter. If it is a room key, the device tries the messages that waited for it.
+  A key for a known session replaces the reader only if the two agree from their first common index and the new one starts earlier.
+- `Received::ConflictingKey(bytes)` means the keys disagree. The letter has been read. Keep the save, report the conflict
+  and check with the peer. Neither key proves the other one false. The old reader and the waiting messages stay as they were.
+
+Both kinds stay in the file, including the keys. A bot that acts on letters keeps its own record of which ones it has used.
+This example protocol treats any valid room key as such. A Matrix client also checks the authenticated event type, room and sender.
+
+## A room message
+
+- Give `read` a stable id unique across the device. A second id for the same position, or different bytes under a known id, give `Conflict`.
+  A message without a usable key waits. If a late key reveals that two ids claim one position, the second stays in `waiting()`.
+  Call `read` again with its id and bytes to see the conflict. Use `give_up(id)` to discard a waiting message deliberately.
+- Take work from `unhandled()`. Use `answer(id, texts)` to queue the whole answer and finish the event in one save.
+  For an effect elsewhere, do it under the event id and then call `handled(id)`. The effect can be tried again after a crash.
+  Both calls give `NoEvent` for an absent, waiting or already handled id.
+- Send what `unsent()` has with the same transaction id and bytes each time. A server that says no changes nothing.
+  Call `was_sent(id)` once it says yes. The server must remember transaction ids to avoid duplicate delivery.
+
+The text of a handled room event goes from the next file. Its id, index and SHA-256 of the ciphertext stay to recognize a repeat.
+This does not erase old files or copies. Every change rewrites the whole file. Limit the queue and the size of incoming messages.
+
+## Files of older versions
+
+The individual accounts, sessions and readers from 0.1.0 through 0.3.0 still open with their own calls.
+The 0.3.0 room example wrote `ratchet-room 1`. `Device::restore` gives `OtherVersion` for it, even for a single peer.
+Use the old example code to open it. Keep the original intact. Recover texts and readers there and check the destination
+of each outstanding letter separately. The file could hold several peers and did not say which one a letter was for.
+Do not rename the header or split a writer between copies. Start a new device with a new account for the new example.
 
 ## A client with many peers
 
@@ -46,8 +73,9 @@ Keep one owner for everything, and save it as a whole. Put all that a step chang
 to be sent with its ids. Then return `Pending::new(file, owner, output)`, once for the step. Two rooms, or the letters of one sync, are one step or one after the other,
 never two at once. A database can write that file and its tables in one transaction. Report success when the commit is durable.
 
-`Pending` can't see whether the file has everything in it. What you forget there is lost, or used twice, after the next start. An outbox in another place than the sessions
-is the usual way to do that. If there is no other way, save the session first and the outbox after it: a message can then be lost, but no key is used twice.
+`Pending` can't see whether the file has everything in it. Keep the preparations private, including copies you made before
+`Pending::new`. The store can read everything in `Saving::file()`. Sending from those bytes bypasses the check.
+Putting the outbox in a separate transaction can lose a message or use a key twice.
 
 ## What there is to keep
 

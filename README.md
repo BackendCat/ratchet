@@ -34,12 +34,15 @@ fn work(mut bot: Local) -> Result<Local, Trouble> {
 ```
 
 `Local` is [a file with a lock](examples/local/src/lib.rt) around a [Device](device/src/lib.rt). Begin with a copy of it, and of the [bot](examples/bot/src/main.rt).
-A device has your account, one peer, and the rooms with that peer. Each change takes the device, and gives a `Pending`. It has the new state and what may be sent, and
-**gives neither out until you report that the file is written**. Code that sends first, or forgets the save, doesn't compile.
-After an error the device is gone from memory: open the file again.
+A device has your account, one peer and the rooms with that peer. Each successful change takes the device and gives a `Pending`.
+The compiler requires you to pass it on, submit it for saving or abort it. You get the device and the result back only by reporting a successful save.
+After an error, open the file again.
 
-It can't notice a save that you report though it failed, a second program with a copy of the file, or a backup that comes back. Each makes two messages with one key.
-[What to store, and when](docs/storing.md) covers them, asynchronous stores, and clients with more peers.
+Keep `Saving::file()` private to the store. Its bytes include the messages and the keys. Sending from them, reporting a save that failed,
+using two copies or restoring an old one can reuse a key. See [what to store, and when](docs/storing.md).
+
+**Upgrading from 0.3.0.** The old room example's files need [its own reader](docs/storing.md#files-of-older-versions).
+The individual account and session formats stay the same.
 
 In [room](examples/room/src/main.rt) two devices share a room over a bad network.
 
@@ -82,10 +85,13 @@ Start with `ratchet::device::Device`. It is for one peer:
 | `new()`, `restore(file)` | A new device, or the one in the file. Begin anew only if there is no file. |
 | `offer()`, `was_published(keys)` | Your keys for the peer. It is the same offer until you say that it is published. |
 | `first_letter(keys, text)`, `letter(text)`, `begin_room()` | A letter to the peer. `begin_room` sends the key of a new room, for `write` from then on. Take a new room after 100 messages, a week, or when somebody left. |
-| `receive(identity, letter)` | The text of a letter, or `None` if it can't be read. A room key in it reads what waited for it. |
+| `receive(identity, letter)`, `letters()` | `None` for a refused letter. Accepted letters stay as `Received::Text` or `Received::ConflictingKey`. [Report a conflict](docs/storing.md#one-peer) after saving. |
 | `write(texts)`, `read(id, message)` | Messages of the room. A message without its key waits. |
-| `unhandled()`, `answer(id, texts)`, `handled(id)` | The next message to act on. `answer` queues the answer and marks the message as done, in one save. |
-| `unsent()`, `was_sent(id)` | What to send, again and again with the same id and bytes, until the server confirms it. |
+| `waiting()`, `give_up(id)` | Inspect waiting messages or discard one. |
+| `unhandled()`, `answer(id, texts)`, `handled(id)` | Act on a pending event once. `answer` queues the answer and marks the event in one save. Both ways of marking drop the text and keep the receipt. |
+| `unsent()`, `was_sent(id)` | What to send, again with the same id and bytes, until the server confirms it. |
+
+Authenticate the peer first. After the first accepted or sent letter, `first_letter` for another identity gives `OtherPeer` and `receive` from it gives `None`.
 
 For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-with-many-peers), and change it with the calls below. They stay as they were in 0.3.0.
 **These calls give the new state and the message at once, so nothing but your program keeps the order.** Never use them on state that another owner has too.

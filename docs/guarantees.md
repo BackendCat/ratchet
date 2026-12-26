@@ -175,3 +175,10 @@ That the device's file holds the whole device is tested, not proved. The calls o
 - **That nothing stays in memory.** Nothing is wiped, and it can get into the swap or a core file. Your program can switch the latter off: `prctl_set_dumpable(4, 0)`.
   Saved bytes are not encrypted.
 - **That no time depends on a key.** Reading and writing the text of a recovery key does. For the rest, nobody has looked at the machine code.
+
+## Using another release
+
+The [caller](first-use.md) pins v0.4.1. Within 0.x, public types, error cases
+and proof imports may change between minor releases. Rebuild the caller
+and its proofs before upgrading. Check any file compatibility promises
+separately.

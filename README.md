@@ -2,6 +2,11 @@
 
 The end-to-end encryption of the chat protocol [Matrix](https://matrix.org) for programs in [Rattle](https://github.com/anthropics/rattle): Olm between two devices, Megolm for the messages of a room, and the secret storage from which a client takes the key to verify itself.
 
+Use the Rattle library with `bazel_dep(name = "ratchet")` and the
+[overrides and caller](docs/first-use.md). `StorageKey::from_text("bad input", None)` returns an error.
+In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `retype recovery text`.
+Check [what can change](docs/guarantees.md#using-another-release) before updating.
+
 [![proved build](https://github.com/BackendCat/ratchet/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/ratchet/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 [![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
@@ -213,3 +218,5 @@ What is ours is under MIT, see [LICENSE](LICENSE). What is ported keeps its lice
 | `sealing/aes_cbc` | MIT, with parts ported from RustCrypto and BearSSL: [notices](sealing/licenses) |
 | `tests/vectors.py` | Apache-2.0 for the recovery keys, from [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) |
 | `sealing/third_party` | MIT, copied from [rattle-tls](https://github.com/mikekelly/rattle-tls): [notices](sealing/third_party/README.md) |
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.

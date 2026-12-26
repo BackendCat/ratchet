@@ -1,0 +1,12 @@
+An offer that ends the room writer: a new one would begin at an old position.
+Refused: `impl-Device-offer` has goals
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -93,6 +93,7 @@ impl Device {
+             self.account.generate_one_time_key().ok().ok_or(Error::NoResult)?;
+         }
+         let one_time = *self.account.one_time_keys().first().ok_or(Error::NoResult)?;
++        self.sender = None;
+         let identity = self.account.identity_key();
+         let signature = self.account.sign(&signed(&identity, &one_time));
+         let signing = self.account.signing_key();

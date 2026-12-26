@@ -1,0 +1,12 @@
+Reading a message forgets what is not sent yet.
+Refused: `inbox-impl-Device-read` has goals
+--- a/src/inbox.rt
++++ b/src/inbox.rt
+@@ -51,6 +51,7 @@ impl Device {
+             let same = old.as_slice() == bytes;
+             return self.stage(if same { Reading::Waiting } else { Reading::Conflict });
+         }
++        self.unsent.clear();
+         let reading = Self::record(&mut self.rooms, id, bytes);
+         if matches!(&reading, Reading::Waiting) {
+             self.waiting.push((id, bytes.to_vec()));

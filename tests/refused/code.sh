@@ -14,16 +14,17 @@ log=$work/log
 # A patch only changes files, so copying over them undoes it.
 copy() { mkdir -p "$work/$1" && cp -r "$1/." "$work/$1"; }
 
-builds() { $build "${MODULE:-}//$work/$1:$1" > "$log" 2>&1; }
+builds() { $build "${MODULE:-}//$work/$1:${1##*/}" > "$log" 2>&1; }
 
 failed=0
 count=0
-for folder in tests/refused/code/*/; do
-  package=$(basename "$folder")
+patches=tests/refused/code
+mapfile -t packages < <(cd "$patches" && find . -name '*.patch' -printf '%P\n' | xargs dirname | sort -u)
+for package in "${packages[@]}"; do
   copy "$package"
   builds "$package" || { cat "$log" >&2; echo "$package doesn't build without a patch" >&2; exit 1; }
 
-  for patch in "$folder"*.patch; do
+  for patch in "$patches/$package"/*.patch; do
     count=$((count + 1))
     copy "$package"
     patch --quiet --no-backup-if-mismatch -d "$work/$package" -p1 < "$patch"
@@ -32,9 +33,11 @@ for folder in tests/refused/code/*/; do
       failed=1
       continue
     fi
+    texts=$(sed -n 's/^Refused: //p' "$patch")
+    [ -n "$texts" ] || { echo "$patch names no refusal" >&2; exit 1; }
     while read -r text; do
       grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
-    done < <(sed -n 's/^Refused: //p' "$patch")
+    done <<< "$texts"
   done
   copy "$package"
 done

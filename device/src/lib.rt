@@ -22,6 +22,8 @@ pub enum Error {
     NoResult,
     /// A device has one peer. For more, see `Pending` and docs/storing.md.
     OtherPeer,
+    /// No event with this id is in the expected queue.
+    NoEvent,
 }
 
 #[derive(Clone, Copy)]
@@ -185,9 +187,9 @@ impl Device {
 
     /// The event is done and its answer waits to be sent, in one save.
     pub fn answer(self, id: u64, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>>
-        ensures { (p : _) → result ≡ Ok p → specs.Answered self p.write.next texts.now p.write.output }
+        ensures { (p : _) → result ≡ Ok p → specs.Answered self p.write.next id texts.now p.write.output }
     {
-        self.done(id).write(texts)
+        self.done(id)?.write(texts)
     }
 
     fn room_message(&mut self, text: &[u8]) -> Result<(u64, Vec<u8>), Error>

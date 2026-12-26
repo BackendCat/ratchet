@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.device.crate.needs use inbox-impl-Device-give_up-returns-goal
 from Rattle.device.crate.needs use impl-Device-encrypted-returns-goal, impl-Device-write-loop-text-init-goal, impl-Device-write-loop-text-preserved-goal
 from Rattle.device.specs use Batch
 from Rattle.device.specs.Batch use empty, more
@@ -32,3 +33,9 @@ impl-Device-encrypted-returns known id message result =
         (grind only (known.ok.ensures.value, known.ok_or-message.ensures.value, known.in_ok-message.is, result)) in
     let queued = known.queue-id.ensures.value known.in_ok-id.field-0 known.in_ok-id.is in
     (loan.old, loan.new, grind, written, grind)
+
+pub inbox-impl-Device-give_up-returns {𝓁} : inbox-impl-Device-give_up-returns-goal {𝓁}
+inbox-impl-Device-give_up-returns known p ok =
+    (known.in_ok-at.field-0, known.remove-event.result.1,
+     grind only (known.remove-event.ensures.value, known.if-event-id.is),
+     grind only (known.stage.ensures.value p ok, known.remove-event.ensures.rest))

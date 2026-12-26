@@ -1,12 +1,12 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
-from Rattle.device.types use Device, Route, Room, Letter
+from Rattle.device.types use Device, Route, Room, Letter, inbox-Room as Inbox, inbox-Event as Event
 from Rattle.megolm.types use sent-GroupSession as GroupSession
 from Rattle.megolm.specs.Sessions use IsNew, IsSent, own_reader, session_key
 from Rattle.olm.specs.Sessions use IsWrittenNow
 from Rattle.olm.types use session-Session as Session, message-Message as Message
 from Rattle.core.specs.Sequences.Slice use HasAt
 from native.List use length, set
-from RattleGenerated.Prelude use Some
+from RattleGenerated.Prelude use Some, false, true
 from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
@@ -36,8 +36,20 @@ pub data Batch : Device → Device → Texts → Texts → List (ℕ × List ℕ
       → Batch first old texts (text ∷ rest) sent → Wrote old new text.now id bytes
       → Batch first new texts rest (sent ++ [ (id, bytes) ])
 
-abbrev pub Answered : Device → Device → Texts → List (ℕ × List ℕ) → Type 0
-Answered old new texts sent = (done : Device) × SameWriter old done × Batch done new texts [] sent
+abbrev pub WaitingAt : Device → ℕ → ℕ → List ℕ → Type 0
+WaitingAt d at id bytes = HasAt d.waiting at (id, bytes)
+
+-- Keep the receipt, including its original id and index, in the same place.
+abbrev pub Marked : Device → Device → ℕ → Type 0
+Marked old new id = (at index : ℕ) × (room : Inbox) × (event : Event)
+    × HasAt old.rooms at room × HasAt room.heard index event
+    × (event.id ≡ id) × (event.handled ≡ false)
+    × (let done = record event { handled = true; text = record event.text { plain = [] } } in
+       let updated = record room { heard = set room.heard index done } in
+       new ≡ record old { rooms = set old.rooms at updated })
+
+abbrev pub Answered : Device → Device → ℕ → Texts → List (ℕ × List ℕ) → Type 0
+Answered old new id texts sent = (done : Device) × Marked old done id × SameWriter old done × Batch done new texts [] sent
 
 abbrev pub WroteLetter : Device → Device → List ℕ → ℕ → Message → Type 0
 WroteLetter old new plain id message =

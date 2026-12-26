@@ -246,3 +246,25 @@ fn sessions_need_a_peer() {
     }
     assert!(matches!(Device::restore(missing.as_bytes()), Err(Error::Damaged)));
 }
+
+#[test]
+#[unconfined]
+fn answer_needs_work() {
+    let (mut a, _, _, _) = pair();
+    let (alice, sent) = save(Device::restore(&a).unwrap().write(&[b"command"]), &mut a);
+    let (alice, _) = save(alice.read(19, &sent.first().unwrap().1), &mut a);
+    let (alice, _) = save(alice.read(20, b"waiting"), &mut a);
+    save(alice.answer(19, &[b"reply"]), &mut a);
+    let file = str::from_utf8(&a).unwrap();
+    assert!(file.lines().any(|line| line == "done-19-0 "));
+    for id in [19, 20, 21] {
+        if let Ok(change) = Device::restore(&a).unwrap().answer(id, &[b"again"]) {
+            change.abort();
+            panic!("no command to answer");
+        }
+    }
+    let (alice, _) = save(Device::restore(&a).unwrap().read(22, b"other"), &mut a);
+    save(alice.give_up(20), &mut a);
+    let alice = Device::restore(&a).unwrap();
+    assert!(alice.waiting().len() == 1 && alice.waiting().first().unwrap().0 == 22);
+}

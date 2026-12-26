@@ -1,5 +1,5 @@
 //! Remembering a message and acting on it are separate commits.
-use crate::{Change, Device};
+use crate::{Change, Device, Error};
 use megolm::{Decrypted, InboundGroupSession};
 
 #[derive(Drop)]
@@ -91,26 +91,53 @@ impl Device {
         None
     }
 
-    /// Confirm only after an idempotent effect under this id. It also gives up a waiting message.
-    pub fn handled(self, id: u64) -> Change<()>
-        ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
+    /// Give up a message that may never get a key.
+    pub fn give_up(mut self, id: u64) -> Change<()>
+        ensures {
+            (p : _) → result ≡ Ok p → (at : ℕ) × (bytes : List ℕ)
+                × specs.WaitingAt self at id bytes
+                × (p.write.next ≡ record self { waiting = take at self.waiting ++ drop (at + 1) self.waiting })
+        }
     {
-        self.done(id).stage(())
+        let at = self.waiting.iter().position(|(event, _)| *event == id).ok_or(Error::NoEvent)?;
+        if at >= self.waiting.len() {
+            return Err(Error::NoEvent);
+        }
+        let (event, _) = self.waiting.remove(at);
+        if event != id {
+            return Err(Error::NoEvent);
+        }
+        self.stage(())
+    }
+
+    /// Confirm only after an idempotent effect under this id.
+    pub fn handled(self, id: u64) -> Change<()>
+        ensures { (p : _) → result ≡ Ok p → specs.Marked self p.write.next id × specs.SameWriter self p.write.next }
+    {
+        self.done(id)?.stage(())
     }
 
     /// The index stays, to know a repeat. The text goes.
-    pub(crate) fn done(mut self, id: u64) -> Device
-        ensures { specs.SameWriter self result × (result.peer ≡ self.peer) }
+    pub(crate) fn done(mut self, id: u64) -> Result<Device, Error>
+        ensures { (d : _) → result ≡ Ok d → specs.Marked self d id }
     {
-        self.waiting.retain(|(event, _)| *event != id);
-        for room in &mut self.rooms {
-            for event in &mut room.heard {
-                if event.id == id {
-                    event.handled = true;
-                    event.text.plain.clear();
-                }
+        let (at, index) = self.find_event(id).ok_or(Error::NoEvent)?;
+        let room = self.rooms.get_mut(at).ok_or(Error::NoEvent)?;
+        let event = room.heard.get_mut(index).ok_or(Error::NoEvent)?;
+        if event.id != id || event.handled {
+            return Err(Error::NoEvent);
+        }
+        event.handled = true;
+        event.text.plain.clear();
+        Ok(self)
+    }
+
+    fn find_event(&self, id: u64) -> Option<(usize, usize)> {
+        for (at, room) in self.rooms.iter().enumerate() {
+            if let Some(index) = room.heard.iter().position(|event| event.id == id) {
+                return Some((at, index));
             }
         }
-        self
+        None
     }
 }

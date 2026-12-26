@@ -33,7 +33,7 @@ for version in ("0.2.0", "0.3.0", "0.4.0", "0.4.1"):
     assert driver.refusal("open", key, b"demo", b"!", *sealed[1:]) == "Malformed"
     print(version, "recovery and storage")
 
-for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"):
+for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "1.0.0"):
     row = json.loads((tests / "states" / f"{version}.json").read_text())
     for kind, saved in [("account", row["account"]["saved"]), ("sender", row["room"]["sender"]),
                         *(("session", it["saved"]) for it in row["sessions"])]:
@@ -42,7 +42,17 @@ for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"):
     reader = row["room"]["reader"]
     handle = driver.call("import", reader)
     assert driver.call("export", handle, 300) == reader
-    if version.startswith("0.4."):
+    # A compatible copy can still undo a decision to forget message 300.
+    for cutoff in (301, 65535, 65536):
+        current = driver.call("import", reader)
+        driver.call("advance", current, cutoff)
+        candidate = driver.call("import", reader)
+        assert driver.call("continues", current, candidate) == "true"
+        assert driver.call("first_known", candidate) == "300"
+        driver.call("advance", candidate, cutoff)
+        assert driver.call("first_known", candidate) == str(cutoff)
+        assert driver.refusal("read", candidate, row["room"]["message"]) == "TooEarly"
+    if version.startswith(("0.4.", "1.")):
         saved = row["device"]["saved"]
         assert driver.call("resave", saved) == saved
         assert driver.refusal("resave", saved[:-8]) == "Damaged"
@@ -55,6 +65,13 @@ for version in ("0.4.0", "0.4.1"):
             path = tests / "history" / f"v{version}-{example}-{who}.device"
             data = path.read_bytes()
             assert driver.bytes("resave", data) == data, path
+            expected = {
+                ("bot", "alice"): "1 0 " + b"!status".hex(),
+                ("bot", "bot"): "2 0",
+                ("room", "alice"): "1 0",
+                ("room", "bob"): "2 1",
+            }
+            assert driver.call("old_device", data).rstrip() == expected[example, who], path
             assert driver.refusal("resave", data[:-4]) == "Damaged", path
     print(version, "bot and room files")
 

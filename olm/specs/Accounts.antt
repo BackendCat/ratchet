@@ -66,7 +66,7 @@ marked taken keys = map (mark taken) keys
 abbrev pub one_time_public : OneTimeKey → List ℕ
 one_time_public key = key.public
 
--- One of the other side's keys is weak: an agreement with it is the same for everyone.
+-- One of the three X25519 results was all zero.
 abbrev pub CannotBeginWith :
     (account : Account) (their_identity their_one_time base ratchet : List ℕ) (error : account-SessionError) → Type 0
 CannotBeginWith account their_identity their_one_time base ratchet error =

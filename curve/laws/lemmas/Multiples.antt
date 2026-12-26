@@ -1,0 +1,67 @@
+-- Adapted from vintage, hybrid/lemmas (MIT). See curve/third_party/README.md.
+-- Induct on the bits of the scalar in the actual RFC loop. Undo the
+-- pending swap so the first point always corresponds to the prefix n,
+-- and the second to n + 1. No clamp or byte assumptions are needed.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.laws.specs.Lemmas.Coordinate use ladder
+from Rattle.rfc7748.specs.Lemmas.Bits use bit-test
+from Rattle.rfc7748.specs.Rfc7748 use
+    ProjPoint, RfcState, cswap, fdiv, rfc_loop, rfc_step
+from native.Bits use test_bit
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Pair : Type 0
+Pair = ProjPoint × ProjPoint
+
+abbrev ordered : RfcState → Pair
+ordered s =
+    let xs = cswap s.4 s.0 s.2 in
+    let zs = cswap s.4 s.1 s.3 in
+    ((xs.0, zs.0), (xs.1, zs.1))
+
+-- Bit 0 gives (2n, 2n+1). Bit 1 gives (2n+1, 2n+2).
+abbrev pub advance : ℕ → Bool → Pair → Pair
+advance x b p =
+    ordered (rfc_step (cond b 1 0) x 0 (p.0.0, p.0.1, p.1.0, p.1.1, 0))
+
+abbrev Flag : ℕ → Type 0
+Flag w = (w ≡ 0) ⊎ (w ≡ 1)
+
+step : (k x t : ℕ) (s : RfcState) (b : Bool) → Flag s.4 → bit_and (k / 2 ^ t) 1 ≡ cond b 1 0 →
+    ordered (rfc_step k x t s) ≡ advance x b (ordered s)
+step k x t s false (inl h) e = rw (e, h) refl
+step k x t s false (inr h) e = rw (e, h) refl
+step k x t s true (inl h) e = rw (e, h) refl
+step k x t s true (inr h) e = rw (e, h) refl
+
+flag : (b : Bool) → Flag (cond b 1 0)
+flag false = inl refl
+flag true = inr refl
+
+unfoldable pub scan : ℕ → ℕ → ℕ → ℕ
+scan k zero n = n
+scan k (suc t) n = scan k t (2 * n + cond (test_bit k t) 1 0)
+
+abbrev pub Steps : ℕ → (ℕ → Pair → Type 0) → Type 0
+Steps x P = (n : ℕ) (b : Bool) (p : Pair) → P n p → P (2 * n + cond b 1 0) (advance x b p)
+
+loop : (x : ℕ) (P : ℕ → Pair → Type 0) → Steps x P → (k t n : ℕ) (s : RfcState) →
+    Flag s.4 → P n (ordered s) → P (scan k t n) (ordered (rfc_loop k x t s))
+unfolding scan
+loop x P move k zero n s h old = old
+loop x P move k (suc t) n s h old =
+    let b = test_bit k t in
+    let m = 2 * n + cond b 1 0 in
+    loop x P move k t m (rfc_step k x t s)
+      (subst Flag (sym (bit-test k t)) (flag b))
+      (subst (P m) (sym (step k x t s b h (bit-test k t))) (move n b (ordered s) old))
+
+pub ladder_induction : (x : ℕ) (P : ℕ → Pair → Type 0) → P 0 ((1, 0), (x, 1)) → Steps x P →
+    (k : ℕ) → (p : Pair) × P (scan k 255 0) p × (ladder k x ≡ fdiv p.0.0 p.0.1)
+unfolding ladder
+ladder_induction x P start move k =
+    let s : RfcState = (1, 0, x, 1, 0) in
+    (ordered (rfc_loop k x 255 s), loop x P move k 255 0 s (inl refl) start, refl)

@@ -1,0 +1,88 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from native.Nat use mod-lt
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, d, fdiv, finv, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Edwards use Cv, ideal, nz-mul, on-curve-of, p-pos, sq-zero
+from Rattle.laws.specs.Lemmas.Assoc use div-rel, inv0, zero-of-mul
+from Rattle.laws.specs.Lemmas.Group use Good
+from Rattle.laws.specs.Lemmas.Projection use NZ, minus, read-rep, split, u
+from Rattle.laws.specs.Lemmas.Scale use scaled
+from Rattle.laws.specs.Lemmas.Roots use roots
+from Rattle.laws.specs.Lemmas.Twist.Curve use d as e
+from Rattle.laws.specs.Lemmas.Twist.Edwards use Cv as TCv, on-curve-of as twist-of
+from Rattle.laws.specs.Lemmas.Twist.Group use Good as TGood
+from Rattle.laws.specs.Lemmas.Twist.Projection use read-rep as tread, u as tu
+from Rattle.laws.specs.Lemmas.Twist.Scale use scaled as tscaled
+
+-- A=t+1, B=t-1. The ordinary model needs y=B/A and x^2=delta/E.
+-- The twist needs y=A/B and x^2=d*delta/E.
+abbrev E : ℕ → ℕ → ℕ
+E A B = minus (A * A) (d * B * B)
+
+abbrev delta : ℕ → ℕ → ℕ
+delta A B = minus (A * A) (B * B)
+
+den : (A B : ℕ) → NZ B → NZ (E A B)
+den A B nz h = nz (sq-zero A B
+    (ideal _ [ p - 1 ] [ E A B ] (h, tt) (ring p p-pos (reify atom) refl)))
+
+ordinary : (A B r x y : ℕ) → NZ A → minus (r * E A B) (delta A B) % p ≡ 0 →
+    minus (x * x) r % p ≡ 0 → minus (y * A) B % p ≡ 0 → Cv x y % p ≡ 0
+ordinary A B r x y nz h a b =
+    zero-of-mul (Cv x y) (A * A)
+      (ideal _ [ 1, E A B, minus 1 (d * x * x) * (y * A + B) ]
+        [ minus (r * E A B) (delta A B), minus (x * x) r, minus (y * A) B ]
+        (h, (a, (b, tt))) (ring p p-pos (reify atom) refl)) (nz-mul A A nz nz)
+
+other : (A B r x y : ℕ) → NZ B → minus (r * E A B) (delta A B) % p ≡ 0 →
+    minus (x * x) (d * r) % p ≡ 0 → minus (y * B) A % p ≡ 0 → TCv x y % p ≡ 0
+other A B r x y nz h a b =
+    zero-of-mul (TCv x y) (B * B)
+      (ideal _ [ p - 1, (p - e) * E A B, minus 1 (e * x * x) * (y * B + A) ]
+        [ minus (r * E A B) (delta A B), minus (x * x) (d * r), minus (y * B) A ]
+        (h, (a, (b, tt))) (ring p p-pos (reify atom) refl)) (nz-mul B B nz nz)
+
+abbrev pub Lift : ℕ → Type 0
+Lift t = ((P : Point) × Good P × (u P ≡ t)) ⊎ ((P : Point) × TGood P × (tu P ≡ t))
+
+one : (t : ℕ) → t < p → fdiv t 1 ≡ t
+one t small =
+    let h : finv 1 ≡ 1 = refl in
+    ap (λ i. t * i % p) h ∙ omega only (small)
+
+regular : (t : ℕ) → t < p → NZ (t + 1) → NZ (minus t 1) → Lift t
+regular t small na nb =
+    let A = t + 1 in
+    let B = minus t 1 in
+    let r = fdiv (delta A B) (E A B) in
+    let h = div-rel (delta A B) (E A B) (finv (E A B)) (inv0 (E A B) (den A B nb)) in
+    let n1 : NZ 1 = λ z. absurd (omega only (z)) in
+    elim (roots r) [
+        inl a ↦
+          let y = fdiv B A in
+          let g = ordinary A B r a.0 y na h a.2 (div-rel B A (finv A) (inv0 A na)) in
+          let rep = scaled a.0 B A t 1 1 1 omega n1 na omega omega in
+          inl ((a.0, y), (a.1, mod-lt _ p-pos, on-curve-of a.0 y g),
+               sym (read-rep (a.0, y) (t, 1) rep) ∙ one t small) |
+        inr a ↦
+          let y = fdiv A B in
+          let g = other A B r a.0 y nb h a.2 (div-rel A B (finv B) (inv0 B nb)) in
+          let rep = tscaled a.0 A B t 1 1 1 omega n1 nb omega omega in
+          inr ((a.0, y), (a.1, mod-lt _ p-pos, twist-of a.0 y g),
+               sym (tread (a.0, y) (t, 1) rep) ∙ one t small) ]
+
+-- At t = -1 choose the twist, at t = 1 the ordinary curve.
+pub lift : (t : ℕ) → t < p → Lift t
+lift t small =
+    elim (split ((t + 1) % p)) [
+        inl z ↦
+          let a : t ≡ p - 1 = omega only (small, z) in
+          inr ((1, 0), (omega, omega, refl), sym a) |
+        inr na ↦ elim (split (minus t 1 % p)) [
+          inl z ↦
+            let a : t ≡ 1 = omega only (small, z) in
+            inl ((1, 0), (omega, omega, refl), sym a) |
+          inr nb ↦ regular t small na nb ] ]

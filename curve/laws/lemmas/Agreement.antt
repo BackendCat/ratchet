@@ -1,0 +1,77 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌
+from native.Nat use mod-lt, mul_comm
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.rfc7748.specs.Rfc7748 use basepoint, decodeScalar25519, decodeUCoordinate, encodeUCoordinate, x25519
+from Rattle.laws.specs.Curve use Point, p
+from Rattle.laws.specs.Lemmas.Algebra use p-pos
+from Rattle.laws.specs.Lemmas.Coordinate use bounded, decode_encoded, ladder, literal
+from Rattle.laws.specs.Lemmas.Multiples use ladder_induction, scan
+from Rattle.laws.specs.Lemmas.Lift use lift
+from Rattle.laws.specs.Lemmas.Group use Good, good-radd, radd
+from Rattle.laws.specs.Lemmas.Projection use u
+from Rattle.laws.specs.Lemmas.Walk use Inv, begin, compose, output, preserve
+from Rattle.laws.specs.Lemmas.Twist.Group use Good as TGood, good-radd as tgood, radd as tradd
+from Rattle.laws.specs.Lemmas.Twist.Projection use u as tu
+use Rattle.laws.specs.Lemmas.Twist.Walk as T
+
+pub multiple : (Q : Point) → Good Q → (k : ℕ) → ladder k (u Q) ≡ u (radd (scan k 255 0) Q)
+multiple Q g k =
+    let r = ladder_induction (u Q) (Inv Q) (begin Q g) (preserve Q g) k in
+    r.2 ∙ output Q g (scan k 255 0) r.0 r.1
+
+pub twist-multiple : (Q : Point) → TGood Q → (k : ℕ) → ladder k (tu Q) ≡ tu (tradd (scan k 255 0) Q)
+twist-multiple Q g k =
+    let r = ladder_induction (tu Q) (T.Inv Q) (T.begin Q g) (T.preserve Q g) k in
+    r.2 ∙ T.output Q g (scan k 255 0) r.0 r.1
+
+nested : (Q : Point) → Good Q → (k l : ℕ) →
+    ladder k (ladder l (u Q)) ≡ u (radd (scan k 255 0 * scan l 255 0) Q)
+nested Q g k l =
+    let n = scan l 255 0 in
+    ap (ladder k) (multiple Q g l) ∙ multiple (radd n Q) (good-radd Q g n) k
+    ∙ ap u (compose Q g (scan k 255 0) n)
+
+twist-nested : (Q : Point) → TGood Q → (k l : ℕ) →
+    ladder k (ladder l (tu Q)) ≡ tu (tradd (scan k 255 0 * scan l 255 0) Q)
+twist-nested Q g k l =
+    let n = scan l 255 0 in
+    ap (ladder k) (twist-multiple Q g l) ∙ twist-multiple (tradd n Q) (tgood Q g n) k
+    ∙ ap tu (T.compose Q g (scan k 255 0) n)
+
+pub ladder_commutes : (k l t : ℕ) → t < p → ladder k (ladder l t) ≡ ladder l (ladder k t)
+ladder_commutes k l t small =
+    let swap = mul_comm (scan k 255 0) (scan l 255 0) in
+    elim (lift t small) [
+        inl a ↦ ap (λ x. ladder k (ladder l x)) (sym a.2)
+          ∙ nested a.0 a.1 k l ∙ ap (λ n. u (radd n a.0)) swap ∙ sym (nested a.0 a.1 l k)
+          ∙ ap (λ x. ladder l (ladder k x)) a.2 |
+        inr a ↦ ap (λ x. ladder k (ladder l x)) (sym a.2)
+          ∙ twist-nested a.0 a.1 k l ∙ ap (λ n. tu (tradd n a.0)) swap ∙ sym (twist-nested a.0 a.1 l k)
+          ∙ ap (λ x. ladder l (ladder k x)) a.2 ]
+
+calls : (a b start : List ℕ) →
+    x25519 a (x25519 b start) ≡ encodeUCoordinate
+      (ladder (decodeScalar25519 a) (ladder (decodeScalar25519 b) (decodeUCoordinate start % p)))
+calls a b start =
+    let t = decodeUCoordinate start % p in
+    let inner = ladder (decodeScalar25519 b) t in
+    let read : decodeUCoordinate (x25519 b start) % p ≡ inner =
+      ap (λ l. decodeUCoordinate l % p) (literal b start)
+      ∙ decode_encoded inner (bounded (decodeScalar25519 b) t) in
+    literal a (x25519 b start) ∙ ap (λ x. encodeUCoordinate (ladder (decodeScalar25519 a) x)) read
+
+-- No restriction on the starting list or either scalar.
+pub x25519_agreement_any : (a b start : List ℕ) →
+    x25519 a (x25519 b start) ≡ x25519 b (x25519 a start)
+x25519_agreement_any a b start =
+    calls a b start
+    ∙ ap encodeUCoordinate (ladder_commutes (decodeScalar25519 a) (decodeScalar25519 b)
+        (decodeUCoordinate start % p) (mod-lt _ p-pos))
+    ∙ sym (calls b a start)
+
+-- Key exchange uses the common starting coordinate 9.
+pub x25519_agreement : (a b : List ℕ) →
+    x25519 a (x25519 b basepoint) ≡ x25519 b (x25519 a basepoint)
+x25519_agreement a b = x25519_agreement_any a b basepoint

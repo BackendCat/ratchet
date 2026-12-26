@@ -1,0 +1,7 @@
+Refused: lemmas/Multiples.antt:58:
+--- a/lemmas/Multiples.antt
++++ b/lemmas/Multiples.antt
+@@ -45,2 +45,2 @@
+ scan k zero n = n
+-scan k (suc t) n = scan k t (2 * n + cond (test_bit k t) 1 0)
++scan k (suc t) n = scan k t (3 * n + cond (test_bit k t) 1 0)

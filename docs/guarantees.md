@@ -40,7 +40,10 @@ does not keep them, and that good messages of others are taken is tested.
 | A first message that names another identity key than the one you gave is refused | proof, tests | `accept_session`; `compare.py: Ours.accept` |
 | Keys come from `one_time_keys` until you say that they are published, and work before and after | proof, tests | `unpublished`, `marked`; `compare.py: compare_turnover` |
 | The newest 1000 one-time keys, the current fallback key and the one before work | proof, tests | `with_key`, `with_fallback`; `compare.py: compare_turnover`, `compare_fallback` |
-| A key of the other side that makes the secret the same for everyone is refused | proof | `outbound`, `inbound` (`agreed`) |
+| Given each other's public keys, both sides of X25519 get exactly the same bytes, at the start and at every change of sending key | proof | [Agreement.antt](../curve/laws/lemmas/Agreement.antt) (`x25519_agreement`), `Conversations.antt` (`agrees`) |
+| An all-zero X25519 result is refused | proof | `agreed` at setup and when starting a chain |
+
+Both sides can get zero. Agreement does not prove that nobody else can find the secret.
 
 **Write and read in a room (Megolm)**
 
@@ -108,8 +111,9 @@ does not keep them, and that good messages of others are taken is tested.
 
 - **The design of Olm, Megolm and the secret storage**, X25519, Ed25519, AES, SHA-2 and HMAC. A message's code has eight bytes. Nothing here withstands a quantum
   computer.
-- **Premises that are not proved:** both sides of an X25519 agreement get the same secret; a signature that Ed25519 makes is accepted; a new ratchet key is not one
-  that is there already. If one fails, a message is refused.
+- **Olm needs a fresh public key** when the writer starts a chain. The reader must have no chain left with that public key (`IsFresh`).
+  Different random bytes can give the same public key because X25519 ignores some bits.
+- **Megolm needs Ed25519 to accept a signature made with the matching key.** This is still a premise.
 - **AnTT and Rattle's compiler**, and that the definitions in `specs` are Matrix's.
 - **The system's random bytes.** If they repeat, others read along.
 - **Your store.** It has to keep what it confirmed, and [your program has to write in the right order](storing.md).

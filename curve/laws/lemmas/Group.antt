@@ -1,0 +1,71 @@
+-- Adapted from Mike Kelly, rattle-ed448 (MIT). See curve/third_party/README.md.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from native.Nat use mod-eq_of_lt, mod-lt
+pub from Rattle.laws.specs.Lemmas.Field use red-eq, red-red
+from std.Bool use Bool, false, true
+from std.Logic use ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, d, fadd, fdiv, finv, fmul, fsub, neutral, on_curve, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Edwards use add-closed, denx, deny, numx, numy, p-pos
+from Rattle.laws.specs.Lemmas.Assoc use add-assoc
+
+-- A point of the curve with reduced coordinates.
+abbrev pub Good : Point → Type 0
+Good P = (P.0 < p) × (P.1 < p) × (on_curve P ≡ true)
+
+pub good-neutral : Good neutral
+good-neutral = (omega, omega, refl)
+
+pub good-add : (P Q : Point) → Good P → Good Q → Good (add P Q)
+good-add (x1, y1) (x2, y2) g1 g2 = (mod-lt _ p-pos, mod-lt _ p-pos, add-closed x1 y1 x2 y2 g1.2 g2.2)
+
+-- (0, 1) is neutral, on reduced points.
+pub add-neutral : (P : Point) → Good P → add P neutral ≡ P
+add-neutral (x, y) g =
+    let dx : denx x y 0 1 ≡ 1 = red-eq _ 1 (omega) (ring p p-pos {t = 1} (reify atom) refl) in
+    let dy : deny x y 0 1 ≡ 1 = red-eq _ 1 (omega) (ring p p-pos {t = 1} (reify atom) refl) in
+    let nx : numx x y 0 1 ≡ x = red-eq _ x g.0 (ring p p-pos (reify atom) refl) in
+    let ny : numy x y 0 1 ≡ y = red-eq _ y g.1 (ring p p-pos (reify atom) refl) in
+    let f1 : finv 1 ≡ 1 = refl in
+    let div1 : (v : ℕ) → v < p → fdiv v 1 ≡ v = λ v lt. ap (λ t. v * t % p) f1 ∙ ap (λ t. t % p) (omega) ∙ mod-eq_of_lt lt in
+    let ex : fdiv (numx x y 0 1) (denx x y 0 1) ≡ x = ap₂ fdiv nx dx ∙ div1 x g.0 in
+    let ey : fdiv (numy x y 0 1) (deny x y 0 1) ≡ y = ap₂ fdiv ny dy ∙ div1 y g.1 in
+    λ i. (ex i, ey i)
+
+pub add-comm : (P Q : Point) → add P Q ≡ add Q P
+add-comm (x1, y1) (x2, y2) =
+    let a : numx x1 y1 x2 y2 ≡ numx x2 y2 x1 y1 = red-red _ _ (ring p p-pos (reify atom) refl) in
+    let b : denx x1 y1 x2 y2 ≡ denx x2 y2 x1 y1 = red-red _ _ (ring p p-pos (reify atom) refl) in
+    let c : numy x1 y1 x2 y2 ≡ numy x2 y2 x1 y1 = red-red _ _ (ring p p-pos (reify atom) refl) in
+    let e : deny x1 y1 x2 y2 ≡ deny x2 y2 x1 y1 = red-red _ _ (ring p p-pos (reify atom) refl) in
+    λ i. (ap₂ fdiv a b i, ap₂ fdiv c e i)
+
+pub neutral-add : (P : Point) → Good P → add neutral P ≡ P
+neutral-add P g = add-comm neutral P ∙ add-neutral P g
+
+pub add-assoc' : (P Q R : Point) → Good P → Good Q → Good R → add (add P Q) R ≡ add P (add Q R)
+add-assoc' (x1, y1) (x2, y2) (x3, y3) g1 g2 g3 = add-assoc x1 y1 x2 y2 x3 y3 g1.2 g2.2 g3.2
+
+-- ---- [n]X, X added to itself n times (section 2).
+
+abbrev pub radd : ℕ → Point → Point
+radd zero P = neutral
+radd (suc n) P = add (radd n P) P
+
+pub good-radd : (P : Point) → Good P → (n : ℕ) → Good (radd n P)
+good-radd P g zero = good-neutral
+good-radd P g (suc n) = good-add (radd n P) P (good-radd P g n) g
+
+pub radd-one : (P : Point) → Good P → radd 1 P ≡ P
+radd-one P g = neutral-add P g
+
+pub radd-hom : (P : Point) → Good P → (m n : ℕ) → radd (m + n) P ≡ add (radd m P) (radd n P)
+radd-hom P g m zero =
+    let e : m + 0 ≡ m = omega in
+    ap (λ t. radd t P) e ∙ sym (add-neutral (radd m P) (good-radd P g m))
+radd-hom P g m (suc n) =
+    let e : m + suc n ≡ suc (m + n) = omega in
+    let s1 : radd (m + suc n) P ≡ add (radd (m + n) P) P = ap (λ t. radd t P) e in
+    s1 ∙ ap (λ q. add q P) (radd-hom P g m n) ∙ add-assoc' (radd m P) (radd n P) P (good-radd P g m) (good-radd P g n) g

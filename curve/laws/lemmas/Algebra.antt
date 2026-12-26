@@ -1,0 +1,26 @@
+-- Adapted from Mike Kelly, rattle-ed448 (MIT). See curve/third_party/README.md.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.laws.specs.Curve use d, fadd, fmul, fsub, p
+pub from Rattle.laws.specs.Lemmas.Field use eq-of-zero, ideal, p-pos, zero-mul, zero-of-eq
+
+-- The parts of Edwards addition, of (x1, y1) and (x2, y2): its x is numx/denx and its y numy/deny.
+abbrev pub tprod : ℕ → ℕ → ℕ → ℕ → ℕ
+tprod x1 y1 x2 y2 = fmul d (fmul (fmul x1 x2) (fmul y1 y2))
+
+abbrev pub numx : ℕ → ℕ → ℕ → ℕ → ℕ
+numx x1 y1 x2 y2 = fadd (fmul x1 y2) (fmul x2 y1)
+
+abbrev pub numy : ℕ → ℕ → ℕ → ℕ → ℕ
+numy x1 y1 x2 y2 = fsub (fmul y1 y2) (fmul x1 x2)
+
+abbrev pub denx : ℕ → ℕ → ℕ → ℕ → ℕ
+denx x1 y1 x2 y2 = fadd 1 (tprod x1 y1 x2 y2)
+
+abbrev pub deny : ℕ → ℕ → ℕ → ℕ → ℕ
+deny x1 y1 x2 y2 = fsub 1 (tprod x1 y1 x2 y2)
+
+-- ---- Points of the curve.
+
+-- The curve's equation, x^2 + y^2 - 1 - d x^2 y^2, modulo p.
+abbrev pub Cv : ℕ → ℕ → ℕ
+Cv x y = x * x + y * y + (p - 1) * (1 + d * (x * x) * (y * y))

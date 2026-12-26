@@ -1,0 +1,65 @@
+from native.Nat use zero-mul as zero-times
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use suc-mul
+from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, fdiv
+from Rattle.laws.specs.Lemmas.Group use Good, good-radd, radd, radd-hom, radd-one
+from Rattle.laws.specs.Lemmas.Projection use Rep, infinity, initial, read-rep, split, u
+from Rattle.laws.specs.Lemmas.Opposite use adjacent, flip
+from Rattle.laws.specs.Lemmas.Double use doubling, twice
+from Rattle.laws.specs.Lemmas.Differential use differential, plus
+from Rattle.laws.specs.Lemmas.Multiples use Pair, Steps, advance
+from Rattle.laws.specs.Lemmas.Zero use AtZero, move, read
+from Rattle.laws.specs.Lemmas.Kernel use zero-multiples
+
+abbrev pub Walk : Point → ℕ → Pair → Type 0
+Walk Q n pair = Rep (radd n Q) pair.0 × Rep (radd (suc n) Q) pair.1
+
+-- Transport along [i+j]Q = [i]Q + [j]Q only after the field step.
+join : (Q : Point) → Good Q → (i j k : ℕ) (q : Point) → i + j ≡ k →
+    Rep (add (radd i Q) (radd j Q)) q → Rep (radd k Q) q
+join Q g i j k q e =
+    subst (λ R. Rep R q) (sym (radd-hom Q g i j) ∙ ap (λ m. radd m Q) e)
+
+pub walk-step : (Q : Point) → Good Q → u Q ≢ 0 → Steps (u Q) (Walk Q)
+walk-step Q g nz n false (q, r) h =
+    let P = radd n Q in
+    let a = good-radd Q g n in
+    let b = good-radd Q g (suc n) in
+    (join Q g n n (2 * n + 0) (twice q) (omega) (doubling P q a h.0),
+     join Q g n (suc n) (suc (2 * n + 0)) (plus (u Q) q r) (omega)
+       (differential P (add P Q) Q q r a b (adjacent P Q a g) nz h.0 h.1))
+walk-step Q g nz n true (q, r) h =
+    let P = radd n Q in
+    let a = good-radd Q g n in
+    let b = good-radd Q g (suc n) in
+    (join Q g (suc n) n (2 * n + 1) (plus (u Q) r q) (omega)
+       (differential (add P Q) P Q r q b a (flip P (add P Q) Q (adjacent P Q a g)) nz h.1 h.0),
+     join Q g (suc n) (suc n) (suc (2 * n + 1)) (twice r) (omega) (doubling (add P Q) r b h.1))
+
+-- A zero starting coordinate needs no projective interpretation.
+abbrev pub Inv : Point → ℕ → Pair → Type 0
+Inv Q n pair = ((u Q ≡ 0) × AtZero n pair) ⊎ ((u Q ≢ 0) × Walk Q n pair)
+
+pub begin : (Q : Point) → Good Q → Inv Q 0 ((1, 0), (u Q, 1))
+begin Q g = elim (split (u Q)) [
+    inl e ↦ inl (e, inl (ap (λ v. ((1, 0), (v, 1))) e))
+  | inr h ↦ inr (h, (infinity, subst (λ P. Rep P (u Q, 1)) (sym (radd-one Q g)) (initial Q h))) ]
+
+pub preserve : (Q : Point) → Good Q → Steps (u Q) (Inv Q)
+preserve Q g n b pair (inl h) =
+    inl (h.0, subst (λ t. AtZero (2 * n + cond b 1 0) (advance t b pair)) (sym h.0) (move n b pair h.1))
+preserve Q g n b pair (inr h) = inr (h.0, walk-step Q g h.0 n b pair h.1)
+
+pub output : (Q : Point) → Good Q → (n : ℕ) (pair : Pair) → Inv Q n pair →
+    fdiv pair.0.0 pair.0.1 ≡ u (radd n Q)
+output Q g n pair (inl h) = read n pair h.1 ∙ sym (zero-multiples Q g h.0 n)
+output Q g n pair (inr h) = read-rep (radd n Q) pair.0 h.1.0
+
+pub compose : (B : Point) → Good B → (n m : ℕ) → radd n (radd m B) ≡ radd (n * m) B
+compose B g zero m = ap (λ i. radd i B) (sym (zero-times m))
+compose B g (suc n) m =
+    ap (λ P. add P (radd m B)) (compose B g n m)
+      ∙ sym (radd-hom B g (n * m) m) ∙ ap (λ i. radd i B) (sym (suc-mul n m))

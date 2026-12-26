@@ -18,7 +18,8 @@ pub(crate) fn public_key(secret: &[u8; 32]) -> [u8; 32]
     public
 }
 
-/// `None` if the other key makes the result the same for every secret.
+/// With each other's public keys, both sides get the same bytes. Return `None` for an all-zero result.
+/// Agreement alone says nothing about who else can compute those bytes.
 pub(crate) fn agreed(secret: &[u8; 32], theirs: &[u8; 32]) -> Option<[u8; 32]>
     ensures { result ≡ specs.agreed secret.now theirs.now }
 {

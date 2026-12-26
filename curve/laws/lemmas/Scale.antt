@@ -1,0 +1,32 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-eq_of_lt
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use fadd, fdiv, finv, fmul, fsub, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Edwards use eq-of-zero, ideal, nz-mul, p-pos, zero-mul, zero-of-eq
+from Rattle.laws.specs.Lemmas.Assoc use inv0
+from Rattle.laws.specs.Lemmas.Projection use NZ, Rep, cancel, minus
+
+-- The output may have an extra scale W on the left. The first
+-- equality forces W and X+Z both to be nonzero.
+pub scaled : (x N D X Z W L : ℕ) → Z < p → NZ L → NZ D →
+    ((X + Z) * W) % p ≡ (L * D) % p →
+    (minus X Z * W) % p ≡ (L * N) % p → Rep (x, fdiv N D) (X, Z)
+scaled x N D X Z W L small nl nd e f =
+    let bad : NZ ((X + Z) * W) = λ z. nz-mul L D nl nd (sym e ∙ z) in
+    let nw : NZ W = λ z. bad (zero-mul (X + Z) W z) in
+    let comm : ((X + Z) * W) % p ≡ (W * (X + Z)) % p = ring p p-pos (reify atom) refl in
+    let ns : NZ (X + Z) = λ z. bad (comm ∙ zero-mul W (X + Z) z) in
+    (small, ns, close (finv D) nw (inv0 D nd))
+  where
+    close : (i : ℕ) → NZ W → minus (D * i) 1 % p ≡ 0 → fsub X Z ≡ fmul (fadd X Z) (fmul N i)
+    close i nw hi =
+        let k : (L * N) % p ≡ (fadd X Z * fmul N i * W) % p =
+            eq-of-zero _ _ (ideal _ [ (p - 1) * N * i, (p - 1) * L * N ]
+              [ minus ((X + Z) * W) (L * D), minus (D * i) 1 ]
+              (zero-of-eq _ _ e, (hi, tt)) (ring p p-pos (reify atom) refl)) in
+        let sub : (X + p - Z % p) % p ≡ minus X Z % p = ring p p-pos (reify atom) refl in
+        ap (fsub X) (sym (mod-eq_of_lt small)) ∙ sub ∙ cancel (minus X Z) (fadd X Z * fmul N i) W nw (f ∙ k)

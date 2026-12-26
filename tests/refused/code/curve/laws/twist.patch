@@ -1,0 +1,7 @@
+Refused: lemmas/Twist/Projection.antt:47:
+--- a/lemmas/Twist/Projection.antt
++++ b/lemmas/Twist/Projection.antt
+@@ -18,2 +18,2 @@
+ abbrev pub bot : ℕ → ℕ
+-bot y = minus y 1 % p
++bot y = minus 1 y % p

@@ -1,0 +1,59 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-lt, mod-mod
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Curve use Point, add, d, fadd, fmul, fsub, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Edwards use Cv, complete, curve-zero, deny, eq-of-zero, ideal, numy, nz-mul, p-pos, zero-mul
+from Rattle.laws.specs.Lemmas.Group use Good
+from Rattle.laws.specs.Lemmas.Projection use NZ, Rep, minus
+from Rattle.laws.specs.Lemmas.Scale use scaled
+from Rattle.rfc7748.specs.Rfc7748 use a24
+from Rattle.laws.specs.Lemmas.Edwards use sq-zero
+
+-- RFC 7748 section 5 with A and B already computed.
+abbrev pub dbl : ℕ → ℕ → Point
+dbl A B =
+    let aa = fmul A A in
+    let bb = fmul B B in
+    let e = fsub aa bb in
+    (fmul aa bb, fmul e (fadd aa (fmul a24 e)))
+
+abbrev pub twice : Point → Point
+twice q = dbl (fadd q.0 q.1) (fsub q.0 q.1)
+
+-- The scale factor 121666 (1 - d y^2) is never zero.
+unit : (y : ℕ) → NZ (minus 1 (d * y * y))
+unit y z =
+    let h : minus (d * y * y) (1 * 1) % p ≡ 0 =
+        ideal _ [ p - 1 ] [ minus 1 (d * y * y) ] (z, tt) (ring p p-pos (reify atom) refl) in
+    let a = sq-zero 1 y h in
+    let b : (d * y * y) % p ≡ 1 = eq-of-zero (d * y * y) 1 h in
+    absurd (omega only (sym b ∙ zero-mul (d * y) y a))
+
+-- After B = A*y, the sum and difference of the two outputs are
+-- L times the denominator and numerator of y(2P), respectively.
+core : (x y A : ℕ) → Good (x, y) → NZ A →
+    Rep (add (x, y) (x, y)) (dbl A (fmul A y))
+core x y A g nz =
+    let c = curve-zero x y g.2 in
+    let w = A * A * A * A in
+    let L = w * (121666 * minus 1 (d * y * y)) in
+    let nl : NZ L = nz-mul w (121666 * minus 1 (d * y * y))
+        (nz-mul (A * A * A) A (nz-mul (A * A) A (nz-mul A A nz nz) nz) nz)
+        (nz-mul 121666 (minus 1 (d * y * y)) (λ z. absurd (omega only (z))) (unit y)) in
+    let q = dbl A (fmul A y) in
+    let D = deny x y x y in
+    let N = numy x y x y in
+    let s : ((q.0 + q.1) * 1) % p ≡ (L * D) % p =
+        eq-of-zero _ _ (ideal _ [ w * 121665 * y * y ] [ Cv x y ] (c, tt) (ring p p-pos (reify atom) refl)) in
+    let t : (minus q.0 q.1 * 1) % p ≡ (L * N) % p =
+        eq-of-zero _ _ (ideal _ [ w * 121666 ] [ Cv x y ] (c, tt) (ring p p-pos (reify atom) refl)) in
+    scaled (add (x, y) (x, y)).0 N D q.0 q.1 1 L (mod-lt _ p-pos) nl (complete x y x y g.2 g.2).1 s t
+
+pub doubling : (P q : Point) → Good P → Rep P q → Rep (add P P) (twice q)
+doubling (x, y) (X, Z) g r =
+    subst (λ b. Rep (add (x, y) (x, y)) (dbl (fadd X Z) b)) (sym r.2)
+      (core x y (fadd X Z) g (λ z. r.1 (sym (mod-mod _ p) ∙ z)))

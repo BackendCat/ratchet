@@ -1,0 +1,77 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mod-eq_of_lt, mod-mod
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.laws.specs.Lemmas.Twist.Curve use Point, fadd, fdiv, finv, fmul, fsub, neutral, p
+from Rattle.laws.specs.Lemmas.Ring use atom, ring
+from Rattle.laws.specs.Lemmas.Prime255 use mul-zero-p
+from Rattle.laws.specs.Lemmas.Twist.Edwards use eq-of-zero, ideal, nz-mul, p-pos, zero-mul, zero-of-eq
+from Rattle.laws.specs.Lemmas.Twist.Assoc use cross, div-rel, inv0, zero-of-mul
+from Rattle.laws.specs.Lemmas.Twist.Group use Good
+from Rattle.laws.specs.Lemmas.Zero use divide_zero
+
+pub from Rattle.laws.specs.Lemmas.Projection use NZ, cancel, minus, split, top
+-- For the twist, use (1+y)/(y-1). This exchanges the roles of
+-- X+Z and X-Z, so the same RFC state still represents the input.
+abbrev pub bot : ℕ → ℕ
+bot y = minus y 1 % p
+
+abbrev pub u : Point → ℕ
+u P = fdiv (top P.1) (bot P.1)
+
+pub no-zero : (y : ℕ) → u (0, y) ≢ 0 → NZ (bot y) × NZ (top y)
+no-zero y h =
+    (λ e. h (ap (fdiv (top y)) (sym (mod-mod _ p) ∙ e) ∙ divide_zero _),
+     λ e. h (ap (λ z. fdiv z (bot y)) (sym (mod-mod _ p) ∙ e) ∙ omega))
+
+pub affine : (y : ℕ) → u (0, y) ≢ 0 → minus (u (0, y) * bot y) (top y) % p ≡ 0
+affine y h = div-rel (top y) (bot y) (finv (bot y)) (inv0 (bot y) (no-zero y h).0)
+
+abbrev pub Rep : Point → Point → Type 0
+Rep P q = (q.1 < p) × NZ (minus q.0 q.1) × (fadd q.0 q.1 ≡ fmul (minus q.0 q.1 % p) P.1)
+
+pub reduced-sub : (X Z : ℕ) → Z < p → fsub X Z ≡ minus X Z % p
+reduced-sub X Z h =
+    let a : (X + p - Z % p) % p ≡ minus X Z % p = ring p p-pos (reify atom) refl in
+    ap (fsub X) (sym (mod-eq_of_lt h)) ∙ a
+
+pub infinity : Rep neutral (1, 0)
+infinity = (omega, λ e. absurd (omega only (e)), refl)
+
+start-core : (x y t : ℕ) → minus (t * bot y) (top y) % p ≡ 0 → Rep (x, y) (t, 1)
+start-core x y t a =
+    let two : ((minus t 1) * bot y) % p ≡ 2 =
+        eq-of-zero ((minus t 1) * bot y) 2
+          (ideal _ [ 1 ] [ minus (t * bot y) (top y) ] (a, tt) (ring p p-pos (reify atom) refl)) in
+    let nz : NZ (minus t 1) = λ e.
+        let r : ((minus t 1) * bot y) % p ≡ (bot y * (minus t 1)) % p = ring p p-pos (reify atom) refl in
+        absurd (omega only (sym two ∙ r ∙ zero-mul (bot y) (minus t 1) e)) in
+    let b : minus (t + 1) (minus t 1 % p * y) % p ≡ 0 =
+        ideal _ [ p - 1 ] [ minus (t * bot y) (top y) ] (a, tt) (ring p p-pos (reify atom) refl) in
+    (omega, nz, eq-of-zero (t + 1) (minus t 1 % p * y) b)
+
+pub initial : (P : Point) → u P ≢ 0 → Rep P (u P, 1)
+initial (x, y) h = start-core x y (u (x, y)) (affine y h)
+
+-- X(y-1) = Z(1+y), hence 2Z = (X-Z)(y-1).
+pub read-rep : (P q : Point) → Rep P q → fdiv q.0 q.1 ≡ u P
+read-rep (x, y) (X, Z) r =
+    let h : minus (X * bot y) (top y * Z) % p ≡ 0 =
+        ideal _ [ p - 1 ] [ minus (X + Z) (minus X Z % p * y) ]
+          (zero-of-eq (X + Z) (minus X Z % p * y) r.2, tt) (ring p p-pos (reify atom) refl) in
+    let k : ((minus X Z) * bot y) % p ≡ (2 * Z) % p =
+        eq-of-zero _ _ (ideal _ [ 1 ] [ minus (X * bot y) (top y * Z) ] (h, tt) (ring p p-pos (reify atom) refl)) in
+    go h k (split (bot y % p))
+  where
+    go : minus (X * bot y) (top y * Z) % p ≡ 0 → ((minus X Z) * bot y) % p ≡ (2 * Z) % p →
+        (bot y % p ≡ 0) ⊎ NZ (bot y) → fdiv X Z ≡ u (x, y)
+    go h k (inl z) =
+        let hz : (2 * Z) % p ≡ 0 = sym k ∙ zero-mul (minus X Z) (bot y) z in
+        let z0 : Z ≡ 0 = sym (mod-eq_of_lt r.0) ∙ elim (mul-zero-p 2 Z hz) [
+              inl e ↦ absurd (omega only (e)) | inr e ↦ e ] in
+        ap (fdiv X) z0 ∙ divide_zero X ∙ sym (ap (fdiv (top y)) (sym (mod-mod _ p) ∙ z) ∙ divide_zero _)
+    go h k (inr nz) =
+        let zz : NZ Z = λ e. nz-mul (minus X Z) (bot y) r.1 nz (k ∙ zero-mul 2 Z e) in
+        cross X Z (top y) (bot y) (finv Z) (finv (bot y)) h (inv0 Z zz) (inv0 (bot y) nz)

@@ -9,7 +9,7 @@ from Rattle.olm.specs.Agreement use agreed, first_fork, next_fork, public_key
 from Rattle.olm.specs.Chains use after, last, new_chain, next_chain
 from Rattle.olm.specs.Format use IsBeginning, IsLetter, Letter
 from Rattle.olm.specs.Lemmas.Chains use after-index, after-none
-from Rattle.olm.specs.Lemmas.Conversations use Agree, agrees, all-three, from-answer, started, three, letter-is, takes-next
+from Rattle.olm.specs.Lemmas.Conversations use agrees, all-three, from-answer, started, three, letter-is, takes-next
 from Rattle.olm.specs.Lemmas.Keys use public_key-length, public_key-top
 from Rattle.olm.specs.Lemmas.Lists use drop-one-more
 from Rattle.olm.specs.Receiving use HasNone, IsFirst, NoneBefore, Takes, fresh
@@ -83,13 +83,9 @@ after-add chain one zero = let sum : one ≡ one + 0 = omega in ap (after chain)
 after-add chain one (suc two) =
     let sum : suc (one + two) ≡ one + suc two = omega in ap next_chain (after-add chain one two) ∙ ap (after chain) sum
 
--- A new key is one that the other side has not seen, and both compute the same with it. The first is so unless the system gives
--- the same 32 bytes twice.
+-- Only the public key matters. X25519 ignores some bits, so different secret bytes can give the same public key.
 abbrev pub IsFresh : (writer other : Session) (given : List ℕ) → Type 0
-IsFresh writer other given =
-    NeedsKey writer.sending
-    → HasNone chain_key (public_key given) other.received
-      × ((own : List ℕ) (chain : Chain) → other.sending ≡ Going own chain → Agree given own)
+IsFresh writer other given = NeedsKey writer.sending → HasNone chain_key (public_key given) other.received
 
 going : (session after_it : Session) (given plain own : List ℕ) (chain : Chain) (message : Message)
     → session.sending ≡ Going own chain → IsWritten session given plain message after_it
@@ -144,11 +140,11 @@ writing-keeps one two now given plain message (same, begins, phase) written fres
           , (at, it, first, ap next_chain there ∙ after-one it.chain count))
     kept (inr (inl (own, chain, count, sending, answer, roots, follows))) =
         let (shared, agreement, (root, sends, received)) = answers one now given plain (public_key own) message answer written in
-        let (unseen, agree) = fresh_key (subst NeedsKey (sym answer) _) in
+        let unseen = fresh_key (subst NeedsKey (sym answer) _) in
         let fork_is : next_fork one.root shared ≡ next_fork two.root shared = ap (λ r. next_fork r shared) roots in
         inr (inr (inl
           ( own, given, shared, chain, 1, count, sending, same-chains own chain one now count received follows
-          , agrees given own shared (agree own chain sending) agreement
+          , agrees given own shared agreement
           , root ∙ ap (λ (f : Fork). f.root) fork_is
           , sends ∙ ap (λ (f : Fork). Going given (next_chain (new_chain f.chain))) fork_is ∙ ap (Going given) (begin-one (new_chain (next_fork two.root shared).chain))
           , unseen )))
@@ -469,7 +465,7 @@ written-waits writer reader now given plain message (same, begins, phase) (root,
     waits (inr (inr (inr (own, _, _, its, _, behind, sending, it, _, _, _, _)))) =
         (behind, inl (follows own its behind sending it))
     waits (inr (inl (own, its, count, sending, answer, roots, _))) =
-        let (unseen, agree) = fresh_key (subst NeedsKey (sym answer) _) in
+        let unseen = fresh_key (subst NeedsKey (sym answer) _) in
         let (shared, agreement, both) = from-answer writer.root given (agreed given (public_key own)) _
           (sym (ap (prepared_from writer.root given) answer) ∙ prepares) in
         let secrets : given ≡ secret = cc only both in
@@ -477,7 +473,7 @@ written-waits writer reader now given plain message (same, begins, phase) (root,
         ( 0
         , inr
             ( own, shared, its, sending
-            , subst (λ s. agreed own (public_key s) ≡ some shared) secrets (agrees given own shared (agree own its sending) agreement)
+            , subst (λ s. agreed own (public_key s) ≡ some shared) secrets (agrees given own shared agreement)
             , sym chains ∙ ap (λ r. new_chain (next_fork r shared).chain) roots ∙ sym (after-none _)
             , subst (λ s. HasNone chain_key (public_key s) reader.received) secrets unseen ) )
     waits (inr (inr (inl (own, new, shared, its, count, _, sending, _, agreement, root_is, answered_is, unseen)))) =
@@ -495,10 +491,9 @@ Begins one two =
     (identity base ratchet their_identity their_one_time : List ℕ)
     × (outbound identity base ratchet (public_key their_identity) (public_key their_one_time) ≡ some one)
     × (inbound their_identity their_one_time one.beginning (public_key ratchet) ≡ some two)
-    × Agree identity their_one_time × Agree base their_identity × Agree base their_one_time
 
 pub beginning-together : (one two : Session) → Begins one two → Together one two
-beginning-together one two (identity, base, ratchet, their_identity, their_one_time, out, into, agree_one, agree_two, agree_three) =
+beginning-together one two (identity, base, ratchet, their_identity, their_one_time, out, into) =
     let (x, y, z, first, second, third, there) = all-three _ _ _ _ one out in
     let fork = first_fork x y z in
     let key = public_key ratchet in
@@ -507,8 +502,8 @@ beginning-together one two (identity, base, ratchet, their_identity, their_one_t
     let begins_with : one.beginning ≡ beginning = ap (λ (s : Session). s.beginning) (sym there) in
     let starts : inbound their_identity their_one_time beginning key ≡ some (started beginning key fork) =
       three (λ a b c. started beginning key (first_fork a b c)) _ _ _ x y z
-        (agrees identity their_one_time x agree_one first) (agrees base their_identity y agree_two second)
-        (agrees base their_one_time z agree_three third) in
+        (agrees identity their_one_time x first) (agrees base their_identity y second)
+        (agrees base their_one_time z third) in
     let both : some (started beginning key fork) ≡ some two =
       sym starts ∙ ap (λ b. inbound their_identity their_one_time b key) (sym begins_with) ∙ into in
     let two_is : started beginning key fork ≡ two = cc only both in

@@ -72,6 +72,9 @@ local_path_override(
 ```
 
 Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
+For Megolm alone, depend on `"@ratchet//megolm"` and use `megolm` directly.
+This skips Olm and its agreement proof. The example pins the released version.
+The new [X25519 proof](curve/laws) is in 0.3.0 (unreleased).
 
 ## Calls
 
@@ -142,7 +145,8 @@ Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 In a build with proofs, AnTT checks without axioms or gaps, for every input:
 
 - `encrypt` gives the message that the description prescribes, and `decrypt` a text if and only if the description lets this session read it. After an error, nothing has changed.
-- [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. The same holds [for a room](megolm/lemmas/Conversations.antt). This has premises.
+- With each other's public keys, [both sides of X25519 get the same bytes](curve/laws). Olm still refuses an all-zero result.
+- [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. A new public ratchet key must be absent from the reader's kept chains. [Reading in a room](megolm/lemmas/Conversations.antt) relies on Ed25519 accepting the writer's signature.
 - `restore` accepts exactly the bytes that `save` can give.
 - A new room session comes with the reader that reads it from its first message on.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
@@ -155,6 +159,9 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 
 ## Others
 
+- [jiayaoqijia/x25519-dalek-rattle](https://github.com/jiayaoqijia/x25519-dalek-rattle/blob/dfebfe20910df773034c4a8795cb7296be8b1f21/x25519_dalek/specs/Lemmas/Agreement.antt)
+  has proved agreement for 32-byte keys since 21 December 2026. It uses its own X25519 definition and also treats a general starting point.
+  Ours uses the RFC function in our contracts, for any input lists. Keys on the wire still have 32 bytes.
 - [vodozemac](https://github.com/matrix-org/vodozemac), in Rust, is what Matrix clients use, and it was audited. Use it if you can. The code here is ported from it.
 - [signal-rattle](https://github.com/KotalaKishanReddy/signal-rattle) proves the security of Signal's protocol in a symbolic model in AnTT. It is about the protocol, and does not encrypt messages.
 
@@ -166,6 +173,7 @@ What is ours is under MIT, see [LICENSE](LICENSE). What is ported keeps its lice
 |---|---|
 | `olm`, `megolm` | Apache-2.0, ported from vodozemac: [licence](olm/licenses) |
 | `curve/ed25519` | Apache-2.0, ported from [rattle-crypto](https://github.com/safdafang/rattle-crypto): [licence](curve/licenses) |
+| `curve/laws` | MIT, with parts adapted from Mike Kelly's rattle-ed448 and from vintage. [Sources and licences](curve/third_party/README.md) |
 | `curve/third_party` | MIT, and Apache-2.0 in parts, copied from [rattle-x25519](https://github.com/mikekelly/rattle-x25519): [notices](curve/third_party/README.md) |
 | `hashing`, `sealing/aes_cbc` | MIT, with parts ported from RustCrypto and BearSSL: `licenses` in both |
 | `tests/vectors.py` | Apache-2.0 for the recovery keys, from [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) |

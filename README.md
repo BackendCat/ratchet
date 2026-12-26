@@ -169,15 +169,15 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 - Only version 3 messages with an 8-byte authentication code are supported.
 - No saved sessions of other libraries, and no passphrases: ask for the recovery key.
 
-[Measured](tests/speed.py) on an Intel Core Ultra 9 285H, for 100 bytes of text:
+[Medians](tests/speed.py), 100 bytes on a Core Ultra 9 285H. Here the driver uses a separate process. Vodozemac 0.10.0 runs in Python.
 
 | | here | vodozemac |
 |---|---|---|
 | begin a session | 0.16 ms | 0.24 ms |
 | write to a device | 0.05 ms | 0.02 ms |
 | write to a room, read there | 0.17 ms, 0.17 ms | 0.03 ms, 0.05 ms |
-| the worst forged first message | 1.4 ms | |
-| the worst message of a room | 1.7 ms | |
+| a forged first message | 1.4 ms | |
+| a late room message | 1.7 ms | |
 
 ## Guarantees
 

@@ -54,10 +54,11 @@ In [room](examples/room/src/main.rt) two devices share a room over a bad network
 
 ## Install
 
-Start in an empty directory on x86-64-v3 Linux. You need Bash, Git, GCC, Python 3, curl, GNU tar, zstd, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that already built, unofficially. These lines fetch it and the bot, and let it answer:
+Start in an empty directory on x86-64-v3 Linux. You need Bash, Git, GCC, Python 3, curl, GNU tar, zstd, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has an unofficial build. Fetch both and try the bot:
 
 ```sh
-curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v1.0.0.tar.gz | tar -xz &&
+command -v bazel >/dev/null &&
+  curl -fL https://github.com/BackendCat/ratchet/archive/refs/tags/v1.0.0.tar.gz | tar -xz &&
   cd ./ratchet-1.0.0 && mkdir -p .cache/upstream &&
   curl -fL https://github.com/BackendCat/rattle-prebuilt/releases/download/rattle-3237c1496/rattle-3237c1496-linux-x86_64.tar.zst |
   tar --zstd -xC .cache/upstream &&

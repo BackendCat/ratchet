@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "device",
+    deps = [
+        "//curve/ed25519",
+        "//matrix_encoding",
+        "//megolm",
+        "//olm",
+        "//pending",
+        "@rattle//library/std",
+    ],
+)

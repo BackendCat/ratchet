@@ -1,0 +1,105 @@
+//! Remembering a message and acting on it are separate commits.
+use crate::{Change, Device, Error};
+use megolm::{Decrypted, InboundGroupSession};
+
+#[derive(Drop)]
+pub(crate) struct Room {
+    pub(crate) reader: InboundGroupSession,
+    pub(crate) heard: Vec<Event>,
+}
+
+#[derive(Drop)]
+pub struct Event {
+    /// Only the old example files lack event ids.
+    pub id: Option<u64>,
+    pub text: Decrypted,
+    pub(crate) handled: bool,
+}
+
+#[derive(Drop)]
+pub enum Reading {
+    Fresh(Decrypted),
+    Repeat(u32),
+    Conflict,
+    Waiting,
+}
+
+impl Device {
+    pub(crate) fn install(&mut self, reader: InboundGroupSession) -> Result<(), Error> {
+        if let Some(room) = self.rooms.iter_mut().find(|room| room.reader.session_id() == reader.session_id()) {
+            if !reader.continues(&room.reader) {
+                return Err(Error::NoResult);
+            }
+            if reader.first_known_index() < room.reader.first_known_index() {
+                room.reader = reader;
+            }
+        } else {
+            self.rooms.push(Room { reader, heard: vec![] });
+        }
+        let waiting = std::mem::take(&mut self.waiting);
+        for (id, bytes) in waiting {
+            if matches!(self.record(id, &bytes), Reading::Waiting) {
+                self.waiting.push((id, bytes));
+            }
+        }
+        Ok(())
+    }
+
+    /// The event id must be stable and unique across the device.
+    pub fn read(mut self, id: u64, bytes: &[u8]) -> Change<Reading> {
+        if let Some((_, old)) = self.waiting.iter().find(|(event, _)| *event == id) {
+            let same = old.as_slice() == bytes;
+            return self.stage(if same { Reading::Waiting } else { Reading::Conflict });
+        }
+        let reading = self.record(id, bytes);
+        if matches!(&reading, Reading::Waiting) {
+            self.waiting.push((id, bytes.to_vec()));
+        }
+        self.stage(reading)
+    }
+
+    fn record(&mut self, id: u64, bytes: &[u8]) -> Reading {
+        let known = self.rooms.iter().any(|room| room.heard.iter().any(|it| it.id == Some(id)));
+        for room in &mut self.rooms {
+            let Ok(text) = room.reader.decrypt(bytes) else { continue };
+            if let Some(old) = room.heard.iter().find(|it| it.text.index == text.index) {
+                if old.id == Some(id) && old.text.plain == text.plain {
+                    return Reading::Repeat(text.index);
+                }
+                return Reading::Conflict;
+            }
+            if known {
+                return Reading::Conflict;
+            }
+            let copy = Decrypted { plain: text.plain.clone(), index: text.index };
+            room.heard.push(Event { id: Some(id), text: copy, handled: false });
+            return Reading::Fresh(text);
+        }
+        if known { Reading::Conflict } else { Reading::Waiting }
+    }
+
+    pub fn waiting(&self) -> &[(u64, Vec<u8>)] {
+        &self.waiting
+    }
+
+    pub fn unhandled(&self) -> Option<&Event> {
+        for room in &self.rooms {
+            if let Some(event) = room.heard.iter().find(|it| !it.handled) {
+                return Some(event);
+            }
+        }
+        None
+    }
+
+    /// Confirm only after an idempotent effect under this id.
+    pub fn handled(mut self, id: u64) -> Change<()> {
+        for room in &mut self.rooms {
+            for event in &mut room.heard {
+                if event.id == Some(id) {
+                    event.handled = true;
+                }
+            }
+        }
+        self.stage(())
+    }
+}

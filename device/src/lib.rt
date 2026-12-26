@@ -1,0 +1,205 @@
+//! A device for a pair of peers. Keep all their sessions, one current
+//! room writer and readers for old rooms. The owner supplies the store
+//! and authenticates the peer. For Matrix sync use a client-wide Pending.
+#![targets("x86_64-linux")]
+
+mod file;
+mod inbox;
+
+use ed25519::verify;
+use inbox::Room;
+pub use inbox::{Event, Reading};
+use megolm::{GroupSession, InboundGroupSession};
+use olm::{Account, Kind, Message, Session};
+use pending::Pending;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    OtherVersion,
+    Damaged,
+    /// Preparation failed. Reopen the last file.
+    NoResult,
+}
+
+#[derive(Clone, Copy)]
+pub struct Published {
+    pub identity: [u8; 32],
+    pub one_time: [u8; 32],
+    pub signing: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    Letter(Kind),
+    Room,
+    /// The old room example did not keep the destination.
+    Unknown,
+}
+
+#[derive(Drop)]
+pub struct Outgoing {
+    pub id: u64,
+    pub route: Route,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Device {
+    account: Account,
+    // The last one used writes. Crossed first letters need both sessions.
+    sessions: Vec<Session>,
+    sender: Option<GroupSession>,
+    rooms: Vec<Room>,
+    letters: Vec<Vec<u8>>,
+    waiting: Vec<(u64, Vec<u8>)>,
+    next: u64,
+    unsent: Vec<Outgoing>,
+}
+
+pub type Change<T> = Result<Pending<Device, T>, Error>;
+
+impl Device {
+    #[unconfined]
+    pub fn new() -> Change<()> {
+        let account = Account::new().ok().ok_or(Error::NoResult)?;
+        let device = Device {
+            account, sessions: vec![], sender: None, rooms: vec![], letters: vec![],
+            waiting: vec![], next: 0, unsent: vec![],
+        };
+        device.stage(())
+    }
+
+    fn stage<T: Drop>(self, output: T) -> Change<T> {
+        let file = self.file().ok_or(Error::Damaged)?;
+        Ok(Pending::new(file, self, output))
+    }
+
+    /// Repeat the same offer until confirmation.
+    #[unconfined]
+    pub fn offer(mut self) -> Change<Published> {
+        if self.account.one_time_keys().is_empty() {
+            self.account.generate_one_time_key().ok().ok_or(Error::NoResult)?;
+        }
+        let one_time = *self.account.one_time_keys().first().ok_or(Error::NoResult)?;
+        let identity = self.account.identity_key();
+        let signature = self.account.sign(&signed(&identity, &one_time));
+        let signing = self.account.signing_key();
+        self.stage(Published { identity, one_time, signing, signature })
+    }
+
+    pub fn was_published(mut self, keys: &Published) -> Change<()> {
+        self.account.mark_keys_as_published(&[keys.one_time]);
+        self.stage(())
+    }
+
+    #[unconfined]
+    pub fn first_letter(mut self, to: &Published, plain: &[u8]) -> Change<(u64, Message)> {
+        if !verify(&to.signing, &signed(&to.identity, &to.one_time), &to.signature) {
+            return Err(Error::NoResult);
+        }
+        self.sessions.push(self.account.begin_session(&to.identity, &to.one_time).ok().ok_or(Error::NoResult)?);
+        self.letter(plain)
+    }
+
+    #[unconfined]
+    pub fn letter(mut self, plain: &[u8]) -> Change<(u64, Message)> {
+        let letter = self.encrypted(plain)?;
+        self.stage(letter)
+    }
+
+    #[unconfined]
+    fn encrypted(&mut self, plain: &[u8]) -> Result<(u64, Message), Error> {
+        let session = self.sessions.last_mut().ok_or(Error::NoResult)?;
+        let message = session.encrypt(plain).ok().ok_or(Error::NoResult)?;
+        let id = self.queue(Route::Letter(message.kind), &message.bytes)?;
+        Ok((id, message))
+    }
+
+    /// Nobody can reconstruct this reader from the writer after the first send.
+    #[unconfined]
+    pub fn begin_room(mut self) -> Change<(u64, Message)> {
+        let (sender, reader) = GroupSession::new().ok().ok_or(Error::NoResult)?;
+        let letter = self.encrypted(&sender.session_key())?;
+        self.sender = Some(sender);
+        self.install(reader)?;
+        self.stage(letter)
+    }
+
+    /// One write for the entire batch, including all transaction ids.
+    pub fn write(mut self, texts: &[&[u8]]) -> Change<Vec<(u64, Vec<u8>)>> {
+        let mut batch = vec![];
+        for text in texts {
+            let sender = self.sender.as_mut().ok_or(Error::NoResult)?;
+            let bytes = sender.encrypt(text).ok_or(Error::NoResult)?;
+            let id = self.queue(Route::Room, &bytes)?;
+            batch.push((id, bytes));
+        }
+        self.stage(batch)
+    }
+
+    fn queue(&mut self, route: Route, bytes: &[u8]) -> Result<u64, Error> {
+        let id = self.next;
+        self.next = id.checked_add(1).ok_or(Error::NoResult)?;
+        self.unsent.push(Outgoing { id, route, bytes: bytes.to_vec() });
+        Ok(id)
+    }
+
+    pub fn was_sent(mut self, id: u64) -> Change<()> {
+        self.unsent.retain(|it| it.id != id);
+        self.stage(())
+    }
+
+    pub fn unsent(&self) -> &[Outgoing] {
+        &self.unsent
+    }
+
+    pub fn letters(&self) -> &[Vec<u8>] {
+        &self.letters
+    }
+
+    /// None means the letter was refused. An accepted first letter spends
+    /// the one-time key and keeps the session and its text in the same file.
+    pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>> {
+        let plain = self.decrypt(from, message);
+        if let Some(text) = &plain {
+            self.letters.push(text.clone());
+            // A Matrix client checks the authenticated JSON type and room here.
+            if let Ok(reader) = InboundGroupSession::new(text) {
+                self.install(reader)?;
+            }
+        }
+        self.stage(plain)
+    }
+
+    /// A first message can belong to a session that is there already, since the other side writes only such until it has an answer.
+    fn decrypt(&mut self, from: &[u8; 32], message: &Message) -> Option<Vec<u8>> {
+        for at in 0..self.sessions.len() {
+            let Some(session) = self.sessions.get_mut(at) else { break };
+            if message.kind == Kind::First && !session.is_begun_by(&message.bytes) {
+                continue;
+            }
+            match session.decrypt(message.kind, &message.bytes) {
+                Ok(plain) => {
+                    let session = self.sessions.remove(at);
+                    self.sessions.push(session);
+                    return Some(plain);
+                }
+                Err(_) if message.kind == Kind::First => return None,
+                Err(_) => {}
+            }
+        }
+        if message.kind == Kind::Later {
+            return None;
+        }
+        let (session, plain) = self.account.accept_session(from, &message.bytes).ok()?;
+        self.sessions.push(session);
+        Some(plain)
+    }
+}
+
+fn signed(identity: &[u8; 32], one_time: &[u8; 32]) -> Vec<u8> {
+    let mut bytes = identity.to_vec();
+    bytes.extend_from_slice(one_time);
+    bytes
+}

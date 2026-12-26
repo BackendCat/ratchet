@@ -6,6 +6,7 @@ rattle_library(
     name = "ratchet",
     deps = [
         "//curve/ed25519",
+        "//device",
         "//matrix_encoding",
         "//megolm",
         "//olm",

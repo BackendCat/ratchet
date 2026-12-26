@@ -1,0 +1,123 @@
+//! Secret, like the individual session files. Only restore the latest
+//! committed generation from a trusted store, while holding its lock.
+use crate::inbox::{Event, Room};
+use crate::{Device, Error, Outgoing, Route};
+use matrix_encoding::{from_base64, to_base64};
+use megolm::{Decrypted, GroupSession, InboundGroupSession};
+use olm::{Account, Kind, Session};
+
+const VERSION: &str = "ratchet-room 2";
+const OLD: &str = "ratchet-room 1";
+
+impl Device {
+    pub(crate) fn file(&self) -> Option<Vec<u8>> {
+        let mut text = format!("{VERSION}\naccount {}\nnext {}\n", to_base64(&self.account.save()), self.next);
+        for session in &self.sessions {
+            text.push_str(&format!("session {}\n", to_base64(&session.save())));
+        }
+        if let Some(sender) = &self.sender {
+            text.push_str(&format!("sender {}\n", to_base64(&sender.save())));
+        }
+        for room in &self.rooms {
+            let reader = room.reader.export_at(room.reader.first_known_index())?;
+            text.push_str(&format!("reader {}\n", to_base64(&reader)));
+            for it in &room.heard {
+                let index = it.text.index;
+                let plain = to_base64(&it.text.plain);
+                if let Some(id) = it.id {
+                    let state = if it.handled { "done" } else { "new" };
+                    text.push_str(&format!("{state}-{id}-{index} {plain}\n"));
+                } else {
+                    text.push_str(&format!("heard-{index} {plain}\n"));
+                }
+            }
+        }
+        for letter in &self.letters {
+            text.push_str(&format!("letter {}\n", to_base64(letter)));
+        }
+        for (id, bytes) in &self.waiting {
+            text.push_str(&format!("waiting-{id} {}\n", to_base64(bytes)));
+        }
+        for item in &self.unsent {
+            let route = match item.route {
+                Route::Letter(Kind::First) => "first",
+                Route::Letter(Kind::Later) => "later",
+                Route::Room => "room",
+                Route::Unknown => "unknown",
+            };
+            text.push_str(&format!("{route}-{} {}\n", item.id, to_base64(&item.bytes)));
+        }
+        text.push_str("end\n");
+        Some(text.into_bytes())
+    }
+
+    pub fn restore(bytes: &[u8]) -> Result<Device, Error> {
+        let text = str::from_utf8(bytes).ok().ok_or(Error::Damaged)?;
+        let mut lines = text.lines();
+        let version = lines.next().ok_or(Error::Damaged)?;
+        if version != VERSION && version != OLD {
+            return Err(Error::OtherVersion);
+        }
+        let device = restored(lines.collect(), version == OLD).ok_or(Error::Damaged)?;
+        Ok(device)
+    }
+}
+
+fn restored(mut lines: Vec<&str>, old: bool) -> Option<Device> {
+    if lines.pop()? != "end" {
+        return None;
+    }
+    let (mut account, mut sessions, mut rooms) = (None, vec![], vec![]);
+    let (mut sender, mut letters, mut unsent) = (None, vec![], vec![]);
+    let (mut next, mut waiting) = (None, vec![]);
+    let mut legacy = 0u64;
+    for line in lines {
+        let (name, value) = line.split_once(' ')?;
+        if name == "next" && !old && next.is_none() {
+            next = Some(value.parse().ok()?);
+            continue;
+        }
+        let bytes = from_base64(value)?;
+        match name {
+            "account" if account.is_none() => account = Some(Account::restore(&bytes)?),
+            "session" => sessions.push(Session::restore(&bytes)?),
+            "sender" if sender.is_none() => sender = Some(GroupSession::restore(&bytes)?),
+            "reader" => rooms.push(Room { reader: InboundGroupSession::import(&bytes).ok()?, heard: vec![] }),
+            "letter" => letters.push(bytes),
+            "unsent" if old => {
+                unsent.push(Outgoing { id: legacy, route: Route::Unknown, bytes });
+                legacy = legacy.checked_add(1)?;
+            }
+            _ => {
+                let (tag, rest) = name.split_once('-')?;
+                if tag == "heard" {
+                    let text = Decrypted { plain: bytes, index: rest.parse().ok()? };
+                    rooms.last_mut()?.heard.push(Event { id: None, text, handled: true });
+                } else if old {
+                    return None;
+                } else if tag == "new" || tag == "done" {
+                    let (id, index) = rest.split_once('-')?;
+                    let text = Decrypted { plain: bytes, index: index.parse().ok()? };
+                    rooms.last_mut()?.heard.push(Event { id: Some(id.parse().ok()?), text, handled: tag == "done" });
+                } else if tag == "waiting" {
+                    waiting.push((rest.parse().ok()?, bytes));
+                } else {
+                    let route = match tag {
+                        "first" => Route::Letter(Kind::First),
+                        "later" => Route::Letter(Kind::Later),
+                        "room" => Route::Room,
+                        "unknown" => Route::Unknown,
+                        _ => return None,
+                    };
+                    let id = rest.parse().ok()?;
+                    if id >= next? || unsent.iter().any(|item| item.id == id) {
+                        return None;
+                    }
+                    unsent.push(Outgoing { id, route, bytes });
+                }
+            }
+        }
+    }
+    let next = if old { legacy } else { next? };
+    Some(Device { account: account?, sessions, sender, rooms, letters, waiting, next, unsent })
+}

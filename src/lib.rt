@@ -5,6 +5,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
+pub use device;
 pub use ed25519::verify;
 pub use matrix_encoding::{from_base64, to_base64};
 pub use megolm;

@@ -13,7 +13,7 @@ copied=curve/third_party/rattle-x25519
 crates=(
   .cache/passhash/hashing/sha256 .cache/passhash/hashing/kdf hashing/sha2_512 sealing/third_party/rattle-tls:fips197_aes sealing/aes_cbc
   $copied/rfc7748 $copied/x25519 curve/ed25519 randomness matrix_encoding keys megolm olm
-  secret_storage pending .:ratchet
+  secret_storage pending device .:ratchet
 )
 out=.scratch/unproved
 mkdir -p $out

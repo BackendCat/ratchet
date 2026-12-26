@@ -1,0 +1,168 @@
+-- Project a history onto one sending chain. The lists are ghost history.
+-- Ack can remove a queued item, never the fact that it was available.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.megolm.specs.Lemmas.Ratchet use changed-index
+from Rattle.megolm.specs.Sessions use IsSent
+from Rattle.megolm.types use sent-GroupSession as GroupSession
+from Rattle.olm.specs.Chains use next_chain
+from Rattle.olm.specs.Sessions use IsWritten, Reads, prepared
+from Rattle.olm.specs.Format use Letter
+from Rattle.olm.types use chain-Chain as Chain, message-Message as Message, session-Session as Session
+from Rattle.olm.types.session-Sending use Answer, Chain as Going
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Text : Type 0
+Text = List ℕ
+
+-- A fresh Olm answer starts a new projection at its prepared chain.
+-- A continuing send must use the current chain, with no choice of index.
+pub data Write : ℕ → Text → ℕ → Type 0 where
+  room : (old new : GroupSession) (plain bytes : Text)
+      → IsSent old plain (Some bytes) new
+      → Write old.ratchet.index plain new.ratchet.index
+  letter : (old new : Session) (given plain : Text) (message : Message)
+      (root secret : Text) (before after : Chain)
+      → prepared old given ≡ Some (root, secret, before)
+      → IsWritten old given plain message new
+      → new.sending ≡ Going secret after
+      → Write before.index plain after.index
+
+pub advances : {i j : ℕ} {plain : Text} → Write i plain j → j ≡ i + 1
+advances (room old new plain bytes (_, _, is)) =
+    ap (λ (s : GroupSession). s.ratchet.index) is
+    ∙ changed-index old.ratchet.parts (old.ratchet.index + 1)
+advances (letter old new given plain message root secret before after ready
+    (r, k, chain, from_old, _, _, is) sending) =
+    let same : chain ≡ before = grind only (ready, from_old) in
+    let next : after.index ≡ chain.index + 1 = grind only (is, sending) in
+    next ∙ ap (λ (c : Chain). c.index + 1) same
+
+pub read-keeps-or-retires : (old new : Session) (it : Letter) (plain : Text)
+    → Reads old it plain new
+    → (new.sending ≡ old.sending) ⊎ (new.sending ≡ Answer it.ratchet_key)
+read-keeps-or-retires old new it plain (inl (_, _, _, _, _, is)) =
+    inl (ap (λ (s : Session). s.sending) is)
+read-keeps-or-retires old new it plain (inr (_, _, _, _, _, _, _, (_, is))) =
+    inr (ap (λ (s : Session). s.sending) is)
+
+abbrev pub Log : Type 0
+Log = List (ℕ × Text)
+
+abbrev pub Has : Log → ℕ → Text → Type 0
+Has [] i x = ⊥
+Has ((j, y) ∷ rest) i x = ((i ≡ j) × (x ≡ y)) ⊎ Has rest i x
+
+pub record Copy : Type 0 where
+  pub next : ℕ
+  pub log : Log
+
+pub record State : Type 0 where
+  pub disk : Copy
+  pub live : Copy
+  pub sent : Log
+
+abbrev pub start : ℕ → State
+start i = let first : Copy = record { next = i; log = [] } in
+    record { disk = first; live = first; sent = [] }
+
+abbrev pub stage : State → Text → ℕ → State
+stage s x j = record s { live = record { next = j; log = (s.live.next, x) ∷ s.live.log } }
+
+-- An uncertain save is either commit followed by restart or just restart.
+-- Consecutive writes form a batch. All other chains and reads that
+-- preserve the sender are stutters. A retired chain stops writing.
+pub data Run : State → Type 0 where
+  begin : (i : ℕ) → Run (start i)
+  write : {s : State} (x : Text) (j : ℕ) → Run s → Write s.live.next x j → Run (stage s x j)
+  commit : {s : State} → Run s → Run (record s { disk = s.live })
+  restart : {s : State} → Run s → Run (record s { live = s.disk })
+  send : {s : State} (i : ℕ) (x : Text) → Run s → Has s.disk.log i x
+      → Run (record s { sent = (i, x) ∷ s.sent })
+
+abbrev Includes : Log → Log → Type 0
+Includes large small = (i : ℕ) (x : Text) → Has small i x → Has large i x
+
+abbrev Safe : Copy → Type 0
+Safe c = ((i : ℕ) (x : Text) → Has c.log i x → i < c.next)
+    × ((i : ℕ) (x y : Text) → Has c.log i x → Has c.log i y → x ≡ y)
+
+extend : (c : Copy) (text : Text) (j : ℕ) → Safe c → j ≡ c.next + 1
+    → Safe (record { next = j; log = (c.next, text) ∷ c.log })
+extend c text j (bound, unique) step = (below, once)
+  where
+    below : (i : ℕ) (x : Text) → Has ((c.next, text) ∷ c.log) i x → i < j
+    below i x (inl (here, _)) = omega only (step, here)
+    below i x (inr old) = omega only (step, bound i x old)
+
+    once : (i : ℕ) (x y : Text) → Has ((c.next, text) ∷ c.log) i x → Has ((c.next, text) ∷ c.log) i y → x ≡ y
+    once i x y (inl (_, left)) (inl (_, right)) = left ∙ sym right
+    once i x y (inl (here, _)) (inr old) = absurd (omega only (here, bound i y old))
+    once i x y (inr old) (inl (here, _)) = absurd (omega only (here, bound i x old))
+    once i x y (inr left) (inr right) = unique i x y left right
+
+abbrev Sound : State → Type 0
+Sound s = Safe s.disk × Safe s.live × Includes s.live.log s.disk.log × Includes s.disk.log s.sent
+
+sound : {s : State} → Run s → Sound s
+sound (begin i) =
+    let empty : Safe (start i).disk = (λ _ _ h. absurd h, λ _ _ _ h. absurd h) in
+    (empty, empty, λ _ _ h. h, λ _ _ h. h)
+sound (write {s} x j run moved) =
+    let (disk, live, kept, sent) = sound run in
+    (disk, extend s.live x j live (advances moved), λ i y h. inr (kept i y h), sent)
+sound (commit run) =
+    let (_, live, kept, sent) = sound run in
+    (live, live, λ _ _ h. h, λ i x h. kept i x (sent i x h))
+sound (restart run) =
+    let (disk, _, _, sent) = sound run in
+    (disk, disk, λ _ _ h. h, sent)
+sound (send {s} i x run saved) =
+    let (disk, live, kept, sent) = sound run in
+    (disk, live, kept, λ j y h. elim h [
+      inl pair ↦ grind only (pair, saved)
+    | inr old ↦ sent j y old ])
+
+pub one-text : (s : State) → Run s → (i : ℕ) (x y : Text) → Has s.sent i x → Has s.sent i y → x ≡ y
+one-text s run i x y left right =
+    let (disk, _, _, sent) = sound run in
+    disk.1 i x y (sent i x left) (sent i y right)
+
+-- Both index witnesses in letter come from encrypt itself.
+pub from-olm : (old new : Session) (given plain : Text) (message : Message)
+    → IsWritten old given plain message new
+    → (root secret : Text) × (before after : Chain)
+      × (prepared old given ≡ Some (root, secret, before))
+      × (new.sending ≡ Going secret after)
+      × Write before.index plain after.index
+from-olm old new given plain message written =
+    let (root, secret, chain, ready, _, _, is) = written in
+    let sending = ap (λ (s : Session). s.sending) is in
+    (root, secret, chain, next_chain chain, ready, sending,
+      letter old new given plain message root secret chain (next_chain chain) ready written sending)
+
+-- A committed send after a lost reply is reachable for every successful write.
+pub after-lost-reply : (i j : ℕ) (x : Text) → Write i x j
+    → Run (record { disk = (stage (start i) x j).live;
+                    live = (stage (start i) x j).live;
+                    sent = [ (i, x) ] })
+after-lost-reply i j x moved =
+    send i x (restart (commit (write x j (begin i) moved))) (inl (refl, refl))
+
+-- No release, even a retransmission, can use the next durable position.
+pub spent : (s : State) → Run s → (i : ℕ) (x : Text) → Has s.sent i x → i < s.disk.next
+spent s run i x released =
+    let (disk, _, _, sent) = sound run in disk.0 i x (sent i x released)
+
+-- A stale copy would allow both branches separately. Their combined
+-- observations cannot have come from a single run when the texts differ.
+pub fork : (i j k : ℕ) (x y : Text) → Write i x j → Write i y k → (x ≡ y → ⊥)
+    → (first second : State) × Run first × Run second × Has first.sent i x × Has second.sent i y
+      × ((s : State) → Run s → Has s.sent i x → Has s.sent i y → ⊥)
+fork i j k x y left right different =
+    (record { disk = (stage (start i) x j).live; live = (stage (start i) x j).live; sent = [ (i, x) ] },
+     record { disk = (stage (start i) y k).live; live = (stage (start i) y k).live; sent = [ (i, y) ] },
+     after-lost-reply i j x left, after-lost-reply i k y right, inl (refl, refl), inl (refl, refl),
+     λ s run a b. different (one-text s run i x y a b))

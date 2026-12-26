@@ -143,7 +143,7 @@ impl Device {
         let (sender, reader) = GroupSession::new().ok().ok_or(Error::NoResult)?;
         let letter = self.encrypted(&sender.session_key())?;
         self.sender = Some(sender);
-        self.install(reader)?;
+        Self::install(&mut self.rooms, &mut self.waiting, reader)?;
         self.stage(letter)
     }
 
@@ -191,29 +191,40 @@ impl Device {
 
     /// None means the letter was refused. An accepted first letter spends
     /// the one-time key and keeps the session and its text in the same file.
-    pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>> {
-        let plain = self.decrypt(from, message);
+    pub fn receive(mut self, from: &[u8; 32], message: &Message) -> Change<Option<Vec<u8>>>
+        ensures kept {
+            (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
+                → p.write.next.letters ≡ self.letters ++ [ text ]
+        }
+        ensures sending {
+            (p : _) → result ≡ Ok p → (p.write.next.sender ≡ self.sender)
+                × (p.write.next.unsent ≡ self.unsent) × (p.write.next.next ≡ self.next)
+        }
+    {
+        let plain = Self::decrypt(&mut self.account, &mut self.sessions, from, message);
         if let Some(text) = &plain {
             self.letters.push(text.clone());
             // A Matrix client checks the authenticated JSON type and room here.
             if let Ok(reader) = InboundGroupSession::new(text) {
-                self.install(reader)?;
+                Self::install(&mut self.rooms, &mut self.waiting, reader)?;
             }
         }
         self.stage(plain)
     }
 
     /// A first message can belong to a session that is there already, since the other side writes only such until it has an answer.
-    fn decrypt(&mut self, from: &[u8; 32], message: &Message) -> Option<Vec<u8>> {
-        for at in 0..self.sessions.len() {
-            let Some(session) = self.sessions.get_mut(at) else { break };
+    fn decrypt(
+        account: &mut Account, sessions: &mut Vec<Session>, from: &[u8; 32], message: &Message,
+    ) -> Option<Vec<u8>> {
+        for at in 0..sessions.len() {
+            let Some(session) = sessions.get_mut(at) else { break };
             if message.kind == Kind::First && !session.is_begun_by(&message.bytes) {
                 continue;
             }
             match session.decrypt(message.kind, &message.bytes) {
                 Ok(plain) => {
-                    let session = self.sessions.remove(at);
-                    self.sessions.push(session);
+                    let session = sessions.remove(at);
+                    sessions.push(session);
                     return Some(plain);
                 }
                 Err(_) if message.kind == Kind::First => return None,
@@ -223,8 +234,8 @@ impl Device {
         if message.kind == Kind::Later {
             return None;
         }
-        let (session, plain) = self.account.accept_session(from, &message.bytes).ok()?;
-        self.sessions.push(session);
+        let (session, plain) = account.accept_session(from, &message.bytes).ok()?;
+        sessions.push(session);
         Some(plain)
     }
 }

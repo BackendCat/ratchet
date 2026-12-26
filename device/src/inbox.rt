@@ -25,8 +25,10 @@ pub enum Reading {
 }
 
 impl Device {
-    pub(crate) fn install(&mut self, reader: InboundGroupSession) -> Result<(), Error> {
-        if let Some(room) = self.rooms.iter_mut().find(|room| room.reader.session_id() == reader.session_id()) {
+    pub(crate) fn install(
+        rooms: &mut Vec<Room>, waiting: &mut Vec<(u64, Vec<u8>)>, reader: InboundGroupSession,
+    ) -> Result<(), Error> {
+        if let Some(room) = rooms.iter_mut().find(|room| room.reader.session_id() == reader.session_id()) {
             if !reader.continues(&room.reader) {
                 return Err(Error::NoResult);
             }
@@ -34,12 +36,12 @@ impl Device {
                 room.reader = reader;
             }
         } else {
-            self.rooms.push(Room { reader, heard: vec![] });
+            rooms.push(Room { reader, heard: vec![] });
         }
-        let waiting = std::mem::take(&mut self.waiting);
-        for (id, bytes) in waiting {
-            if matches!(self.record(id, &bytes), Reading::Waiting) {
-                self.waiting.push((id, bytes));
+        let queued = std::mem::take(waiting);
+        for (id, bytes) in queued {
+            if matches!(Self::record(rooms, id, &bytes), Reading::Waiting) {
+                waiting.push((id, bytes));
             }
         }
         Ok(())
@@ -51,16 +53,16 @@ impl Device {
             let same = old.as_slice() == bytes;
             return self.stage(if same { Reading::Waiting } else { Reading::Conflict });
         }
-        let reading = self.record(id, bytes);
+        let reading = Self::record(&mut self.rooms, id, bytes);
         if matches!(&reading, Reading::Waiting) {
             self.waiting.push((id, bytes.to_vec()));
         }
         self.stage(reading)
     }
 
-    fn record(&mut self, id: u64, bytes: &[u8]) -> Reading {
-        let known = self.rooms.iter().any(|room| room.heard.iter().any(|it| it.id == Some(id)));
-        for room in &mut self.rooms {
+    fn record(rooms: &mut [Room], id: u64, bytes: &[u8]) -> Reading {
+        let known = rooms.iter().any(|room| room.heard.iter().any(|it| it.id == Some(id)));
+        for room in rooms {
             let Ok(text) = room.reader.decrypt(bytes) else { continue };
             if let Some(old) = room.heard.iter().find(|it| it.text.index == text.index) {
                 if old.id == Some(id) && old.text.plain == text.plain {

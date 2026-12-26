@@ -166,8 +166,9 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 - With each other's public keys, [both sides of X25519 get the same bytes](curve/laws). Olm still refuses an all-zero result.
 - [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. A new public ratchet key must be absent from the reader's kept chains. [Reading in a room](megolm/lemmas/Conversations.antt) relies on Ed25519 accepting the writer's signature.
 - For individual accounts and sessions, `restore` accepts exactly the bytes that `save` can give.
-- In [any history of saves, crashes and restarts](docs/history.md), a place in a sending chain is used for one text only. This takes a store for granted that is honest, whole
-  and the only one. That a device's file holds all of the device is tested, not proved.
+- In [one history of saves, crashes and restarts](docs/history.md), all messages sent at the same position in a chain have the same text.
+  This assumes one honest store, whole commits and no sending before commit. A later draft can reuse a discarded draft's position.
+  Tests check that the device file holds the whole device.
 - A new room session comes with the reader that reads it from its first message on, if Ed25519 accepts its signatures.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
 - Each secret key comes from a request of its own to the kernel.

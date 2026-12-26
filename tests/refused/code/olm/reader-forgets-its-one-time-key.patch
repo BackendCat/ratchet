@@ -1,0 +1,20 @@
+The contract and the code of the reading side agree here, but the writer computes something else.
+Refused: Together.antt
+--- a/src/session.rt
++++ b/src/session.rt
+@@ -87,5 +87,5 @@
+         let first = agreed(one_time, &beginning.identity)?;
+         let second = agreed(identity, &beginning.base)?;
+-        let third = agreed(one_time, &beginning.base)?;
++        let third = agreed(identity, &beginning.base)?;
+         let Fork { root, chain } = first_fork(&first, &second, &third);
+         let received = vec![Received::new(*ratchet_key, chain)];
+--- a/specs/Sessions.antt
++++ b/specs/Sessions.antt
+@@ -45,5 +45,5 @@
+ abbrev pub inbound : (identity one_time : List ℕ) (beginning : Beginning) (ratchet_key : List ℕ) → Option Session
+ inbound identity one_time beginning ratchet_key =
+-    if_all (agreed one_time beginning.identity) (agreed identity beginning.base) (agreed one_time beginning.base) λ a b c.
++    if_all (agreed one_time beginning.identity) (agreed identity beginning.base) (agreed identity beginning.base) λ a b c.
+       let start = first_fork a b c in
+       record {

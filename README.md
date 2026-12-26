@@ -54,7 +54,7 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v0.2.0",
+    tag = "v0.3.0",
 )
 
 bazel_dep(name = "passhash")
@@ -73,8 +73,7 @@ local_path_override(
 
 Then put `"@ratchet//:ratchet"` in the `deps` of your `rattle_binary`.
 For Megolm alone, depend on `"@ratchet//megolm"` and use `megolm` directly.
-This skips Olm and its agreement proof. The example pins the released version.
-The new [X25519 proof](curve/laws) is in 0.3.0 (unreleased).
+This skips Olm and its agreement proof.
 
 ## Calls
 
@@ -148,7 +147,7 @@ In a build with proofs, AnTT checks without axioms or gaps, for every input:
 - With each other's public keys, [both sides of X25519 get the same bytes](curve/laws). Olm still refuses an all-zero result.
 - [After any exchange](olm/lemmas/Together.antt) of two Olm sessions, with messages late, lost or crossing, the next message is read by the other side, if at most 2000 are missing. A new public ratchet key must be absent from the reader's kept chains. [Reading in a room](megolm/lemmas/Conversations.antt) relies on Ed25519 accepting the writer's signature.
 - `restore` accepts exactly the bytes that `save` can give.
-- A new room session comes with the reader that reads it from its first message on.
+- A new room session comes with the reader that reads it from its first message on, if Ed25519 accepts its signatures.
 - A recovery key and a secret are read if and only if Matrix's specification says so, and what was sealed is opened again.
 - Each secret key comes from a request of its own to the kernel.
 - No call panics or reads outside of its memory, unless memory runs out.

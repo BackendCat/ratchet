@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are about version 0.3.0, which is not released yet. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Tests* run the same code,
+The rows are about version 0.3.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -66,7 +66,7 @@ Both sides can get zero. Agreement does not prove that nobody else can find the 
 | `restore(save())` gives the same account or session, with the kept secrets | proof, tests | `save`, `restore`, `Invariants.antt`; `compare.py: again` |
 | Any other bytes give `None`: cut, longer, of another kind, or a state with more keys, chains or missing messages than are kept, with a chain twice, the missing ones out of order, or a one-time key whose halves don't belong together. That a state is old, or was put together by somebody, it can't tell | proof, tests | `restore`; `vectors.py`, `compare.py: compare_unsound_saves` |
 | An Olm session takes at most 7,949 bytes, an account 66,199, a room 165 | proof of the limits, sizes counted by hand | `IsSession`, `IsAccount` |
-| A state of 0.1.0 is read by each later version, and so are the messages that it still waited for | tests with states that the released version saved. Each release adds its own | `states.py`, `states/0.1.0.json` |
+| A state of a released version is read by each later one, and so are the messages that it still waited for | tests with states that each release saved | `states.py`, `states/` |
 
 **Read and write the secret storage**
 

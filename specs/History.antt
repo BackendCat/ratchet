@@ -1,7 +1,7 @@
 -- Project a history onto one sending chain. The lists are ghost history.
 -- Ack can remove a queued item, never the fact that it was available.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.device.specs use Batch
+from Rattle.device.specs use Answered, Batch
 from Rattle.device.specs.Batch use empty, more
 from Rattle.device.types use Device
 from Rattle.megolm.specs.Lemmas.Ratchet use changed-index
@@ -254,3 +254,18 @@ from-batch (more first old new texts rest text sent id bytes prior wrote) s run 
     let step = subst (λ n. Write n text.now after.ratchet.index) same (room before after text.now bytes encrypted) in
     (stage live text.now after.ratchet.index, write text.now after.ratchet.index so-far step,
      (after, ap (λ (d : Device). d.sender) changed, refl), disk, released)
+
+-- A batch changes neither the receipt nor the peer. This also covers
+-- the empty answer that only marks a command as handled.
+pub batch-keeps : {first last : Device} {texts rest output : _}
+    → Batch first last texts rest output → (last.rooms ≡ first.rooms) × (last.peer ≡ first.peer)
+batch-keeps (empty d texts) = (refl, refl)
+batch-keeps (more first old new texts rest text sent id bytes prior (_, _, _, _, (_, changed))) =
+    let (rooms, peer) = batch-keeps prior in
+    (ap (λ (d : Device). d.rooms) changed ∙ rooms, ap (λ (d : Device). d.peer) changed ∙ peer)
+
+pub from-answer : {first last : Device} {id texts output : _}
+    → Answered first last id texts output → (s : State) → Run s → At first s
+    → (end : State) × Run end × At last end × (end.disk ≡ s.disk) × (end.sent ≡ s.sent)
+from-answer (done, _, (same, _, _), batch) s run (writer, holds, index) =
+    from-batch batch s run (writer, same ∙ holds, index)

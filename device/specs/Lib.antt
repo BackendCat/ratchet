@@ -1,7 +1,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.device.types use Device, Route, Room, Letter
 from Rattle.megolm.types use sent-GroupSession as GroupSession
-from Rattle.megolm.specs.Sessions use IsSent
+from Rattle.megolm.specs.Sessions use IsNew, IsSent, own_reader, session_key
 from Rattle.olm.specs.Sessions use IsWrittenNow
 from Rattle.olm.types use session-Session as Session, message-Message as Message
 from Rattle.core.specs.Sequences.Slice use HasAt
@@ -37,3 +37,11 @@ WroteLetter old new plain id message =
     let at = length old.sessions - 1 in
     (before after : Session) × HasAt old.sessions at before × IsWrittenNow before plain message after
     × Queued (record old { sessions = set old.sessions at after }) new (Letter message.kind) message.bytes id
+
+abbrev pub Started : Device → Device → ℕ → Message → Type 0
+Started old new id message =
+    (sender : GroupSession) × (sent : Device) × IsNew sender
+    × WroteLetter old sent (session_key sender) id message
+    × (new ≡ record sent {
+        sender = Some sender; rooms = sent.rooms ++ [ record { reader = own_reader sender; heard = [] } ]
+      })

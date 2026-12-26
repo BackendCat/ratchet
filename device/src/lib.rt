@@ -139,11 +139,18 @@ impl Device {
     #[partial]
     #[unconfined]
     #[never_panics]
-    pub fn begin_room(mut self) -> Change<(u64, Message)> {
+    pub fn begin_room(mut self) -> Change<(u64, Message)>
+        ensures {
+            (p : _) → result ≡ Ok p → specs.Started self p.write.next p.write.output.0 p.write.output.1
+        }
+    {
         let (sender, reader) = GroupSession::new().ok().ok_or(Error::NoResult)?;
+        if self.rooms.iter().any(|room| room.reader.session_id() == sender.session_id()) {
+            return Err(Error::NoResult);
+        }
         let letter = self.encrypted(&sender.session_key())?;
         self.sender = Some(sender);
-        Self::install(&mut self.rooms, &mut self.waiting, reader)?;
+        self.rooms.push(Room { reader, heard: vec![] });
         self.stage(letter)
     }
 

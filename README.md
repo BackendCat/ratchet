@@ -2,10 +2,7 @@
 
 The end-to-end encryption of the chat protocol [Matrix](https://matrix.org) for programs in [Rattle](https://github.com/anthropics/rattle): Olm between two devices, Megolm for the messages of a room, and the secret storage from which a client takes the key to verify itself.
 
-Use the Rattle library with `bazel_dep(name = "ratchet")` and the
-[overrides and caller](docs/first-use.md). `StorageKey::from_text("bad input", None)` returns an error.
-In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `retype recovery text`.
-Check [what can change](docs/guarantees.md#using-another-release) before updating.
+To use it in your own Rattle project, copy the [complete example](docs/first-use.md) and build it. Before you move to a newer version, read [what can change](docs/guarantees.md#using-another-release).
 
 [![proved build](https://github.com/BackendCat/ratchet/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/ratchet/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)

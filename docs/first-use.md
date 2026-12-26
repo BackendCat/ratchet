@@ -2,7 +2,7 @@
 
 This caller uses the public ratchet tag `v1.0.0`. Match on `Result<StorageKey, KeyError>`. Bad text, a failed check and a different key are separate errors. Passing `None` checks the encoding but cannot establish which account the key belongs to. Supply the stored key check when available. Key creation can fail if randomness is unavailable.
 
-Start in an empty directory on x86-64 Linux with AVX2. Use Bash, Git, GCC, Python 3, curl,
+Start in an empty directory on x86-64-v3 Linux. Use Bash, Git, GCC, Python 3, curl,
 GNU tar, zstd, sha256sum and Bazelisk installed as `bazel`. The compiler
 archive is the unofficial Rattle build used in CI. The root module supplies
 all overrides, including those needed by dependencies.

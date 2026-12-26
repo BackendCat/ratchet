@@ -1,0 +1,8 @@
+Refused: impl-Device-write
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -164,3 +164,3 @@
+         }
+-        self.stage(batch)
++        self.stage(vec![])
+     }

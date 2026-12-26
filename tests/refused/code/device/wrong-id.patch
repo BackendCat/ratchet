@@ -1,0 +1,8 @@
+Refused: impl-Device-queue
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -179,3 +179,3 @@
+     {
+-        let id = self.next;
++        let id = 0u64;
+         self.next = id.checked_add(1).ok_or(Error::NoResult)?;

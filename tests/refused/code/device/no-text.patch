@@ -1,0 +1,8 @@
+Refused: impl-Device-receive
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -212,3 +212,3 @@
+         if let Some(text) = &plain {
+-            self.letters.push(text.clone());
++            self.letters.push(vec![]);
+             // A Matrix client checks the authenticated JSON type and room here.

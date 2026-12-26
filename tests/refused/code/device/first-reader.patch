@@ -1,0 +1,8 @@
+Refused: impl-Device-begin_room
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -152,3 +152,3 @@
+         self.sender = Some(sender);
+-        self.rooms.push(Room { reader, heard: vec![] });
++        drop(reader);
+         self.stage(letter)

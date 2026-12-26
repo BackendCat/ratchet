@@ -33,7 +33,7 @@ pub(crate) struct OneTimeKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionError {
     NoRandomness,
-    /// One of the other side's keys makes a shared secret the same for everyone.
+    /// One of the three X25519 results was all zero.
     WeakKey,
     /// The message names another identity key than the one that the caller expects.
     OtherIdentity,

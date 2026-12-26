@@ -32,7 +32,7 @@ pub struct Session {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncryptError {
     NoRandomness,
-    /// The other side's key makes the shared secret the same for everyone.
+    /// X25519 with the other side's ratchet key gave all zero bytes.
     WeakKey,
     /// The chain has no index left. An answer from the other side begins a new one.
     Exhausted,
@@ -47,7 +47,7 @@ pub enum ReadError {
     OtherSession,
     /// Its ratchet key is neither one that this session still knows nor one that can come next.
     UnknownChain,
-    /// The other side's key makes the shared secret the same for everyone.
+    /// X25519 with the other side's ratchet key gave all zero bytes.
     WeakKey,
     /// It was read before, or it was missing for so long that its secret is no longer kept.
     Used,

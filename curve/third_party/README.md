@@ -11,6 +11,7 @@
 - Changed in two places: the path of `rfc7748` in `x25519/BUILD.bazel`, and `x25519/specs/Allows.antt`, which is ours, with
   its line in `x25519/specs/Lib.antt`. It promises that the calls have no effects, which total callers need.
 - Its comments name files that are not copied, such as `docs/PORTING.md`, which stands here as `PORTING.md`.
+  The paths `third_party/hacl-star` and `third_party/libcrux` in its NOTICE are `hacl-star` and `libcrux` beside that file.
 
 Code that is ported or changed and not copied names its source at the top of its own file.
 

@@ -106,9 +106,9 @@ Putting the outbox in a separate transaction can lose a message or use a key twi
 | The readers that others gave you, each with its room and who sent it | the same | Their messages can't be read. Ask for the key again. | Check the same limit. Newer readers are missing. |
 | The texts that letters brought | yours | Olm never reads a letter again. | The newer ones are missing. |
 | Which index of a room was which event | yours | A repeated message looks like a new one. | The same, for the newer ones. Reading the room again from there fills it. |
-| What you wrote and the server has not confirmed, as it was encrypted | yours | It never arrives. | From the same device it goes out again, and the server knows it by its id, if it still remembers. From a new one it would be there twice. |
+| Unconfirmed outgoing ciphertext | yours | The server may have it. Otherwise you lose the retry. | A retry can duplicate it if the server forgot the id or you changed devices. |
 
-None of these bytes are encrypted, and whoever has them reads along. Let only the owner open the file.
+The saved state is unencrypted and includes outgoing ciphertext. Let only the owner open it.
 
 A "letter" is a message between two devices (Olm) here, and a "message" is one in a room (Megolm).
 

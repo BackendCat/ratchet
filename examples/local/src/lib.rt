@@ -45,6 +45,8 @@ impl Local {
             Err(error) => return Err(Trouble::File(error)),
             Ok(_) => return Err(Trouble::NotEmpty),
         }
+        // The examples have just created this directory. Keep its name too.
+        File::open(format!("{folder}/.."))?.sync_all()?;
         let (local, ()) = place.save(Device::new()?)?;
         Ok(local)
     }

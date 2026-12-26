@@ -61,7 +61,8 @@ impl Device {
         }
         let queued = std::mem::take(waiting);
         for (id, bytes) in queued {
-            if matches!(Self::record(rooms, id, &bytes), Reading::Waiting) {
+            // There is no caller here to hear about a conflict. Keep it for read or give_up.
+            if matches!(Self::record(rooms, id, &bytes), Reading::Waiting | Reading::Conflict) {
                 waiting.push((id, bytes));
             }
         }
@@ -72,12 +73,18 @@ impl Device {
     pub fn read(mut self, id: u64, bytes: &[u8]) -> Change<Reading>
         ensures { (p : _) → result ≡ Ok p → specs.SameWriter self p.write.next × (p.write.next.peer ≡ self.peer) }
     {
-        if let Some((_, old)) = self.waiting.iter().find(|(event, _)| *event == id) {
-            let same = old.as_slice() == bytes;
-            return self.stage(if same { Reading::Waiting } else { Reading::Conflict });
+        let waiting = self.waiting.iter().find(|(event, _)| *event == id);
+        if let Some((_, old)) = waiting {
+            if old.as_slice() != bytes {
+                return self.stage(Reading::Conflict);
+            }
         }
         let reading = Self::record(&mut self.rooms, id, bytes);
-        if matches!(&reading, Reading::Waiting) {
+        if waiting.is_some() {
+            if matches!(&reading, Reading::Fresh(_) | Reading::Repeat(_)) {
+                self.waiting.retain(|(event, _)| *event != id);
+            }
+        } else if matches!(&reading, Reading::Waiting) {
             self.waiting.push((id, bytes.to_vec()));
         }
         self.stage(reading)

@@ -299,3 +299,23 @@ fn changed_after_handling() {
     let (bob, changed) = save(bob.read(7, two), &mut b);
     assert!(matches!(changed, Reading::Conflict) && bob.unhandled().is_none());
 }
+
+/// Two different ids claim one position before its key arrives.
+#[test]
+#[unconfined]
+fn late_conflict() {
+    let (mut a, mut b, from, _) = pair();
+    let (alice, (_, key)) = save(Device::restore(&a).unwrap().begin_room(), &mut a);
+    let (_, sent) = save(alice.write(&[b"command"]), &mut a);
+    let bytes = &sent.first().unwrap().1;
+    let (bob, _) = save(Device::restore(&b).unwrap().read(11, bytes), &mut b);
+    let (bob, _) = save(bob.read(12, bytes), &mut b);
+    save(bob.receive(&from, &key), &mut b);
+    let bob = Device::restore(&b).unwrap();
+    assert!(bob.unhandled().unwrap().id == 11);
+    assert!(bob.waiting().len() == 1 && bob.waiting().first().unwrap().0 == 12);
+    let (bob, status) = save(bob.read(12, bytes), &mut b);
+    assert!(matches!(status, Reading::Conflict));
+    let (bob, ()) = save(bob.give_up(12), &mut b);
+    assert!(bob.waiting().is_empty() && bob.unhandled().unwrap().id == 11);
+}

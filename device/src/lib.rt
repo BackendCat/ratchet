@@ -255,6 +255,11 @@ impl Device {
             (p : _) → result ≡ Ok p → self.peer ≢ None → self.peer ≢ Some from.now
                 → (p.write.output ≡ None) × (p.write.next ≡ self)
         }
+        ensures unread {
+            (p : _) → result ≡ Ok p → p.write.output ≡ None
+                → (p.write.next.peer ≡ self.peer) × (p.write.next.letters ≡ self.letters)
+                  × (p.write.next.rooms ≡ self.rooms) × (p.write.next.waiting ≡ self.waiting)
+        }
         ensures kept {
             (p text : _) → result ≡ Ok p → p.write.output ≡ Some text
                 → p.write.next.letters ≡ self.letters ++ [ text ]

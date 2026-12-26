@@ -159,7 +159,7 @@ For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-w
 |---|---|
 | `Gone` | If you have stored what this message said, nothing. Else it came too late and is lost: ask again for a room key that you lack. |
 | `OtherSession` | It begins one: see `accept_session`. |
-| `UnknownChain`, `Code`, `Gap` | Try the other sessions with this sender. If none reads it, begin a new one and write in it, at most once an hour. The same goes for `UnknownKey` from `accept_session`. What the message said is lost. |
+| `UnknownChain`, `Code`, `Gap` | Try other sessions. For `Gap`, keep the letter and retry after earlier letters arrive. If needed, also for `UnknownKey`, start at most one session per hour per device. A new session cannot recover old letters. |
 | `Malformed`, `WeakKey`, `Text` | Drop the message. |
 
 ## Limits

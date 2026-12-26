@@ -199,4 +199,4 @@ keep the old file as long as you want to read old messages, each time from a fre
 
 **`decrypt` gives `Gone`.** The secret for this letter is not there any more. Most often you have read it, and the server has sent it again. But it can also have come too late: a session keeps the secrets of only the 40 newest letters that are missing in a chain. Then **you have never seen it**. The session can't tell, and a forged letter can give this answer too. So look whether you have the id of its event. If not, treat it as lost: if you lack the key of a room, ask for it again.
 
-**`UnknownKey`, or no session reads a letter.** What it said is lost. Begin a new session with the sender and write in it, at most once an hour, so that the next one arrives. That does not bring the lost letter back: ask for the keys of rooms that are missing.
+**`UnknownKey` or no matching session.** Keep a letter that gave `Gap`. Retry on that session after earlier letters arrive. A new session can help future messages only. Start at most one per device per hour. Ask again for missing room keys.

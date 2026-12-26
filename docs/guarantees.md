@@ -155,8 +155,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 - **That a first message to a fallback key is taken only once.** If you threw its session away, it opens a new one with the old text. Keep the sessions, and forget the
   previous fallback key in time.
 - **That you hear of a lost message.** `Gone` and `UnknownChain` come for one that was read and for one that never was. Keep the ids of what you have read.
-- **That a session heals.** If a `Later` message gives `UnknownChain`, `Code` or `Gap` in every session with its sender, begin a new one and write in it, at most once an
-  hour for each device. That also happens to a peer that went back to an old state. The new session does not bring back what was lost.
+- **That a session heals.** After `Gap`, retry the letter on that session when earlier letters arrive. If no session works, begin a new one at most once per hour per device. It cannot recover old letters.
 - **Which session to write with.** Take the one that read last, as `examples/room` does.
 - **When a room needs a new key.** Take a new `GroupSession` when somebody leaves, and after the 100 messages or the week that Matrix proposes.
 - **Repeats in a room.** Remember the event of each index. The writer can also give two people different messages with one index.

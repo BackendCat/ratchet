@@ -126,7 +126,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 | An imported session `continues` the one it was exported from. If it replaces yours only when it also starts earlier, no message that yours could read is lost | tests | `compare.py: compare_readers`, `compare_imported` |
 | What the stored seed signs, `verify` accepts with the published key | tests; proof but for the [premise](#what-we-rely-on) on Ed25519 | `vectors.py` |
 | Keys that you make while others are uploaded are not marked as published | proof, tests | `marked`; `compare.py: compare_turnover` |
-| Two threads can't use one session at once. Two programs with one stored state can, and must not | the type (`&mut`) | |
+| Olm and Megolm writes and Olm reads need exclusive access. Megolm reads can be shared. Copies risk reuse | types | |
 
 ## What we rely on
 

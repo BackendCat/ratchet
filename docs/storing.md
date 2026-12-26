@@ -114,7 +114,7 @@ A "letter" is a message between two devices (Olm) here, and a "message" is one i
 
 ## Step by step
 
-For programs that use the calls of `olm` and `megolm` themselves. A crash can come between any two of these lines. [tests/storing.py](../tests/storing.py) tries that for each list.
+For direct `olm` and `megolm` calls, [tests/storing.py](../tests/storing.py) tries selected crashes. It skips display and the gap between checking new storage and switching to it.
 
 **Give out keys**
 

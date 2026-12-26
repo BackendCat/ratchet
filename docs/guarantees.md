@@ -119,7 +119,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 |---|---|---|
 | If both begin at once, there are two sessions, and both can be read on both sides | tests | `compare.py: compare_crossed` |
 | A second first message that overtakes the first is read, and so is the first | tests | `compare.py: compare_crossed` |
-| If a program follows the lists in [storing.md](storing.md), a crash after any line of them loses nothing and uses no key twice | tests, with a new process from what was stored; **nothing** for a power cut | `storing.py`; `room.py` |
+| [Recovery](storing.md) keeps committed items. An unsent, uncommitted draft can be lost and its position reused | tests, with a new process from what was stored; **nothing** for a power cut | `storing.py`; `room.py` |
 | If a program does what [storing.md](storing.md#when-something-goes-wrong) says about an old copy, no key is used twice, and whatever is not there is told: a message in a room, or a text that never went out. Letters to the old device are lost | tests, whole lives by chance of three people | `lives.py` |
 | Messages in any order, within the limits, are read also if both sides are saved and restored in between | tests | `compare.py: again`, `compare_conversations` |
 | A saved room and an exported one are not taken for each other, though both have 165 bytes | proof, tests | `shared.rt` (`read`); `vectors.py` |

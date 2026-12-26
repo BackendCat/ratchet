@@ -123,7 +123,8 @@ For direct `olm` and `megolm` calls, [tests/storing.py](../tests/storing.py) tri
 3. Upload what `one_time_keys()` and `fallback_key()` give. Name each key by its own Base64, so that it has the same name in a second try.
 4. The server confirms. Call `mark_keys_as_published` with exactly the keys of this upload, and save.
 
-After a crash or an error, go on at 3 with the same keys. Don't make new ones for each try: the account keeps 1000 one-time keys and two fallback keys, and new ones push out those that others may be using. If the upload comes before the save, somebody can write to a key that you no longer have, and `accept_session` gives `UnknownKey`.
+Reopen the store. If step 2 never committed, start at 1. For pending keys, repeat 3. After 4, stop.
+Generating more keys can evict ones still in use. Uploading before saving risks `UnknownKey` on restart.
 
 **Begin a room**
 
@@ -143,7 +144,7 @@ After a crash, a room without the note gets a new session: nobody has written wi
 3. Send them.
 4. The server confirms. Forget the bytes, and save.
 
-After a crash or without an answer, go on at 3 with the same bytes and the same id. Then the server can tell that it has them already. Don't encrypt the text again for a second try.
+Reopen the store. Start at 1 if 2 never committed. For a pending send retry 3 with the saved bytes and id. After 4, stop.
 
 **Read a letter**
 

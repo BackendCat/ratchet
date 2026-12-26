@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- Both sides of X25519 get the same bytes. [The proof](curve/laws) now covers the start of an Olm session and each new chain.
+  It gives no guarantee of secrecy. The all-zero check stays.
+- AnTT callers can drop the `Agree` arguments from `agrees` and `Begins`. `IsFresh` still requires a public key absent from the reader's kept chains.
+  Megolm alone builds without the new proof.
 ## 0.2.0 - 2026-12-25
 
 What a client needs to verify itself, and what was missing in the promises of 0.1.0. States that 0.1.0 saved are read.

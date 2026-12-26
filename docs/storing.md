@@ -4,7 +4,7 @@ ratchet has no files and no network. It changes a session in memory, and your pr
 
 **One rule covers most of it: change, save, then send or show.** Save everything that a step has changed at once. Either all of it is in one file that is replaced as a whole, as [the example store](../examples/local/src/lib.rt) does it, or it is written in one transaction of a database. Then a crash leaves the state from before the step or the one after it, and both are good.
 
-**If saving fails, end the program, or throw away all that it has in memory and read what is stored.** A write can fail before or after replacement. A program that notes the error and goes on sends a message whose key is used again after the next start, and takes a letter for read that is stored nowhere.
+**After a save error, wait for the write to end and reopen the store.** Replacement may have succeeded. Continuing from memory risks reusing a key or losing a letter.
 
 ## One pending change
 
@@ -15,7 +15,7 @@ Each change takes the device, and gives an error or a `Pending`. After an error,
 2. Replace the whole file with `file()`: write a new one, flush it, rename it, and flush the folder. Flush the folder above too if you have just made this one.
 3. Call `saved` with the result of that write. Only after `Ok(())` it gives you the device and what may be sent.
 
-**`saved` believes you.** After an `Ok(())` for a write that failed, the next start uses the same key for another message. Pass on what the file system said, and nothing else.
+**`saved` believes you.** Report the actual result. Reporting success for a discarded change can reuse a key after restart.
 A backend that only puts writes into a queue has not saved yet.
 
 To stop before the write, call `abort()`. It gives nothing back, so look whether you can send before you make the change, or open the file again.

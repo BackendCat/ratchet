@@ -10,7 +10,7 @@ It is about sending only. It says nothing of secrecy, of delivery, or of which s
 | `begin i` | A chain at position `i`, with nothing sent in this history. |
 | `write` | One `encrypt`, by the contract of Olm (`IsWritten`) or Megolm (`IsSent`). It is private until a commit. |
 | `commit` | The store has the whole change, for good. |
-| `restart` | The program goes on from the last commit. A failed save, `abort` and a crash are that too. A save whose answer was lost is a commit and a restart. |
+| `restart` | Resume at the last commit. Model a persisted replacement as commit then restart, a discarded change as restart alone. Either can give an error. |
 | `send` | Any message goes out that was ever committed, also a second time. |
 
 What is proved for each `Run`:

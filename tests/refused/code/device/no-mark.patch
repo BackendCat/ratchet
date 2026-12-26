@@ -1,0 +1,8 @@
+Refused: impl-Device-answer
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -198,3 +198,3 @@
+     {
+-        self.done(id)?.write(texts)
++        self.write(texts)
+     }

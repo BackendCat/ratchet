@@ -1,0 +1,8 @@
+Refused: inbox-impl-Room-merge
+--- a/src/inbox.rt
++++ b/src/inbox.rt
+@@ -37,3 +37,3 @@
+     {
+-        if !reader.continues(&self.reader) {
++        if false {
+             return false;

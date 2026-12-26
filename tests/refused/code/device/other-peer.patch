@@ -1,0 +1,8 @@
+Refused: impl-Device-first_letter
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -129,3 +129,3 @@
+     {
+-        if self.is_of_another(&to.identity) {
++        if false {
+             return Err(Error::OtherPeer);

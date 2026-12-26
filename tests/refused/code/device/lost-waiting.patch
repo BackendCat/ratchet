@@ -1,0 +1,7 @@
+Refused: impl-Device-receive
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -279,2 +279,3 @@
+             if !Self::install(&mut self.rooms, &mut self.waiting, reader) {
++                self.waiting.clear();
+                 self.letters.push(Received::ConflictingKey(text.clone()));

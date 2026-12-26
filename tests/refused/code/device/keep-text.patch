@@ -1,0 +1,7 @@
+Refused: inbox-impl-Device-done
+--- a/src/inbox.rt
++++ b/src/inbox.rt
+@@ -155,3 +155,2 @@
+         event.handled = true;
+-        event.text.plain.clear();
+         Ok(self)

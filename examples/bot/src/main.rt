@@ -1,0 +1,50 @@
+//! The command comes before its key. Restart after each arrives.
+#![targets("x86_64-linux")]
+
+use local::{Local, Trouble};
+use ratchet::device::Reading;
+use std::{env, fs};
+
+#[unconfined]
+fn main() -> u8 {
+    let Some(folder) = env::args().nth(1) else { return 2 };
+    if fs::create_dir(&folder).is_err() { return 1; }
+    if run(&folder).is_ok() { 0 } else { 1 }
+}
+
+#[unconfined]
+fn run(folder: &str) -> Result<(), Trouble> {
+    let (alice, a) = Local::create(folder, "alice")?.change(|d| d.offer())?;
+    let (bot, b) = Local::create(folder, "bot")?.change(|d| d.offer())?;
+    let (alice, ()) = alice.change(|d| d.was_published(&a))?;
+    let (bot, ()) = bot.change(|d| d.was_published(&b))?;
+    let (alice, (_, hello)) = alice.change(|d| d.first_letter(&b, b"hello"))?;
+    let (bot, text) = bot.change(|d| d.receive(&a.identity, &hello))?;
+    text.ok_or(Trouble::NotRead)?;
+    let (alice, (_, key)) = alice.change(|d| d.begin_room())?;
+    let (_, batch) = alice.change(|d| d.write(&[b"!status"]))?;
+    let (_, command) = batch.first().ok_or(Trouble::NotRead)?;
+    let (bot, reading) = bot.change(|d| d.read(7, command))?;
+    assert!(matches!(reading, Reading::Waiting));
+    drop(bot);
+
+    let bot = Local::open(folder, "bot")?;
+    let (bot, text) = bot.change(|d| d.receive(&a.identity, &key))?;
+    text.ok_or(Trouble::NotRead)?;
+    drop(bot);
+    deliver(Local::open(folder, "bot")?)?;
+    deliver(Local::open(folder, "bot")?)
+}
+
+#[unconfined]
+fn deliver(mut bot: Local) -> Result<(), Trouble> {
+    while let Some(event) = bot.device().unhandled() {
+        let id = event.id.ok_or(Trouble::NotRead)?;
+        if event.text.plain.as_slice() == b"!status" {
+            // A real destination must deduplicate this id if the bot dies here.
+            println!("event-{id}: online");
+        }
+        (bot, ()) = bot.change(|d| d.handled(id))?;
+    }
+    Ok(())
+}

@@ -4,7 +4,7 @@
 
 The [1.x contract](docs/stable.md) keeps public calls, types, errors,
 named proof imports, saved bytes and messages compatible. From 0.4.1,
-change the tag and rebuild. Keep passhash at v0.3.0.
+change the tag and rebuild. It now uses passhash v1.0.0.
 
 - `StorageKey::checked_by` checks an already parsed key against stored fields.
   `from_text` still accepts an optional check in one call.

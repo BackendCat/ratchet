@@ -3,7 +3,8 @@
 In 1.x the public names, types, signatures and error cases exported by
 `@ratchet//:ratchet` stay compatible, as do saved bytes and message formats.
 From 0.4.1, change the [pin](first-use.md) to `v1.0.0` and rebuild your
-program and proofs. Keep passhash at v0.3.0. No conversion is needed.
+program and proofs. If you name passhash yourself, use `v1.0.0`.
+No conversion is needed.
 
 ## Recovery keys
 

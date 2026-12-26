@@ -113,7 +113,7 @@ Authenticate the peer first. After the first accepted or queued letter, `first_l
 
 A `Device` retains letters and may accept an earlier room reader automatically. For a [limit on readable history](docs/storing.md#keeping-only-part-of-a-room), use the individual calls.
 
-For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-with-many-peers), and change it with the calls below. They stay as they were in 0.3.0.
+For more peers, put your own state into a [`Pending`](docs/storing.md#a-client-with-many-peers), and change it with the calls below. The 0.3.0 calls still work. `StorageKey::checked_by` is new in 1.0.0.
 **These calls give the new state and the message at once, so nothing but your program keeps the order.** Never use them on state that another owner has too.
 
 | `ratchet::olm` | |

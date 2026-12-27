@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 - Unreleased
+
+The setup guide clarifies dependency versions and the steps for a new caller.
+
 ## 1.0.0 - 2026-12-26
 
 The [1.x contract](docs/stable.md) keeps public calls, types, errors,

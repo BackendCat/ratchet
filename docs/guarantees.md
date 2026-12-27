@@ -1,6 +1,6 @@
 # What ratchet promises
 
-The rows are for 1.0.0. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
+The rows are for 1.0.1. *Proof*: AnTT checked the contract or lemma that is named, for every input, in a build with proofs. *Comparison tests* run the same code,
 built without proofs, against vodozemac 0.10.0, which Element uses in another version, and against published results. They are named `file: function`, in `tests/`.
 *Nothing*: we mean it, and no check of ours holds it.
 
@@ -168,7 +168,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
   into one of their choice. Compare `SigningKey::public_key` with the published key before you sign.
 - **That the published key is the person's.** The server says which one it is. A client that has seen it before keeps to that one.
 - **A passphrase for the secret storage.** It gives `Text`. Ask for the recovery key.
-- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 1.0.0. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
+- **Comparing emoji, backups of room keys, new keys for cross-signing.** Outside 1.0.1. Such a key is 32 random bytes, sealed as `to_base64` of them. `seal` takes any bytes, and
   does not notice raw ones, which `SigningKey::from_secret` does not read.
 - **Matrix's JSON.** `sign` and `verify` take bytes: canonical JSON without `signatures` and `unsigned`.
 - **Saved sessions of vodozemac or libolm.** Log in anew.
@@ -179,7 +179,7 @@ That the device's file holds the whole device is tested, not proved. The calls o
 
 ## Using another release
 
-The [caller](first-use.md) pins v1.0.0. See the [1.x contract](stable.md) for
+The [caller](first-use.md) pins v1.0.1. See the [1.x contract](stable.md) for
 public types, calls, errors, proof imports and byte formats. From 0.4.1
-rebuild with passhash v1.0.0. Read a 0.3.0 room file only as
+rebuild with passhash v1.0.1. Read a 0.3.0 room file only as
 [history](storing.md#files-of-older-versions).

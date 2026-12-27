@@ -1,6 +1,6 @@
 # Check recovery text before use
 
-This caller uses the public ratchet tag `v1.0.0`. Match on `Result<StorageKey, KeyError>`. Bad text, a failed check and a different key are separate errors. Passing `None` checks the encoding but cannot establish which account the key belongs to. Supply the stored key check when available. Key creation can fail if randomness is unavailable.
+This caller uses the public ratchet tag `v1.0.1`. Match on `Result<StorageKey, KeyError>`. Bad text, a failed check and a different key are separate errors. Passing `None` checks the encoding but cannot establish which account the key belongs to. Supply the stored key check when available. Key creation can fail if randomness is unavailable.
 
 Start in an empty directory on x86-64-v3 Linux. Use Bash, Git, GCC, Python 3, curl,
 GNU tar, zstd, sha256sum and Bazelisk installed as `bazel`. The compiler
@@ -30,7 +30,7 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v1.0.0",
+    tag = "v1.0.1",
 )
 
 bazel_dep(name = "passhash")

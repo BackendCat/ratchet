@@ -354,7 +354,9 @@ fn draft_names() {
     let draft = format!("{folder}/{name}.new");
     fs::write(&draft, b"keep").unwrap();
     let Ok(device) = Local::create(&folder, &name) else { panic!() };
+    assert!(matches!(Local::open(&folder, &name), Err(Trouble::InUse)));
     drop(device);
+    assert!(matches!(Local::create(&folder, &name), Err(Trouble::NotEmpty)));
     assert!(fs::read(&draft).unwrap().as_slice() == b"keep");
     assert!(Local::open(&folder, &name).is_ok());
     fs::remove_file(format!("{folder}/{name}")).unwrap();

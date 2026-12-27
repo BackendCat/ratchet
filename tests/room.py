@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory() as above:
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN), resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))))
         if run.returncode != 1 or not SAID.startswith(run.stdout) or "can't save" not in run.stderr:
             sys.exit(f"room: with {limit} bytes, status {run.returncode}, and it said\n{run.stdout}{run.stderr}")
+        if run.stdout == SAID or (run.stdout and not all((folder / name).is_file() for name in ("alice", "bob"))):
+            sys.exit(f"room: with {limit} bytes the conversation went on without a save")
         for path in folder.iterdir():
             if path.suffix == "" and not path.read_bytes().endswith(b"\nend\n"):
                 sys.exit(f"room: with {limit} bytes, {path.name} is not whole")

@@ -70,20 +70,19 @@ for repeated_or_unissued in (0, 3, 5):
     assert driver.refusal("resave", pending + b"room-%d ZA\nend\n" % repeated_or_unissued) == "Damaged"
 
 # Files left by each tagged bot and room example after a complete run.
+devices = {
+    "bot-alice": "1 0 " + b"!status".hex(),
+    "bot-bot": "2 0",
+    "room-alice": "1 0",
+    "room-bob": "2 1",
+}
 for version in ("0.4.0", "0.4.1"):
-    for example, peer in (("bot", "bot"), ("room", "bob")):
-        for who in ("alice", peer):
-            path = tests / "history" / f"v{version}-{example}-{who}.device"
-            data = path.read_bytes()
-            assert driver.bytes("resave", data) == data, path
-            expected = {
-                ("bot", "alice"): "1 0 " + b"!status".hex(),
-                ("bot", "bot"): "2 0",
-                ("room", "alice"): "1 0",
-                ("room", "bob"): "2 1",
-            }
-            assert driver.call("old_device", data).rstrip() == expected[example, who], path
-            assert driver.refusal("resave", data[:-4]) == "Damaged", path
+    for device, expected in devices.items():
+        path = tests / "history" / f"v{version}-{device}.device"
+        data = path.read_bytes()
+        assert driver.bytes("resave", data) == data, path
+        assert driver.call("old_device", data).rstrip() == expected, path
+        assert driver.refusal("resave", data[:-4]) == "Damaged", path
     print(version, "bot and room files")
 
 for who in ("alice", "bob"):

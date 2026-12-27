@@ -513,9 +513,9 @@ class Person:
         for event, text in disk["texts"].items():
             seen[text] += 1
         assert not seen or max(seen.values()) == 1, f"{self.name} has a text twice: an old message under another name counts as new"
-        if len(mine) == 1:
-            for event in self.server.mail[self.device][:disk["place"]]:
-                assert event["id"] in disk["letters"] or event["id"] in self.said, f"{self.name} lost a letter, and nothing says so"
+        # Only mail to the retired device is exempt. The new device has its own mailbox and cursor.
+        for event in self.server.mail[self.device][:disk["place"]]:
+            assert event["id"] in disk["letters"] or event["id"] in self.said, f"{self.name} lost a letter, and nothing says so"
         sent = {event["id"]: event for room in ROOMS for event in self.server.room[room] if event["id"].startswith("event")}
         there = collections.Counter(self.call("read", self.life.reader(event), bytes.fromhex(event["bytes"])).split(" ")[1] for event in sent.values())
         assert not there or max(there.values()) == 1, "a text is in a room twice"

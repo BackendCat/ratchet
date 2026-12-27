@@ -181,5 +181,5 @@ That the device's file holds the whole device is tested, not proved. The calls o
 
 The [caller](first-use.md) pins v1.0.1. See the [1.x contract](stable.md) for
 public types, calls, errors, proof imports and byte formats. From 0.4.1
-rebuild with passhash v1.0.1. Read a 0.3.0 room file only as
+rebuild with passhash v1.0.0. Read a 0.3.0 room file only as
 [history](storing.md#files-of-older-versions).

@@ -60,6 +60,15 @@ for file in saved_states(tests / "states"):
         assert driver.refusal("resave", saved[:-8]) == "Damaged"
     print(version, "saved bytes")
 
+# Acknowledgements leave holes. Check IDs without sorting the messages themselves.
+example = json.loads((tests / "states/1.0.0.json").read_text())
+header, account, *_ = bytes.fromhex(example["device"]["saved"]).splitlines()
+prefix = b"\n".join([header, account, b"next 5", b""])
+pending = prefix + b"room-3 YQ\nroom-0 Yg\nroom-2 Yw\n"
+assert driver.bytes("resave", pending + b"end\n") == pending + b"end\n"
+for repeated_or_unissued in (0, 3, 5):
+    assert driver.refusal("resave", pending + b"room-%d ZA\nend\n" % repeated_or_unissued) == "Damaged"
+
 # Files left by each tagged bot and room example after a complete run.
 for version in ("0.4.0", "0.4.1"):
     for example, peer in (("bot", "bot"), ("room", "bob")):

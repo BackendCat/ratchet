@@ -72,6 +72,7 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
     let (mut account, mut peer, mut sessions, mut rooms) = (None, None, vec![], vec![]);
     let (mut sender, mut letters) = (None, vec![]);
     let mut unsent: Vec<Outgoing> = vec![];
+    let mut ids = std::collections::BTreeSet::new();
     let (mut next, mut waiting) = (None, vec![]);
     for line in lines {
         let (name, value) = line.split_once(' ')?;
@@ -110,7 +111,7 @@ fn restored(mut lines: Vec<&str>) -> Option<Device> {
                         _ => return None,
                     };
                     let id = rest.parse().ok()?;
-                    if id >= next? || unsent.iter().any(|item| item.id == id) {
+                    if id >= next? || !ids.insert(id) {
                         return None;
                     }
                     unsent.push(Outgoing { id, route, bytes });

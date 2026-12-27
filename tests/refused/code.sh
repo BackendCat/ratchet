@@ -29,6 +29,11 @@ for package in "${packages[@]}"; do
 
   for patch in "$patches/$package"/*.patch; do
     count=$((count + 1))
+    texts=$(awk '/^Refused:/ { if (!/^Refused: [^[:space:]]/) exit 1; print substr($0,10); seen=1 }
+                 END { if (!seen) exit 1 }' "$patch") || {
+      echo "$patch: missing or invalid Refused: diagnostic" >&2
+      exit 1
+    }
     copy "$package"
     patch --batch --fuzz=0 --quiet --no-backup-if-mismatch -d "$work/$package" -p1 < "$patch"
     if builds "$package"; then
@@ -36,10 +41,7 @@ for package in "${packages[@]}"; do
       failed=1
       continue
     fi
-    texts=$(sed -n 's/^Refused: //p' "$patch")
-    [ -n "$texts" ] || { echo "$patch names no refusal" >&2; exit 1; }
     while read -r text; do
-      [ -n "$text" ] || { echo "$patch names a blank refusal" >&2; exit 1; }
       grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
     done <<< "$texts"
   done

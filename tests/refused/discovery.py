@@ -51,9 +51,10 @@ exit 0
     calls.unlink()
     patch = patches / "change.patch"
     valid = patch.read_text()
-    patch.write_text(valid.replace("Refused: example", "Refused:   "))
-    if run().returncode == 0:
-        raise SystemExit("a blank diagnostic cannot identify a refusal")
+    for marker in ("Refused:   ", "Refused: example\nRefused: ", "Refused: example\nRefused:"):
+        patch.write_text(valid.replace("Refused: example", marker))
+        if run().returncode == 0:
+            raise SystemExit(f"a blank diagnostic cannot identify a refusal: {marker!r}")
     patch.write_text(valid)
     calls.unlink(missing_ok=True)
     (sample / "text").write_text("stale\ntwo\nthree\n")

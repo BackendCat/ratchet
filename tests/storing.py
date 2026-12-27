@@ -409,10 +409,8 @@ def key_bytes(text):
     return number.to_bytes(35)[2:34]
 
 
-def move_storage(device, server):
+def copy_storage(device, server):
     call = device.call
-    if server["default"] != "old":
-        return
     # A key of an earlier try is not used again, since nobody knows how far that came.
     key = f"new {len(server['paper'])}"
     server["paper"][key] = call("new_storage_key")
@@ -425,17 +423,29 @@ def move_storage(device, server):
         secret = call("open", old, name, *words(server["entries"]["old", name]))
         server["entries"][key, name] = call("seal", raw, name, secret).split(" ")
         device.line_done()
-    check(opens_all(call, server, key), True, "the new storage opens with the text on paper")
-    server["default"] = key
+    return key
+
+
+def move_storage(device, server):
+    key = server["default"]
+    if key == "old":
+        key = copy_storage(device, server)
+    # A crash can leave some old entries after the switch. Check the new ones again before deleting any.
+    check(opens_all(device.call, server, key), True, "the new storage opens with the text on paper")
     device.line_done()
-    for name in SECRETS:
-        del server["entries"]["old", name]
+    if server["default"] == "old":
+        server["default"] = key
         device.line_done()
+    for name in SECRETS:
+        if ("old", name) in server["entries"]:
+            del server["entries"]["old", name]
+            device.line_done()
 
 
 def storage_opens(device, server, what):
     check(server["default"] != "old", True, f"{what}: the new key is the default")
     check(opens_all(device.call, server, server["default"]), True, f"{what}: the default key opens each secret")
+    check(any(key == "old" for key, _ in server["entries"]), False, f"{what}: old entries remain")
 
 
 def half_a_storage():
@@ -452,7 +462,7 @@ def half_a_storage():
         finally:
             device.end()
         lines += 1
-    check(lines, 7, "lines of the move")
+    check(lines, 8, "lines of the move")
 
     _, server = new_storage()
     new = bytes(range(32, 64))

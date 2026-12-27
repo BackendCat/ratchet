@@ -1,7 +1,10 @@
 Refused: lemmas/Multiples.antt:58:
 --- a/lemmas/Multiples.antt
 +++ b/lemmas/Multiples.antt
-@@ -45,2 +45,2 @@
+@@ -44,5 +44,5 @@
+ unfoldable pub scan : ℕ → ℕ → ℕ → ℕ
  scan k zero n = n
 -scan k (suc t) n = scan k t (2 * n + cond (test_bit k t) 1 0)
 +scan k (suc t) n = scan k t (3 * n + cond (test_bit k t) 1 0)
+
+ abbrev pub Steps : ℕ → (ℕ → Pair → Type 0) → Type 0

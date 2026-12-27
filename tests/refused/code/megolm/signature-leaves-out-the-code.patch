@@ -1,8 +1,8 @@
 Refused: known.verify.ensures.value.0 known.if-not-verify.is
 --- a/src/received.rt
 +++ b/src/received.rt
-@@ -95,7 +95,7 @@
-         ensures { (it : _) → result ≡ Ok it ↔ specs.Reads self.now message.now it }
+@@ -109,7 +109,7 @@
+         ensures early { specs.Earlier self.now message.now → result ≡ Err types.received-ReadError.TooEarly }
      {
          let Some(it) = parts(message) else { return Err(ReadError::Malformed) };
 -        if !verify(&self.signing_key, it.signed, it.signature) {

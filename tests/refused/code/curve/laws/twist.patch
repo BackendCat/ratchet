@@ -1,7 +1,10 @@
 Refused: lemmas/Twist/Projection.antt:47:
 --- a/lemmas/Twist/Projection.antt
 +++ b/lemmas/Twist/Projection.antt
-@@ -18,2 +18,2 @@
+@@ -17,5 +17,5 @@
+ -- X+Z and X-Z, so the same RFC state still represents the input.
  abbrev pub bot : ℕ → ℕ
 -bot y = minus y 1 % p
 +bot y = minus 1 y % p
+
+ abbrev pub u : Point → ℕ

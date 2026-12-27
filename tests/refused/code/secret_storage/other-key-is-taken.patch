@@ -1,12 +1,12 @@
 Refused: storage-impl-StorageKey-from_bytes
 --- a/src/storage.rt
 +++ b/src/storage.rt
-@@ -91,7 +91,7 @@
+@@ -92,7 +92,7 @@
          };
          let keys = SecretKeys::new(&bytes, "");
          let code = hmac_sha256(&keys.code, &aes256_ctr(&keys.cipher, &iv, &[0; 32]));
 -        if are_equal(&code, &mac) { Ok(key) } else { Err(KeyError::OtherKey) }
 +        Ok(key)
      }
- 
-     /// The key for a person to write down.
+
+     /// Check a key already parsed with from_text(text, None) against stored fields.

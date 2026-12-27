@@ -29,7 +29,7 @@ for package in "${packages[@]}"; do
   for patch in "$patches/$package"/*.patch; do
     count=$((count + 1))
     copy "$package"
-    patch --quiet --no-backup-if-mismatch -d "$work/$package" -p1 < "$patch"
+    patch --batch --fuzz=0 --quiet --no-backup-if-mismatch -d "$work/$package" -p1 < "$patch"
     if builds "$package"; then
       echo "accepted: $patch" >&2
       failed=1

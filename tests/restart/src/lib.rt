@@ -152,7 +152,7 @@ fn answered_once() {
     assert!(bob.unhandled().unwrap().id == 7 && bob.unsent().len() == before);
     fail(bob.answer(7, &[b"online"]), &mut b, true);
     let bob = Device::restore(&b).unwrap();
-    assert!(bob.unhandled().is_none() && bob.unsent().len() == before + 1);
+    assert!(bob.unhandled().is_none() && bob.unsent().len().checked_sub(1) == Some(before));
     let (alice, _) = save(alice.receive(&to, &key), &mut a);
     let (_, answer) = save(alice.read(8, &bob.unsent().last().unwrap().bytes), &mut a);
     assert!(matches!(answer, Reading::Fresh(it) if it.plain.as_slice() == b"online"));

@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from driver import Driver
+from versions import saved_states
 
 driver = Driver(str(Path(sys.argv[1]).resolve()))
 archive = Path(sys.argv[2]).resolve()
@@ -33,8 +34,9 @@ for version in ("0.2.0", "0.3.0", "0.4.0", "0.4.1"):
     assert driver.refusal("open", key, b"demo", b"!", *sealed[1:]) == "Malformed"
     print(version, "recovery and storage")
 
-for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "1.0.0"):
-    row = json.loads((tests / "states" / f"{version}.json").read_text())
+for file in saved_states(tests / "states"):
+    version = file.stem
+    row = json.loads(file.read_text())
     for kind, saved in [("account", row["account"]["saved"]), ("sender", row["room"]["sender"]),
                         *(("session", it["saved"]) for it in row["sessions"])]:
         handle = driver.call("restore_" + kind, saved)

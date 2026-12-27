@@ -10,6 +10,7 @@ import pathlib
 import sys
 
 from driver import Driver
+from versions import saved_states
 
 driver = Driver(sys.argv[1])
 folder = pathlib.Path(__file__).parent / "states"
@@ -105,11 +106,7 @@ if len(sys.argv) > 2:
     with open(folder / f"{sys.argv[2]}.json", "x") as file:
         json.dump(made(), file, indent=1)
         file.write("\n")
-files = sorted(folder.glob("*.json"))
-for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "1.0.0"):
-    if folder / f"{version}.json" not in files:
-        sys.exit(f"missing states of {version}")
-for file in files:
+for file in saved_states(folder):
     state = json.loads(file.read_text())
     if file.stem.startswith(("0.4.", "1.")) and not state.get("device"):
         sys.exit(f"missing device of {file.stem}")

@@ -92,5 +92,5 @@ storage_key = bytes(range(32))
 iv, code = (it.encode() for it in driver.call("check_key", storage_key).split(" "))
 recovery_key = driver.call("key_text", storage_key).encode()
 report("read a recovery key and compare it with its check", lambda: driver.call("read_key", recovery_key, iv, code))
-report("read a room's message of 48 KiB", (lambda long: lambda: driver.call("read", reader, long))(
-    driver.bytes("write", sender, b"." * 49152)), rounds=300)
+large_message = driver.bytes("write", sender, b"." * (48 * 1024))
+report("read a room's message of 48 KiB", lambda: driver.call("read", reader, large_message), rounds=300)

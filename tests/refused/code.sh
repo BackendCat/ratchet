@@ -4,6 +4,7 @@
 # RATTLE_BUILD is the command that builds a label, and MODULE goes before the label if another workspace builds it.
 # The copies stay in `tests/refused/work`, which git ignores.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/../.."
 
 build=${RATTLE_BUILD:-bazel build --noshow_progress}

@@ -5,6 +5,7 @@
 # The compiler's checkout is `.cache/upstream`. Its built library is there too, or in the folder $RATTLE_LIBRARY.
 set -euo pipefail
 
+unset CDPATH
 cd "$(dirname "$0")/.."
 upstream=.cache/upstream/rattle
 library=(core os access heap global alloc std)

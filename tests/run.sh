@@ -4,6 +4,7 @@
 # the packages of `tests/requirements.txt`, named by $PYTHON.
 set -euo pipefail
 
+unset CDPATH
 cd "$(dirname "$0")/.."
 tools/unproved.sh tests/driver
 tools/unproved.sh examples/room

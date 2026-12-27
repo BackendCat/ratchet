@@ -38,6 +38,7 @@ for package in "${packages[@]}"; do
     texts=$(sed -n 's/^Refused: //p' "$patch")
     [ -n "$texts" ] || { echo "$patch names no refusal" >&2; exit 1; }
     while read -r text; do
+      [ -n "$text" ] || { echo "$patch names a blank refusal" >&2; exit 1; }
       grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
     done <<< "$texts"
   done

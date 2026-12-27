@@ -49,6 +49,13 @@ exit 0
     if run().returncode or calls.read_text().splitlines() != ["built", "built"]:
         raise SystemExit("a matching patch must run both builds")
     calls.unlink()
+    patch = patches / "change.patch"
+    valid = patch.read_text()
+    patch.write_text(valid.replace("Refused: example", "Refused:   "))
+    if run().returncode == 0:
+        raise SystemExit("a blank diagnostic cannot identify a refusal")
+    patch.write_text(valid)
+    calls.unlink(missing_ok=True)
     (sample / "text").write_text("stale\ntwo\nthree\n")
     if run().returncode == 0 or calls.read_text().splitlines() != ["built"]:
         raise SystemExit("a patch with stale context reached the second build")

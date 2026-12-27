@@ -374,3 +374,25 @@ fn lock_errors() {
     let failure = TryLockError::Error(Error::from(ErrorKind::InvalidInput));
     assert!(matches!(Trouble::from(failure), Trouble::File(error) if error.kind() == ErrorKind::InvalidInput));
 }
+
+#[test]
+#[unconfined]
+fn occupied_save_path() {
+    use local::Local;
+    use std::{env, fs, process};
+    let dir = format!("{}/retained-{}", env::temp_dir().display(), process::id());
+    fs::create_dir(&dir).unwrap();
+    let previous = format!("{dir}/peer.new");
+    let fallback = format!("{dir}/.ratchet-{}-0.new", process::id());
+    fs::write(&fallback, b"earlier-save").unwrap();
+    fs::write(&previous, b"earlier-device").unwrap();
+    assert!(Local::create(&dir, "peer").is_ok());
+    assert!(fs::read(&previous).unwrap().as_slice() == b"earlier-device");
+    assert!(Local::open(&dir, "peer").is_ok());
+    assert!(fs::read(&fallback).unwrap().as_slice() == b"earlier-save");
+    fs::remove_file(&fallback).unwrap();
+    fs::remove_file(&previous).unwrap();
+    fs::remove_file(format!("{dir}/peer")).unwrap();
+    fs::remove_file(format!("{dir}/peer.lock")).unwrap();
+    fs::remove_dir(&dir).unwrap();
+}

@@ -4,7 +4,7 @@
 
 use ratchet::device::{Change, Device, Error, Received};
 use ratchet::Pending;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
 
@@ -30,6 +30,15 @@ pub fn letter(received: Option<Received>) -> Result<Vec<u8>, Trouble> {
 impl From<io::Error> for Trouble {
     fn from(error: io::Error) -> Trouble {
         Trouble::File(error)
+    }
+}
+
+impl From<TryLockError> for Trouble {
+    fn from(error: TryLockError) -> Trouble {
+        match error {
+            TryLockError::WouldBlock => Trouble::InUse,
+            TryLockError::Error(why) => Trouble::File(why),
+        }
     }
 }
 
@@ -99,7 +108,7 @@ impl Place {
         }
         let path = format!("{folder}/{name}");
         let lock = OpenOptions::new().write(true).create(true).mode(0o600).open(format!("{path}.lock"))?;
-        lock.try_lock().map_err(|_| Trouble::InUse)?;
+        lock.try_lock()?;
         Ok(Place { folder: String::from(folder), path, _lock: lock })
     }
 

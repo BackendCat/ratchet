@@ -358,3 +358,13 @@ fn draft_names() {
     }
     fs::remove_dir(&folder).unwrap();
 }
+
+#[test]
+fn lock_errors() {
+    use local::Trouble;
+    use std::fs::TryLockError;
+    use std::io::{Error, ErrorKind};
+    assert!(matches!(Trouble::from(TryLockError::WouldBlock), Trouble::InUse));
+    let failure = TryLockError::Error(Error::from(ErrorKind::InvalidInput));
+    assert!(matches!(Trouble::from(failure), Trouble::File(error) if error.kind() == ErrorKind::InvalidInput));
+}

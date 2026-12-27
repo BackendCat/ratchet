@@ -2,14 +2,15 @@
 # Applies each patch of `code/PACKAGE/` to a copy of that package, and passes only if the proved build refuses it with
 # every text that the patch names behind `Refused:`. The copy as it is has to build, or a refusal would say nothing.
 # RATTLE_BUILD is the command that builds a label, and MODULE goes before the label if another workspace builds it.
-# The copies stay in `tests/refused/work`, which git ignores.
+# Give each run its own package paths and log.
 set -euo pipefail
 unset CDPATH
 cd "$(dirname "$0")/../.."
 
 build=${RATTLE_BUILD:-bazel build --noshow_progress}
-work=tests/refused/work
-mkdir -p "$work"
+mkdir -p tests/refused/work
+work=$(mktemp -d tests/refused/work/run_XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
 log=$work/log
 
 # A patch only changes files, so copying over them undoes it.
@@ -45,7 +46,6 @@ for package in "${packages[@]}"; do
       grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
     done <<< "$texts"
   done
-  copy "$package"
 done
 [ "$failed" = 0 ] && echo "all $count patches are refused where they say"
 exit "$failed"

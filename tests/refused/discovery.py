@@ -12,7 +12,8 @@ with tempfile.TemporaryDirectory() as root:
     build = Path(root) / "build"
     build.write_text("""#!/bin/sh
 echo built >> calls
-if grep -qx changed tests/refused/work/sample/text; then
+package=${1%:*}
+if grep -qx changed "${package#*//}/text"; then
     echo example
     exit 1
 fi
@@ -46,9 +47,14 @@ exit 0
  three
 """)
     (sample / "text").write_text("one\ntwo\nthree\n")
+    busy = folder / "work/sample/text"
+    busy.parent.mkdir(parents=True)
+    busy.write_text("in use")
     if run().returncode or calls.read_text().splitlines() != ["built", "built"]:
         raise SystemExit("a matching patch must run both builds")
     calls.unlink()
+    if busy.read_text() != "in use":
+        raise SystemExit("another run's workspace was overwritten")
     patch = patches / "change.patch"
     valid = patch.read_text()
     for marker in ("Refused:   ", "Refused: example\nRefused: ", "Refused: example\nRefused:"):

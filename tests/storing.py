@@ -539,6 +539,11 @@ def gone():
             check(other("decrypt", theirs, *letters[0]), "00", "a letter that 39 newer ones were missing with")
         else:
             refused("Gone", "a letter that was never read, as 40 newer ones were missing too", other, "decrypt", theirs, *letters[0])
+            check(other("decrypt", theirs, *letters[40]), "28", "the newest skipped letter")
+            restored = other("restore_session", other("save_session", theirs))
+            refused("Gone", "a free slot cannot recover a dropped letter", other, "decrypt", restored, *letters[0])
+            for at in range(1, 40):
+                check(other("decrypt", restored, *letters[at]), bytes([at]).hex(), f"still saved at {at}")
 
 
 crash_anywhere("keys", lambda: ({}, {"uploads": []}), give_out_keys, keys_are_there)

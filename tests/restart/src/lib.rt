@@ -335,3 +335,26 @@ fn recovery_steps() {
     assert!(matches!(other.checked_by(&check), Err(KeyError::OtherKey)));
     assert!(key.checked_by(&check).is_ok());
 }
+
+#[test]
+#[unconfined]
+fn draft_names() {
+    use local::{Local, Trouble};
+    use std::{env, fs, process};
+    let folder = format!("{}/ratchet-drafts-{}", env::temp_dir().display(), process::id());
+    fs::create_dir(&folder).unwrap();
+    for name in ["unit.new", "unit.lock"] {
+        assert!(matches!(Local::create(&folder, name), Err(Trouble::File(error))
+            if error.kind() == std::io::ErrorKind::InvalidInput));
+    }
+    let draft = format!("{folder}/unit.new");
+    fs::write(&draft, b"keep").unwrap();
+    let Ok(device) = Local::create(&folder, "unit") else { panic!() };
+    drop(device);
+    assert!(fs::read(&draft).unwrap().as_slice() == b"keep");
+    assert!(Local::open(&folder, "unit").is_ok());
+    for name in ["unit", "unit.lock", "unit.new"] {
+        fs::remove_file(format!("{folder}/{name}")).unwrap();
+    }
+    fs::remove_dir(&folder).unwrap();
+}

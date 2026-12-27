@@ -1,16 +1,22 @@
-"""Checks that README.md shows its example as the file has it. A block that stands below a line
-`<!-- example: FILE FIRST-LAST -->` has to be these lines of the file."""
+"""Compare each marked README example with its range in the source."""
 
 import pathlib
 import re
 import sys
 
 root = pathlib.Path(__file__).parent.parent
-blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", (root / "README.md").read_text(), re.DOTALL)
-if len(blocks) != 1:
-    sys.exit(f"README.md has {len(blocks)} blocks from files, and 1 is expected")
-for name, first, last, shown in blocks:
+page = (root / "README.md").read_text()
+markers = list(re.finditer(r"(?m)^[ \t]*<!-- example:", page))
+if not markers:
+    sys.exit("README.md has no marked examples")
+block = re.compile(r" (\S+) (\d+)-(\d+) -->[ \t]*\n```\w*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE)
+for marker in markers:
+    match = block.match(page, marker.end())
+    if not match:
+        sys.exit("README.md has a malformed example")
+    name, first, last, shown = match.groups()
+    start, end = int(first) - 1, int(last)
     lines = (root / name).read_text().splitlines(keepends=True)
-    if "".join(lines[int(first) - 1 : int(last)]) != shown:
+    if not 0 <= start < end <= len(lines) or "".join(lines[start:end]) != shown:
         sys.exit(f"README.md does not show {name} as it is")
 print("README.md shows its example as it is")

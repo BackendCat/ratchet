@@ -19,7 +19,9 @@ builds() { $build "${MODULE:-}//$work/$1:${1##*/}" > "$log" 2>&1; }
 failed=0
 count=0
 patches=tests/refused/code
-mapfile -t packages < <(cd "$patches" && find . -name '*.patch' -printf '%P\n' | xargs dirname | sort -u)
+found=$(cd "$patches" && find . -name '*.patch' -printf '%h\n' | sed 's|^\./||' | sort -u)
+[ -n "$found" ] || { echo "no patches in $patches" >&2; exit 1; }
+mapfile -t packages <<< "$found"
 for package in "${packages[@]}"; do
   copy "$package"
   builds "$package" || { cat "$log" >&2; echo "$package doesn't build without a patch" >&2; exit 1; }

@@ -44,7 +44,9 @@ jobs:
       - name: Planted bugs are refused by the proved build
         env:
           RATTLE_BUILD: bazel build --noshow_progress --jobs=4 --local_resources=memory=12288
-        run: tests/refused/code.sh
+        run: |
+          python tests/refused/discovery.py
+          tests/refused/code.sh
 
       - name: Python packages for the tests
         run: python -m pip install --require-hashes -r tests/requirements.txt
